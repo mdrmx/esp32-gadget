@@ -1,6 +1,6 @@
 # Phase 4 — Platform location coordination
 
-**Status:** P1 implementation committed on the feature branch; host execution, firmware build and device validation pending  
+**Status:** P1 implementation on the feature branch; five existing host suites and basic device responsiveness are user-confirmed; the new scheduling-policy suite, remaining transport suites, firmware rebuild and slow/failure-path profiling remain pending  
 **Reviewed:** 2026-11-30  
 **Branch:** `phase4/05-platform-location-coordinator`  
 **Canonical roadmap:** [`PLATFORM_REFACTOR_ROADMAP.md`](../PLATFORM_REFACTOR_ROADMAP.md)
@@ -127,7 +127,10 @@ P1 is the current branch scope. The existing launcher and lifecycle manager rema
 - [x] Prevent the background Google Wi-Fi scan from overlapping the user-facing Wi-Fi settings scan.
 - [x] Remove provider acquisition from WeatherApp. Weather receives a read-only `const LocationSnapshotStore*`, exposes `sharedLocationSnapshot()`, and waits asynchronously for the initial platform workflow to finish before its own HTTP stage; app input remains serviced.
 - [x] Add focused host tests and runners for snapshot semantics and Weather's no-acquisition lifecycle.
+- [x] Extract the platform lookup cadence/resource gates into `LocationAcquisitionPolicy`, a strict-C++11 policy with no Arduino, Wi-Fi or FreeRTOS dependencies. The sketch supplies live state and performs the accepted worker request.
+- [x] Add `sh scripts/test-location-acquisition-policy.sh` covering initial connectivity gating, first lookup while an app is active/Weather is waiting, scan/worker exclusion, app-active retry/refresh suppression, five-minute failed-attempt backoff, one-hour measured-fix refresh and wrap-safe retry timing.
 - [x] User-reported strict C++11 host results (2026-11-30): `test-location-snapshot`, `test-weather-app-asset-preparation`, `test-application-launcher-renderer`, `test-bottom-edge-swipe-gesture` and `test-application-manager` passed. The ApplicationManager fixture was updated to the P1 snapshot contract before its passing rerun.
+- [ ] Run the new scheduling-policy host suite: `sh scripts/test-location-acquisition-policy.sh` (written, execution not yet reported).
 - [ ] Run the remaining connectivity/transport/scanner host suites (results not yet reported): `sh scripts/test-connectivity-manager.sh`, `sh scripts/test-wifi-backend.sh`, `sh scripts/test-wifi-availability-refresh-policy.sh`, `sh scripts/test-wifi-availability-snapshot.sh`, `sh scripts/test-wifi-geolocation-scanner.sh`, `sh scripts/test-wifi-network-scanner.sh` and `sh scripts/test-network-transport-boundary.sh`.
 - [x] User confirmed hardware validation passes on the Waveshare device. The location lookup is observed running in the background without freezing the UI; after the snapshot is available, opening Weather skips the location-wait stage and proceeds with the available fix.
 - [ ] Record detailed heap/largest-free-block/PSRAM measurements before and during acquisition, plus worker stack high-water readings under normal, slow and failure paths.
@@ -145,7 +148,7 @@ The first implementation slice is present on `phase4/05-platform-location-coordi
 - `src/services/LocationSnapshot.h` defines the shared fixed-size snapshot and revision/provenance rules.
 - `src/services/Esp32LocationLookupWorker.h` owns a single background task and bounded FreeRTOS request/result queues. Provider work remains sequential and synchronous inside that task; only the main loop publishes messages into the snapshot.
 - `LocationService::resolveCoordinates()` returns a fix without reverse geocoding. The worker posts that coordinate fix first and blocks on a bounded acknowledgement queue until the loop publishes it; only then does it optionally post a place-name update.
-- `weatherDashboard.ino` seeds the configured fallback during setup, starts the worker after drawing the launcher, initiates the first lookup when connectivity is available, applies messages in the platform loop, retries failed acquisition after five minutes and refreshes a measured fix after one hour.
+- `src/services/LocationAcquisitionPolicy.h` owns the testable scheduling decisions: worker/connectivity/scan gates, first lookup independent of app selection, retry backoff, measured-fix staleness and the rule that repeat acquisition waits for the launcher. `weatherDashboard.ino` supplies current state, performs the worker request and delegates connectivity-retry arbitration to the same policy.
 - The worker and Wi-Fi settings scanner are mutually exclusive. Connectivity association retries are deferred while the worker owns the interface. A failed provider refresh does not replace an existing measured fix.
 - `WeatherApp` now has a `WaitingForLocation` state, receives `const LocationSnapshotStore*` in its hooks and exposes a read-only `sharedLocationSnapshot()` accessor. It no longer calls a geolocation provider. Weather's data adapters obtain measured coordinates from the shared snapshot; station coordinates returned by Weather remain Weather-local fallback query state.
 - The coordinate snapshot becomes readable before reverse geocoding completes. Weather waits until the worker releases its network work before starting its own HTTP stages, avoiding simultaneous location and Weather TLS requests. Other future apps can read the snapshot as soon as the coordinate message is published.
