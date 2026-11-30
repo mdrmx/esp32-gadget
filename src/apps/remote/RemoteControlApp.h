@@ -93,6 +93,14 @@ class RemoteControlApp : public Application {
     return true;
   }
 
+  // Redraw the current remote state after a platform overlay closes or
+  // another platform-owned screen operation invalidates the display.
+  void refreshDisplay() {
+    if (active_) {
+      redraw();
+    }
+  }
+
   bool isActive() const {
     return active_;
   }
