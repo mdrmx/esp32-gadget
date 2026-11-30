@@ -132,7 +132,7 @@ P1 is the current branch scope. The existing launcher and lifecycle manager rema
 - [x] User-reported strict C++11 host results (2026-11-30): `test-location-snapshot`, `test-weather-app-asset-preparation`, `test-application-launcher-renderer`, `test-bottom-edge-swipe-gesture` and `test-application-manager` passed. The ApplicationManager fixture was updated to the P1 snapshot contract before its passing rerun.
 - [x] User-reported scheduling-policy host suite: `sh scripts/test-location-acquisition-policy.sh` passed (2026-11-30).
 - [x] User-reported existing host suites: `sh scripts/test-connectivity-manager.sh`, `sh scripts/test-wifi-availability-refresh-policy.sh` and `sh scripts/test-wifi-availability-snapshot.sh` passed (2026-11-30).
-- [ ] Remaining adjacent Wi-Fi/transport host suites: `sh scripts/test-wifi-backend.sh`, `sh scripts/test-wifi-geolocation-scanner.sh`, `sh scripts/test-wifi-network-scanner.sh` and `sh scripts/test-network-transport-boundary.sh`.
+- [x] User-reported adjacent Wi-Fi/transport host suites (2026-11-30): `sh scripts/test-wifi-backend.sh`, `sh scripts/test-wifi-geolocation-scanner.sh`, `sh scripts/test-wifi-network-scanner.sh` and `sh scripts/test-network-transport-boundary.sh` all passed.
 - [x] User confirms the physical hardware regression passes on the Waveshare device, including the background location behaviour: acquisition does not freeze the UI, and Weather skips its location-wait stage when a usable snapshot is already available.
 - [x] Record normal successful-path runtime heap/PSRAM and worker stack values from the Serial Monitor (2026-11-30; see measurements below).
 - [ ] Capture equivalent measurements during slow and failed provider paths if those fault cases are later exercised.
