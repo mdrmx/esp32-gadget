@@ -490,13 +490,20 @@ void reportCanvasAllocation(
     region);
 }
 
-void reportHeapSummary() {
-  DEBUG_PRINTF(
-    "Memory summary: PSRAM total=%u free=%u; internal 8-bit free=%u, largest block=%u\n",
+void reportHeapSummary(const char* stage) {
+  // This is deliberately unconditional: DEBUG_PRINTF is compiled out in the
+  // normal live-data build, but these sparse memory checkpoints are needed to
+  // validate the location worker's runtime heap and PSRAM cost.
+  const uint32_t internalCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  Serial.printf(
+    "[MEMORY] %s | internal free=%u, largest=%u, minimum-ever-free=%u | PSRAM total=%u, free=%u, minimum-ever-free=%u\\n",
+    stage,
+    (unsigned)heap_caps_get_free_size(internalCaps),
+    (unsigned)heap_caps_get_largest_free_block(internalCaps),
+    (unsigned)heap_caps_get_minimum_free_size(internalCaps),
     (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
 }
 
 String getHeaderTitleText() {
@@ -4257,7 +4264,7 @@ void updatePlatformLocation(uint32_t nowMs) {
             "[LOCATION] Worker stack minimum free: %lu bytes of %lu bytes.\n",
             (unsigned long)message.stackHighWaterMarkBytes,
             (unsigned long)Esp32LocationLookupWorker::TaskStackSizeBytes);
-          reportHeapSummary();
+          reportHeapSummary("after location lookup");
           break;
       }
     }
@@ -4442,7 +4449,7 @@ void setup() {
     "tab transition",
     displayManager.tabTransitionCanvas(),
     (size_t)displayManager.width() * displayManager.height() * sizeof(uint16_t));
-  reportHeapSummary();
+  reportHeapSummary("after display buffers; before location worker");
 
   DEBUG_PRINTF("Logical display size: %d x %d\n", displayManager.width(), displayManager.height());
   touchReader.begin();
@@ -4503,7 +4510,7 @@ void setup() {
     Serial.println("[LOCATION] Background worker initialisation failed; using configured fallback.");
   } else {
     Serial.println("[LOCATION] Background worker ready.");
-    reportHeapSummary();
+    reportHeapSummary("after location worker creation");
   }
 #endif
   startWiFiConnection(millis());
