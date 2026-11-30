@@ -42,6 +42,7 @@
 #include "src/services/Esp32WiFiGeolocationScanBackend.h"
 #include "src/services/LocationService.h"
 #include "src/services/LocationSnapshot.h"
+#include "src/services/LocationAcquisitionPolicy.h"
 #include "src/services/Esp32LocationLookupWorker.h"
 #include "src/services/WeatherDataService.h"
 #include "src/apps/ApplicationManager.h"
@@ -140,12 +141,9 @@ WiFiGeolocationScanner wifiGeolocationScanner(wifiGeolocationScanBackend);
 LocationService locationService(wifiGeolocationScanner);
 LocationSnapshotStore locationSnapshotStore;
 Esp32LocationLookupWorker locationLookupWorker;
+LocationAcquisitionPolicy locationAcquisitionPolicy;
 bool locationLookupInProgress = false;
-bool locationLookupAttempted = false;
-uint32_t locationLookupLastAttemptMs = 0;
 uint32_t appliedLocationSnapshotRevision = 0;
-static const uint32_t LocationRetryIntervalMs = 300000UL;
-static const uint32_t LocationRefreshIntervalMs = 3600000UL;
 
 // Shared-header redraw cache and cadence are platform presentation state.
 String lastHeaderClock = "";
@@ -4251,7 +4249,7 @@ void updatePlatformLocation(uint32_t nowMs) {
         case Esp32LocationLookupWorker::MessageType::Finished:
           locationSnapshotStore.finishAttempt(message.succeeded);
           locationLookupInProgress = false;
-          locationLookupLastAttemptMs = nowMs;
+          locationAcquisitionPolicy.noteAttempt(nowMs);
           Serial.printf(
             "[LOCATION] Background lookup finished (success=%d).\n",
             message.succeeded);
@@ -4268,52 +4266,43 @@ void updatePlatformLocation(uint32_t nowMs) {
   applyPlatformLocationSnapshot();
 
 #if !USE_DEMO_WEATHER_DATA
-  if (!locationLookupWorker.isReady() ||
-      !connectivityManager.isConnected() ||
-      locationLookupInProgress ||
-      wifiNetworkScanner.state() == WiFiNetworkScanner::State::Scanning) {
+  LocationAcquisitionPolicy::Inputs policyInput;
+  policyInput.nowMs = nowMs;
+  policyInput.workerReady = locationLookupWorker.isReady();
+  policyInput.connected = connectivityManager.isConnected();
+  policyInput.lookupInProgress = locationLookupInProgress;
+  policyInput.wifiScanInProgress =
+    wifiNetworkScanner.state() == WiFiNetworkScanner::State::Scanning;
+  policyInput.applicationActive =
+    applicationManager.activeApplication() != nullptr;
+  policyInput.lastAttemptFailed = locationSnapshotStore.lastAttemptFailed();
+  policyInput.hasMeasuredFix = locationSnapshotStore.hasMeasuredFix();
+  policyInput.measuredFixStale =
+    policyInput.hasMeasuredFix &&
+    locationSnapshotStore.isStale(
+      nowMs, LocationAcquisitionPolicy::RefreshIntervalMs);
+
+  const LocationAcquisitionPolicy::Decision decision =
+    locationAcquisitionPolicy.evaluate(policyInput);
+  if (!LocationAcquisitionPolicy::isStartDecision(decision)) {
     return;
   }
 
-  const bool retryDue =
-    locationLookupAttempted &&
-    locationSnapshotStore.lastAttemptFailed() &&
-    static_cast<uint32_t>(nowMs - locationLookupLastAttemptMs) >=
-      LocationRetryIntervalMs;
-  const bool refreshDue =
-    locationLookupAttempted &&
-    !locationSnapshotStore.lastAttemptFailed() &&
-    locationSnapshotStore.hasMeasuredFix() &&
-    locationSnapshotStore.isStale(nowMs, LocationRefreshIntervalMs);
-
-  // First acquisition is allowed while Weather waits on the snapshot. Further
-  // retries/refreshes are deferred until the launcher is open, so a worker
-  // request never races a synchronous HTTP stage in an active application.
-  if (locationLookupAttempted &&
-      applicationManager.activeApplication() != nullptr) {
-    return;
-  }
-
-  if (locationLookupAttempted && !retryDue && !refreshDue) {
-    return;
-  }
-
+  // Record accepted and rejected submissions. The Finished message moves the
+  // backoff origin to completion time for provider failures/timeouts.
+  locationAcquisitionPolicy.noteAttempt(nowMs);
   if (locationLookupWorker.request(
         locationLat,
         locationLon,
         platformGoogleGeolocationApiKey(),
         apiKey)) {
-    locationLookupAttempted = true;
     locationLookupInProgress = true;
-    locationLookupLastAttemptMs = nowMs;
     locationSnapshotStore.markResolving();
     applyPlatformLocationSnapshot();
     Serial.println("[LOCATION] Background lookup started.");
   } else {
     // Do not spin on a queue/task rejection. The next bounded retry cadence
     // will give the platform a chance to submit again.
-    locationLookupAttempted = true;
-    locationLookupLastAttemptMs = nowMs;
     locationSnapshotStore.finishAttempt(false);
     applyPlatformLocationSnapshot();
     Serial.println("[LOCATION] Background lookup request was not accepted.");
@@ -4531,8 +4520,9 @@ void loop() {
   const uint32_t nowMs = millis();
   connectivityManager.update(
       nowMs,
-      wifiNetworkScanner.state() != WiFiNetworkScanner::State::Scanning &&
-        !locationLookupInProgress);
+      LocationAcquisitionPolicy::shouldAllowConnectivityRetry(
+        wifiNetworkScanner.state() == WiFiNetworkScanner::State::Scanning,
+        locationLookupInProgress));
 
   updateWiFiSignalIndicator();
   updateWiFiSettings();
