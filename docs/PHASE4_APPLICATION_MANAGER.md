@@ -1,6 +1,6 @@
 # Phase 4 — Application Manager and lifecycle
 
-**Status:** Lifecycle manager PR #62, launcher PR #63, platform clock PR #64, Weather identity/layout PR #65 and launcher catalogue PR #66 are merged into `main`. PR #66 merge commit is `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. P1 platform location is implemented in source on `phase4/05-platform-location-coordinator`: shared snapshot, ESP32 worker, main-loop publication and Weather snapshot consumption. User-reported P1 host checks on 2026-11-30 passed for location snapshot, Weather app asset preparation, launcher renderer, bottom-edge swipe and ApplicationManager (after its fixture was aligned with the current snapshot hooks/state). The user also confirmed Waveshare hardware validation passes: background location acquisition does not freeze the UI, and Weather skips its location-wait stage when a usable snapshot is available. Connectivity/scanner host suites, detailed worker-memory measurements and explicit slow/failure-provider interaction coverage remain outstanding. Weather is still the only registered application; Map remains an inert catalogue placeholder.
+**Status:** Lifecycle/launcher work through PR #66 and global P1 location coordination (PR #67) are merged into `main` at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. P1 location boot service is complete and validated; further location tracking, GNSS and Maps work is intentionally paused pending GNSS hardware. Current branch `phase4/06-remote-control-app` adds Remote Control as the second registered application. Its host runner is added; full firmware Verify and integrated app/IR hardware validation remain pending. The user has already confirmed the standalone receiver/transmitter and all 15 NEC commands work.
 **Base:** PR #62 merge `bf4e0120d3be330f5b4113aa5e80bb3ff3eb9f14`; launcher PR #63 merge `0af82bf94d2419f8d59be9aecb1d13f67e5d10c`.  
 **Goal:** Give the platform one bounded, transport- and hardware-neutral way to register, start, update, switch and stop applications.
 
@@ -65,9 +65,24 @@ This is a presentation/catalogue preparation step only; it does not yet validate
 - The platform loop calls `maybeSyncTimeFromAPI()` independently of `ApplicationManager::update()`, then refreshes the shared header clock at a one-second cadence. This ensures the boot launcher can obtain valid time while no application is active and keeps the shared clock independent of Weather lifecycle.
 - The Wi-Fi header target is dispatched before the launcher's catch-all touch handler, including while the launcher itself is open. This keeps network settings reachable from the boot launcher; once open, the modal owns touch interaction and the central-band swipe returns to the launcher.
 
+## Second application — Remote Control (branch `phase4/06-remote-control-app`)
+
+**Status:** The implementation is present on this branch. Host tests are added but have not yet been reported as run; Arduino IDE Verify/upload and integrated device validation remain pending.
+
+Remote Control is the second registered application, using the existing launcher tile and stable application ID `remote`. The integration deliberately keeps IR hardware at platform level:
+
+- `RemoteCommandCatalog` (`src/services/RemoteCommandCatalog.h`) defines the user's 15 captured, individually tested NEC commands. All use 32-bit NEC frames and address `0x04`; the command bytes are `08, 56, 5C, 7C, 28, 5B, AA, 40, 41, 07, 06, 44, 09, 02, 03`.
+- `IRTransceiverService` (`src/services/IrTransceiverService.h`) owns Arduino-IRremote and the board pins: receiver GPIO 2, transmitter GPIO 18. It starts in platform setup and is polled by the main loop regardless of the active application. It also exposes a fixed-size received-frame record for later learning/capture work.
+- The transceiver service stops receiver sampling during an outbound NEC transmission, then restarts it. Applications receive a send-command hook and do not include IRremote or manipulate GPIO directly.
+- `RemoteControlApp` implements the existing `Application` contract. It borrows service and drawing hooks, keeps only its own active/last-command feedback state, and dispatches a tap only when its stable ID is active.
+- `RemoteControlLayout` and `RemoteControlRenderer` define a 3×5 touch remote on the 320×240 panel. A tap sends one command; movement beyond the tap threshold is ignored. The shared platform header, clock, Wi-Fi indicator, location worker and connectivity services remain platform-owned.
+- This first app slice uses the fixed captured command set. User-created remotes, persistent command editing, raw-code learning and repeat/hold behaviour are not implemented yet.
+
+The strict C++11 host runner is `sh scripts/test-remote-control-app.sh`. It covers all 15 catalogue values, hitbox uniqueness/gaps, app lifecycle and dispatch, and unavailable-service feedback. The user's successful standalone receiver/transmitter test confirms the physical IR path and every captured command separately; that does not yet prove the new combined platform firmware or app switching. After host tests, run Arduino IDE Verify and validate launcher → Remote → launcher → Weather, all 15 on-screen commands, and receiver operation while the other app is active.
+
 ## Shared platform location — revised Phase 4 priority
 
-On the pre-P1 main baseline, `weatherAppResolveLocation()` called synchronous `LocationService::resolve()` from WeatherApp's `ResolvingLocation` state. That historical path has been removed on the current feature branch; the platform worker now owns acquisition and the platform loop publishes the shared snapshot.
+On the pre-P1 baseline, `weatherAppResolveLocation()` called synchronous `LocationService::resolve()` from WeatherApp's `ResolvingLocation` state. That path was removed by merged PR #67; the platform worker now owns acquisition and the platform loop publishes the shared snapshot.
 
 The implemented P1 slice changes ownership and scheduling:
 
@@ -79,28 +94,29 @@ The implemented P1 slice changes ownership and scheduling:
 - The worker and Wi-Fi settings scanner must not perform Wi-Fi scans concurrently. No worker code may draw, mutate Weather state or call application callbacks.
 - A later Maps consumer will request an explicit active-tracking session. The platform will own provider activation, cadence, arbitration and release. The current baseline has no GNSS provider integrated, so Wi-Fi/IP geolocation is not live tracking.
 
-The implementation is staged as P1 shared snapshot/background one-shot, P2 bounded tracking-session manager, P3 GNSS provider, then P4 Maps integration. P1 is implemented in source on `phase4/05-platform-location-coordinator`, with validation pending; its contract and test/device gates are recorded in [PHASE4_LOCATION_COORDINATION.md](PHASE4_LOCATION_COORDINATION.md).
+P1 shared snapshot/background one-shot is implemented and validated on `main` through PR #67. P2 tracking-session management, P3 GNSS integration and P4 Maps remain documented future work and are paused until GNSS hardware is available. The current Phase 4 priority is app-lifecycle validation with Remote Control as the second application.
 
-## P1 platform location — implementation on feature branch
+## P1 platform location — global boot-time service (merged PR #67)
 
-The current main baseline's Weather-triggered synchronous resolver has been replaced on `phase4/05-platform-location-coordinator` by a platform-owned one-shot flow.
+Merged PR #67 replaces the old Weather-triggered synchronous resolver with a platform-owned one-shot flow. The location service remains active from boot independently of whether the launcher, Weather or Remote Control is selected.
 
 - `LocationSnapshotStore` is the shared fixed-size snapshot. It distinguishes configured fallback from Google Wi-Fi, IP and future GNSS sources, tracks optional accuracy, fix time, place name, status and revision, and retains a last-known measured fix after a failed refresh.
 - `Esp32LocationLookupWorker` runs the sequential existing provider workflow on a low-priority core-0 FreeRTOS task. Request/result/acknowledgement queues are bounded; results are fixed-size records. The worker sends coordinates to the loop and blocks until the loop acknowledges snapshot publication before optional reverse geocoding.
 - The platform loop starts the initial acquisition after connectivity is available, independent of launcher/app selection, and publishes the returned records. Wi-Fi settings scans and the Google location scan are mutually exclusive; ConnectivityManager association retries also defer while the worker owns the interface. The worker waits for a main-loop acknowledgement after coordinate publication before it begins reverse geocoding. TimeAPI defers while the worker owns synchronous HTTPS; later retries or stale-fix refreshes run only while no application is active, avoiding concurrent HTTP use with Weather.
 - Weather no longer invokes a location resolver. It receives the read-only snapshot pointer through `WeatherApp::Hooks` and exposes it through `sharedLocationSnapshot()`. `locationAcquisitionComplete` prevents its HTTP stage overlapping the initial location workflow. The data adapters read measured coordinates from the same shared store. Weather input continues to be processed while the platform lookup is pending.
-- The new strict C++11 test source/runner is `tests/host/location_snapshot_test.cpp` / `scripts/test-location-snapshot.sh`; the WeatherApp state test now covers waiting for the shared snapshot without initiating acquisition. The user reported both focused runners passing on 2026-11-30. The same validation also passed the launcher-renderer, bottom-edge-swipe and ApplicationManager suites. The ApplicationManager test initially failed because its fixture retained `Hooks::resolveLocation` and `State::ResolvingLocation`; after the fixture was updated to initialise the shared fallback snapshot, provide `locationAcquisitionComplete` and expect `WaitingForLocation`, the user reran `sh scripts/test-application-manager.sh` and confirmed `ApplicationManager tests passed.` The user also confirmed the physical device path: background location acquisition does not freeze the UI, and Weather skips its location-wait stage once a usable shared fix is available. Connectivity/scanner results and detailed worker memory measurements remain unreported.
-- The worker reserves a 16 KB stack and reports its minimum unused stack via `uxTaskGetStackHighWaterMark()` in the completion message (ESP32-S3 value in bytes). Actual stack headroom, free-heap/largest-block/PSRAM effects, build, upload and slow-provider touchscreen responsiveness must be measured on the Waveshare board before merge.
+- All 13 P1/adjacent host suites were user-confirmed passing on 2026-11-30. The ApplicationManager fixture was aligned to the shared-snapshot contract before its passing rerun. Arduino IDE Verify passed, the user confirmed the physical hardware regression, and successful-path internal-heap/PSRAM and worker-stack measurements were captured. Provider-failure injection and pre/post worker-allocation heap-delta profiling were explicitly deferred as non-blocking follow-ups. The global boot-time location service is retained unchanged in this branch; no further location work is part of the current Remote Control slice.
+- The worker reserves a 16 KB stack and reports its minimum unused stack via `uxTaskGetStackHighWaterMark()` in the completion message. The measured successful-path stack/heap/PSRAM results are recorded in `docs/PHASE4_LOCATION_COORDINATION.md` and the P1 handover; they are not a gate for this Remote Control branch.
 
-The P1–P4 design and acceptance gates are in [PHASE4_LOCATION_COORDINATION.md](PHASE4_LOCATION_COORDINATION.md). P2 consumer-triggered one-shot request and tracking-session management, P3 GNSS provider integration and P4 Maps registration are not implemented.
+The P1 implementation and acceptance record are in [PHASE4_LOCATION_COORDINATION.md](PHASE4_LOCATION_COORDINATION.md). P2 request/tracking sessions, P3 GNSS and P4 Maps are not currently being developed; they are paused pending GNSS hardware.
 
 ## Scope deliberately deferred
 
-- Register and validate a second independent application, then verify launcher use and shared platform services while that app is active.
+- Verify the new Remote Control app on hardware and confirm multi-app switching and shared-service continuity before considering this second-app slice complete.
 - Move remaining sketch-owned Weather aliases, presentation state and Weather-specific input fully behind the Weather boundary.
 - Define more detailed state preservation and suspend/resume policy for longer-lived apps.
-- Register a second app and connect it to its existing visual catalogue entry by stable ID; the current five placeholder entries remain inert until then. Weather retains its original 32×32 monochrome source frame.
-- The application manager itself remains synchronous and single-active-app. The location platform service may use one explicitly owned worker task and bounded result queue; apps do not own tasks or parallelise HTTP requests.
+- Add user-defined remotes, persistent command editing, raw timing capture/learning and configurable repeat/hold behaviour after the fixed command set is proven in the app.
+- Location P2 tracking sessions, P3 GNSS and P4 Maps remain paused until the GNSS module is available. The completed P1 boot-time snapshot and lookup service is retained as-is.
+- The application manager remains synchronous and single-active-app. Shared services remain platform-owned; apps do not create hardware worker tasks or parallelise HTTP requests.
 
 ## Host validation
 
@@ -111,6 +127,7 @@ sh scripts/test-application-manager.sh
 sh scripts/test-application-launcher-renderer.sh
 sh scripts/test-bottom-edge-swipe-gesture.sh
 sh scripts/test-weather-app-asset-preparation.sh
+sh scripts/test-remote-control-app.sh
 ```
 
 Validation completed on `refinement/phase4-cleanup` (user-confirmed 2026-11-27): `sh scripts/test-application-manager.sh` → `ApplicationManager tests passed.`; `sh scripts/test-weather-app-asset-preparation.sh` → `WeatherApp state and asset preparation tests passed.`; `sh scripts/test-application-launcher-renderer.sh` → `ApplicationLauncherRenderer tests passed.`; `sh scripts/test-bottom-edge-swipe-gesture.sh` → `BottomEdgeSwipeGesture tests passed.`. The expanded coverage includes manager enumeration, launcher-controller selection/restore, cached Weather resume and offline recovery, launcher icon geometry/touch targets, and the bounded bottom-edge swipe recogniser.
@@ -119,11 +136,12 @@ Validation completed on `refinement/phase4-cleanup` (user-confirmed 2026-11-27):
 
 ## Remaining Phase 4 validation and development
 
-- Validate P1 shared snapshot/background one-shot in host tests, Arduino Verify/upload and on-device responsiveness tests; verify that slow lookup does not block launcher, touch, clock or Weather.
-- Add P2 bounded active-tracking sessions, then integrate and validate a GNSS provider in P3.
-- Register Maps as the second app in P4 and verify snapshot consumption, tracking-session release and launcher switching.
+- Run `sh scripts/test-remote-control-app.sh` and the existing ApplicationManager/launcher/gesture/Weather host suites on the new branch.
+- Run Arduino IDE Verify/upload, then validate the Remote launcher tile, app start/end/resume, all 15 IR commands and Weather ↔ Remote switching on the Waveshare device.
+- Confirm the platform IR receiver does not interfere with transmission and that the clock, Wi-Fi, connectivity and boot-time location service continue across app switches.
 - Continue moving remaining Weather-specific sketch state and compatibility aliases behind the Weather application boundary.
 - Refine state-preservation and suspend/resume policy for longer-lived applications.
+- Keep location tracking sessions, GNSS integration and Maps paused until the GNSS module is available.
 
 ## Firmware and device validation
 
