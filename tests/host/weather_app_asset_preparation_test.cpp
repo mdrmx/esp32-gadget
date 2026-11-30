@@ -12,6 +12,8 @@ static WeatherApp::View view = WeatherApp::View::Weather;
 static bool fetchResult = true;
 static bool connected = false;
 static bool connectionPending = true;
+static bool locationAvailable = true;
+static LocationSnapshotStore locationSnapshot;
 
 static void record(char event) {
   if (eventCount < sizeof(events) - 1) {
@@ -33,6 +35,8 @@ static void resetEnvironment() {
   fetchResult = true;
   connected = false;
   connectionPending = true;
+  locationAvailable = true;
+  locationSnapshot.initialiseFallback(53.4808f, -2.2426f, clockMs);
 }
 
 static void processInput() { record('I'); }
@@ -40,7 +44,7 @@ static uint32_t millisNow() { return clockMs; }
 
 static bool isConnectionPending() { return connectionPending; }
 static bool isConnected() { return connected; }
-static void resolveLocation() { record('L'); }
+static bool locationAcquisitionComplete() { return locationAvailable; }
 
 static bool fetchCurrentWeather() {
   record('W');
@@ -66,7 +70,8 @@ static WeatherApp::Hooks makeHooks(bool includeAssetHook = true) {
   hooks.millisNow = millisNow;
   hooks.connectionPending = isConnectionPending;
   hooks.isConnected = isConnected;
-  hooks.resolveLocation = resolveLocation;
+  hooks.locationSnapshot = &locationSnapshot;
+  hooks.locationAcquisitionComplete = locationAcquisitionComplete;
   hooks.fetchCurrentWeather = fetchCurrentWeather;
   hooks.fetchForecast = fetchForecast;
   hooks.prepareWeatherAssets = includeAssetHook
@@ -95,8 +100,8 @@ static bool expectEvents(const char* expected, const char* label) {
 static bool completeSuccessfulStartup(WeatherApp& app) {
   connected = true;
   connectionPending = false;
-  app.update(); // Connecting -> ResolvingLocation.
-  app.update(); // Resolve location.
+  app.update(); // Connecting -> WaitingForLocation.
+  app.update(); // Read the shared location snapshot.
   app.update(); // Current weather.
   app.update(); // Forecast.
   app.update(); // Assets + first render.
@@ -130,16 +135,16 @@ static bool testStartupAdvancesWithoutWaitingForConnection() {
   connectionPending = false;
   app.update();
   if (!expectEvents("I", "connection completed")) return false;
-  if (app.state() != WeatherApp::State::ResolvingLocation) {
-    fprintf(stderr, "FAIL: connection completion did not advance to location\n");
+  if (app.state() != WeatherApp::State::WaitingForLocation) {
+    fprintf(stderr, "FAIL: connection completion did not advance to shared location wait\n");
     return false;
   }
 
   clearEvents();
   app.update();
-  if (!expectEvents("IL", "location stage")) return false;
+  if (!expectEvents("I", "location snapshot ready")) return false;
   if (app.state() != WeatherApp::State::FetchingCurrentWeather) {
-    fprintf(stderr, "FAIL: location stage did not advance to current weather\n");
+    fprintf(stderr, "FAIL: ready location snapshot did not advance to current weather\n");
     return false;
   }
 
@@ -193,14 +198,14 @@ static bool testUnavailableNetworkFallsBackWithoutWaiting() {
 
   clearEvents();
   app.update();
-  if (app.state() != WeatherApp::State::ResolvingLocation) {
-    fprintf(stderr, "FAIL: failed connection did not progress to fallback location\n");
+  if (app.state() != WeatherApp::State::WaitingForLocation) {
+    fprintf(stderr, "FAIL: failed connection did not progress to fallback snapshot\n");
     return false;
   }
 
   clearEvents();
   app.update();
-  if (!expectEvents("IL", "offline location fallback")) return false;
+  if (!expectEvents("I", "offline fallback snapshot")) return false;
 
   clearEvents();
   app.update();
@@ -217,6 +222,79 @@ static bool testUnavailableNetworkFallsBackWithoutWaiting() {
     fprintf(stderr, "FAIL: offline startup did not settle into Ready\n");
     return false;
   }
+  return true;
+}
+
+static bool testWeatherWaitsForPlatformSnapshotWithoutStartingAcquisition() {
+  resetEnvironment();
+  connected = true;
+  connectionPending = false;
+  locationAvailable = false;
+
+  WeatherApp app(50);
+  if (!app.begin(makeHooks())) {
+    fprintf(stderr, "FAIL: snapshot-wait app begin\n");
+    return false;
+  }
+  if (app.state() != WeatherApp::State::WaitingForLocation) {
+    fprintf(stderr, "FAIL: connected Weather did not wait for the shared snapshot\n");
+    return false;
+  }
+  if (!app.sharedLocationSnapshot()->hasFix()) {
+    fprintf(stderr, "FAIL: Weather cannot read the configured fallback snapshot\n");
+    return false;
+  }
+
+  clearEvents();
+  app.update();
+  if (!expectEvents("I", "location snapshot pending")) return false;
+  if (app.state() != WeatherApp::State::WaitingForLocation) {
+    fprintf(stderr, "FAIL: Weather advanced before a location fix was published\n");
+    return false;
+  }
+
+  clearEvents();
+  app.update();
+  if (!expectEvents("I", "location snapshot still pending")) return false;
+  if (app.state() != WeatherApp::State::WaitingForLocation) {
+    fprintf(stderr, "FAIL: Weather did not remain non-blockingly in the snapshot wait\n");
+    return false;
+  }
+
+  locationSnapshot.publishFix(
+    53.4812f, -2.2431f, LocationSnapshotStore::Source::GoogleWifi,
+    120.0f, true, clockMs + 50);
+  const LocationSnapshotStore::Snapshot published =
+    app.sharedLocationSnapshot()->snapshot();
+  if (published.source != LocationSnapshotStore::Source::GoogleWifi ||
+      published.latitude < 53.48f || published.latitude > 53.49f) {
+    fprintf(stderr, "FAIL: another app could not read the published measured fix\n");
+    return false;
+  }
+
+  // Coordinates are visible before reverse geocoding releases the network.
+  clearEvents();
+  app.update();
+  if (!expectEvents("I", "published coordinates while lookup is finishing")) {
+    return false;
+  }
+  if (app.state() != WeatherApp::State::WaitingForLocation) {
+    fprintf(stderr, "FAIL: Weather started HTTP before location workflow completed\n");
+    return false;
+  }
+
+  locationAvailable = true;
+  clearEvents();
+  app.update();
+  if (!expectEvents("I", "location workflow complete")) return false;
+  if (app.state() != WeatherApp::State::FetchingCurrentWeather) {
+    fprintf(stderr, "FAIL: Weather did not advance after provider workflow completed\n");
+    return false;
+  }
+
+  clearEvents();
+  app.update();
+  if (!expectEvents("IW", "weather fetch after shared snapshot")) return false;
   return true;
 }
 
@@ -316,6 +394,7 @@ static bool testWeatherRefreshPreparesAssetsAndRetainsStaleWeather() {
 int main() {
   if (!testStartupAdvancesWithoutWaitingForConnection()) return EXIT_FAILURE;
   if (!testUnavailableNetworkFallsBackWithoutWaiting()) return EXIT_FAILURE;
+  if (!testWeatherWaitsForPlatformSnapshotWithoutStartingAcquisition()) return EXIT_FAILURE;
   if (!testRefreshWaitsForConnectionAndPreservesViewOrdering()) return EXIT_FAILURE;
   if (!testWeatherRefreshPreparesAssetsAndRetainsStaleWeather()) return EXIT_FAILURE;
 

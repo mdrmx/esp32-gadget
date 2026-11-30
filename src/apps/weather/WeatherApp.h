@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "../Application.h"
+#include "../../services/LocationSnapshot.h"
 
 // Coordinates the Weather application's startup, update cadence and recurring
 // work. Connectivity is platform-owned; Weather observes shared link state but
@@ -18,7 +19,7 @@ class WeatherApp : public Application {
   enum class State : uint8_t {
     Inactive = 0,
     Connecting,
-    ResolvingLocation,
+    WaitingForLocation,
     FetchingCurrentWeather,
     FetchingForecast,
     PreparingStartupAssets,
@@ -37,8 +38,10 @@ class WeatherApp : public Application {
     bool (*connectionPending)();
     bool (*isConnected)();
 
-    // Location and data operations are advanced one at a time by update().
-    void (*resolveLocation)();
+    // Read-only platform snapshot shared with every location-aware app.
+    const LocationSnapshotStore* locationSnapshot;
+    // Network/provider work has completed; this also waits for optional reverse geocoding.
+    bool (*locationAcquisitionComplete)();
     bool (*fetchCurrentWeather)();
     void (*fetchForecast)();
 
@@ -59,7 +62,8 @@ class WeatherApp : public Application {
           millisNow(nullptr),
           connectionPending(nullptr),
           isConnected(nullptr),
-          resolveLocation(nullptr),
+          locationSnapshot(nullptr),
+          locationAcquisitionComplete(nullptr),
           fetchCurrentWeather(nullptr),
           fetchForecast(nullptr),
           prepareWeatherAssets(nullptr),
@@ -120,8 +124,8 @@ class WeatherApp : public Application {
       lastRefreshMs_ = now;
 
       if (connected) {
-        state_ = State::ResolvingLocation;
-        drawCachedViewOrLoading("Finding your location...");
+        state_ = State::WaitingForLocation;
+        drawCachedViewOrLoading("Waiting for location...");
       } else {
         // The platform launcher starts the shared boot-time association.
         // Weather waits for that service and never initiates Wi-Fi itself.
@@ -146,11 +150,11 @@ class WeatherApp : public Application {
         previousState == State::RefreshConnecting) {
       if (connected) {
         state_ = previousState == State::Connecting
-            ? State::ResolvingLocation
+            ? State::WaitingForLocation
             : State::RefreshingCurrentWeather;
         drawCachedViewOrLoading(
             previousState == State::Connecting
-                ? "Finding your location..."
+                ? "Waiting for location..."
                 : "Refreshing weather...");
       } else {
         state_ = previousState;
@@ -174,8 +178,8 @@ class WeatherApp : public Application {
 
     state_ = previousState;
     drawCachedViewOrLoading(
-        previousState == State::ResolvingLocation
-            ? "Finding your location..."
+        previousState == State::WaitingForLocation
+            ? "Waiting for location..."
             : "Updating weather...");
     return true;
   }
@@ -190,9 +194,10 @@ class WeatherApp : public Application {
   // independently by loop(), regardless of the active application. Each
   // Weather startup/refresh stage advances separately without waiting here.
   //
-  // Location lookup, HTTP requests and asset preparation are still synchronous
-  // operations when their individual stages run. Their transport-level
-  // asynchronous conversion is intentionally a separate follow-up.
+  // Shared location acquisition is platform-owned. Weather only checks the
+  // published snapshot and continues processing input while a fix is pending.
+  // Weather-data HTTP requests and asset preparation remain synchronous in
+  // their scheduled stages.
   void update() override {
     if (!active_) {
       return;
@@ -211,13 +216,16 @@ class WeatherApp : public Application {
     switch (state_) {
       case State::Connecting:
         if (hooks_.isConnected() || !hooks_.connectionPending()) {
-          state_ = State::ResolvingLocation;
+          state_ = State::WaitingForLocation;
         }
         return;
 
-      case State::ResolvingLocation:
-        hooks_.resolveLocation();
-        state_ = State::FetchingCurrentWeather;
+      case State::WaitingForLocation:
+        if (hooks_.locationSnapshot != nullptr &&
+            hooks_.locationSnapshot->hasFix() &&
+            hooks_.locationAcquisitionComplete()) {
+          state_ = State::FetchingCurrentWeather;
+        }
         return;
 
       case State::FetchingCurrentWeather:
@@ -327,6 +335,12 @@ class WeatherApp : public Application {
     return state_;
   }
 
+  // Read-only access to the platform-owned snapshot for this app's views and
+  // future location-aware app integrations.
+  const LocationSnapshotStore* sharedLocationSnapshot() const {
+    return hooks_.locationSnapshot;
+  }
+
   uint32_t lastRefreshMs() const {
     return lastRefreshMs_;
   }
@@ -376,7 +390,8 @@ class WeatherApp : public Application {
            hooks.millisNow != nullptr &&
            hooks.connectionPending != nullptr &&
            hooks.isConnected != nullptr &&
-           hooks.resolveLocation != nullptr &&
+           hooks.locationSnapshot != nullptr &&
+           hooks.locationAcquisitionComplete != nullptr &&
            hooks.fetchCurrentWeather != nullptr &&
            hooks.fetchForecast != nullptr &&
            hooks.weatherAvailable != nullptr &&
