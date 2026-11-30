@@ -1,6 +1,6 @@
 # Phase 4 — Platform location coordination
 
-**Status:** P1 implementation on the feature branch; five existing host suites and basic device responsiveness are user-confirmed; the new scheduling-policy suite, remaining transport suites, firmware rebuild and slow/failure-path profiling remain pending  
+**Status:** P1 implementation is in place. Nine host suites, Arduino Verify, the physical hardware regression and successful-path runtime memory/stack profiling are user-confirmed. Four adjacent Wi-Fi/transport host suites, startup heap-delta snapshots and a dedicated provider-failure responsiveness run remain outstanding.  
 **Reviewed:** 2026-11-30  
 **Branch:** `phase4/05-platform-location-coordinator`  
 **Canonical roadmap:** [`PLATFORM_REFACTOR_ROADMAP.md`](../PLATFORM_REFACTOR_ROADMAP.md)
@@ -132,11 +132,11 @@ P1 is the current branch scope. The existing launcher and lifecycle manager rema
 - [x] User-reported strict C++11 host results (2026-11-30): `test-location-snapshot`, `test-weather-app-asset-preparation`, `test-application-launcher-renderer`, `test-bottom-edge-swipe-gesture` and `test-application-manager` passed. The ApplicationManager fixture was updated to the P1 snapshot contract before its passing rerun.
 - [x] User-reported scheduling-policy host suite: `sh scripts/test-location-acquisition-policy.sh` passed (2026-11-30).
 - [x] User-reported existing host suites: `sh scripts/test-connectivity-manager.sh`, `sh scripts/test-wifi-availability-refresh-policy.sh` and `sh scripts/test-wifi-availability-snapshot.sh` passed (2026-11-30).
-- [ ] Remaining host suites not yet reported: `sh scripts/test-wifi-backend.sh`, `sh scripts/test-wifi-geolocation-scanner.sh`, `sh scripts/test-wifi-network-scanner.sh` and `sh scripts/test-network-transport-boundary.sh`.
+- [ ] Remaining adjacent Wi-Fi/transport host suites: `sh scripts/test-wifi-backend.sh`, `sh scripts/test-wifi-geolocation-scanner.sh`, `sh scripts/test-wifi-network-scanner.sh` and `sh scripts/test-network-transport-boundary.sh`.
 - [x] User confirms the physical hardware regression passes on the Waveshare device, including the background location behaviour: acquisition does not freeze the UI, and Weather skips its location-wait stage when a usable snapshot is already available.
 - [x] Record normal successful-path runtime heap/PSRAM and worker stack values from the Serial Monitor (2026-11-30; see measurements below).
 - [ ] Capture equivalent measurements during slow and failed provider paths if those fault cases are later exercised.
-- [ ] Record the result of any dedicated slow/failing-provider fault-path exercise. The user's completed physical hardware regression is passed; this is only the additional forced provider-fault case, not a request to repeat the general regression.
+- [ ] Run one dedicated provider-outage/failure case while observing launcher/touch/clock responsiveness and record the worker stack result. The ordinary physical hardware regression is already passed and must not be repeated for this item.
 
 P1 is not complete until host, firmware and device gates are recorded separately. The worker's successful compilation alone does not prove the display remains responsive under provider timeouts.
 
@@ -144,7 +144,7 @@ P1 is not complete until host, firmware and device gates are recorded separately
 
 
 
-**User-supplied runtime memory capture (2026-11-30):** Two successful Google Wi-Fi lookup/reverse-geocoding runs reported worker stack minimum-free values of 10,284 and 10,204 bytes from the 16,384-byte allocation. The lowest observed unused stack is therefore 10,204 bytes (about 62.3% unused; approximately 6,180 bytes reached the high-water usage point). The accompanying post-lookup heap snapshot reports 191,236 bytes current internal free heap, 98,292 bytes largest free internal block, 135,224 bytes internal minimum-ever-free heap, 8,388,608 bytes total PSRAM and 8,085,360 bytes current free PSRAM (8,076,048 bytes PSRAM minimum-ever-free). These are healthy-looking successful-path headroom figures and do not indicate immediate heap or stack pressure. Only the post-lookup [MEMORY] snapshot was included in the supplied excerpt, so the worker's incremental heap cost cannot yet be isolated against the pre-worker and post-create checkpoints. No slow/failing-provider stack measurement is claimed. Stack high-water values are in bytes on ESP32-S3, as documented by Espressif.
+**User-supplied runtime memory capture (2026-11-30):** Two successful Google Wi-Fi lookup/reverse-geocoding runs reported worker stack minimum-free values of 10,284 and 10,204 bytes from the 16,384-byte allocation. The lowest observed unused stack is therefore 10,204 bytes (about 62.3% unused; approximately 6,180 bytes reached the high-water usage point). The accompanying post-lookup heap snapshot reports 191,236 bytes current internal free heap, 98,292 bytes largest free internal block, 135,224 bytes internal minimum-ever-free heap, 8,388,608 bytes total PSRAM and 8,085,360 bytes current free PSRAM (8,076,048 bytes PSRAM minimum-ever-free). These are healthy-looking successful-path headroom figures and do not indicate immediate heap or stack pressure. Only the post-lookup [MEMORY] snapshot was included in the supplied excerpt, so the worker's incremental heap cost cannot yet be isolated against the pre-worker and post-create checkpoints. On the next normal reset, retain the two startup [MEMORY] lines before and after worker creation; this does not require repeating the UI regression. No slow/failing-provider stack measurement is claimed. Stack high-water values are in bytes on ESP32-S3, as documented by Espressif.
 
 ### P1 implementation notes (2026-11-30)
 
