@@ -4565,7 +4565,7 @@ void setup() {
   // Waveshare board (GPIO 2 receive, GPIO 18 transmit).
   if (irTransceiverService.begin()) {
     Serial.printf(
-        "[IR] Transceiver ready (RX GPIO %u, TX GPIO %u; %u commands).\\n",
+        "[IR] Transceiver ready (RX GPIO %u, TX GPIO %u; %u commands).\n",
         (unsigned)IRTransceiverService::ReceiverPin,
         (unsigned)IRTransceiverService::TransmitterPin,
         (unsigned)RemoteCommandCatalog::Count);
