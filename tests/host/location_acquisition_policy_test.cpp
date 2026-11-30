@@ -93,6 +93,7 @@ void failedAttemptsUseBoundedBackoffAndDeferWhileAnAppIsActive() {
 
 void measuredFixRefreshWaitsForLauncherAndStaleness() {
   LocationAcquisitionPolicy policy;
+  CHECK(LocationAcquisitionPolicy::RefreshIntervalMs == 3600000UL);
   policy.noteAttempt(1000U);
   LocationAcquisitionPolicy::Inputs input = connectedInputs();
   input.nowMs = 2000U;
