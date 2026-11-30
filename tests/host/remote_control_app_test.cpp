@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "../../src/apps/remote/RemoteControlApp.h"
 
@@ -120,7 +121,7 @@ static bool testApplicationLifecycleAndCommandDispatch() {
   CHECK(app.id() != nullptr);
   CHECK(strcmp(app.id(), "remote") == 0);
   CHECK(app.configure(makeHooks()));
-  CHECK(!app.begin() == false);
+  CHECK(app.begin());
   CHECK(app.isActive());
   CHECK(platformState.drawCalls == 1);
   CHECK(!platformState.lastDrawHasCommand);
