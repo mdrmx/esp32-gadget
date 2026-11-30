@@ -3,6 +3,8 @@
 #include <string.h>
 
 #include "../../src/apps/remote/RemoteControlApp.h"
+#include "../../src/apps/ApplicationManager.h"
+#include "../../src/apps/ApplicationLauncherController.h"
 
 static void check(bool condition, const char* expression, int line) {
   if (!condition) {
@@ -163,6 +165,94 @@ static bool testApplicationLifecycleAndCommandDispatch() {
   return true;
 }
 
+
+class FakeWeatherApplication : public Application {
+ public:
+  FakeWeatherApplication()
+      : active_(false), beginCalls_(0), endCalls_(0), updateCalls_(0) {}
+
+  const char* id() const override { return "weather"; }
+
+  bool begin() override {
+    active_ = true;
+    ++beginCalls_;
+    return true;
+  }
+
+  void update() override {
+    if (active_) ++updateCalls_;
+  }
+
+  void end() override {
+    active_ = false;
+    ++endCalls_;
+  }
+
+  bool isActive() const { return active_; }
+  int beginCalls() const { return beginCalls_; }
+  int endCalls() const { return endCalls_; }
+  int updateCalls() const { return updateCalls_; }
+
+ private:
+  bool active_;
+  int beginCalls_;
+  int endCalls_;
+  int updateCalls_;
+};
+
+static bool testLauncherSwitchesBetweenWeatherAndRemote() {
+  platformState.serviceReady = true;
+  platformState.sendCalls = 0;
+  platformState.drawCalls = 0;
+
+  ApplicationManager manager;
+  FakeWeatherApplication weather;
+  RemoteControlApp remote;
+  CHECK(remote.configure(makeHooks()));
+  CHECK(manager.registerApplication(weather));
+  CHECK(manager.registerApplication(remote));
+  CHECK(manager.registeredCount() == 2);
+  CHECK(manager.hasApplication("remote"));
+  CHECK(manager.start("weather"));
+  CHECK(weather.isActive());
+
+  ApplicationLauncherController launcher(manager);
+  CHECK(launcher.open());
+  CHECK(launcher.isOpen());
+  CHECK(manager.activeApplication() == nullptr);
+  CHECK(!weather.isActive());
+  CHECK(weather.endCalls() == 1);
+
+  // Selecting the existing Remote tile (catalogue ID "remote") starts the
+  // second registered application through the normal manager lifecycle.
+  CHECK(launcher.select(1));
+  CHECK(!launcher.isOpen());
+  CHECK(manager.activeApplication() == &remote);
+  CHECK(strcmp(manager.activeId(), "remote") == 0);
+  CHECK(remote.isActive());
+
+  RemoteControlLayout::Rect bounds;
+  CHECK(RemoteControlLayout::buttonBounds(1, 320, 240, bounds));
+  CHECK(remote.handleTap(
+      bounds.x + bounds.width / 2,
+      bounds.y + bounds.height / 2,
+      320, 240));
+  CHECK(platformState.sendCalls == 1);
+  CHECK(platformState.lastSentIndex == 1);
+
+  // Opening the launcher suspends Remote; selecting Weather ends Remote and
+  // resumes the original Weather instance rather than reconstructing it.
+  CHECK(launcher.open());
+  CHECK(!remote.isActive());
+  CHECK(manager.activeApplication() == nullptr);
+  CHECK(launcher.select(0));
+  CHECK(manager.activeApplication() == &weather);
+  CHECK(weather.isActive());
+  CHECK(weather.beginCalls() == 2);
+  CHECK(remote.isActive() == false);
+  return true;
+}
+
 static bool testUnavailableServiceReportsFailedSendWithoutCallingHardware() {
   platformState.serviceReady = false;
   platformState.sendCalls = 0;
@@ -190,6 +280,7 @@ int main() {
   if (!testCapturedCommandCatalog()) return EXIT_FAILURE;
   if (!testEveryLayoutCellMapsToExactlyOneCommand()) return EXIT_FAILURE;
   if (!testApplicationLifecycleAndCommandDispatch()) return EXIT_FAILURE;
+  if (!testLauncherSwitchesBetweenWeatherAndRemote()) return EXIT_FAILURE;
   if (!testUnavailableServiceReportsFailedSendWithoutCallingHardware()) {
     return EXIT_FAILURE;
   }
