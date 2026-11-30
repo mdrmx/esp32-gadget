@@ -523,7 +523,15 @@ void reportHeapSummary(const char* stage) {
 }
 
 String getHeaderTitleText() {
-  // The shared header identifies the active app, not the current location.
+  // Platform overlays retain the identity of the foreground app. The launcher
+  // is also a platform screen and has no active application behind it.
+  if (applicationLauncherController.isOpen()) {
+    return "APPLICATIONS";
+  }
+  const char* activeId = applicationManager.activeId();
+  if (activeId != nullptr && strcmp(activeId, "remote") == 0) {
+    return "Remote";
+  }
   return "Weather";
 }
 
@@ -2742,11 +2750,23 @@ void openWiFiSettings() {
 
 void drawApplicationLauncherScreen();
 
-void restoreWeatherScreenAfterWiFiSettings() {
+void restoreActiveApplicationScreenAfterWiFiSettings() {
   if (applicationLauncherController.isOpen()) {
-    // The launcher remains the foreground screen while the platform Wi-Fi
-    // manager is open. Do not reveal or refresh Weather behind it.
-    wifiPendingWeatherRefresh = false;
+    // Keep the launcher in the foreground. If Wi-Fi changed, leave the pending
+    // Weather refresh queued until Weather is selected again.
+    drawApplicationLauncherScreen();
+    return;
+  }
+
+  const char* activeId = applicationManager.activeId();
+  if (activeId != nullptr && strcmp(activeId, "remote") == 0) {
+    // Wi-Fi settings are a platform overlay. Restore the active Remote view,
+    // including its last-command feedback, rather than drawing Weather.
+    remoteControlApp.refreshDisplay();
+    return;
+  }
+
+  if (activeId == nullptr) {
     drawApplicationLauncherScreen();
     return;
   }
@@ -2790,6 +2810,22 @@ void restoreWeatherScreenAfterWiFiSettings() {
   }
 }
 
+// A platform Wi-Fi change can happen while Remote or the launcher is visible.
+// Consume its pending Weather refresh when the same Weather instance resumes.
+void consumePendingWeatherRefreshOnWeatherResume() {
+  const char* activeId = applicationManager.activeId();
+  if (activeId == nullptr || strcmp(activeId, "weather") != 0 ||
+      !wifiPendingWeatherRefresh) {
+    return;
+  }
+
+  wifiPendingWeatherRefresh = false;
+  if (weatherApp.isReady()) {
+    weatherApp.requestRefresh();
+    drawLoading("Refreshing weather...");
+  }
+}
+
 void closeWiFiSettings() {
   // ESP32 scan cancellation is not exposed by the Arduino API. Let an in-flight
   // scan finish in the background; updateWiFiSettings() will copy/release its
@@ -2804,7 +2840,7 @@ void closeWiFiSettings() {
   wifiKeyFeedbackHeld = false;
   wifiHighlightedKeyRow = -1;
   wifiHighlightedKeyColumn = -1;
-  restoreWeatherScreenAfterWiFiSettings();
+  restoreActiveApplicationScreenAfterWiFiSettings();
 }
 
 void drawApplicationLauncherScreen() {
@@ -3741,6 +3777,7 @@ bool processApplicationLauncherTouch(
           redrawLauncher = true;
         } else {
           applicationLauncherMessage = "";
+          consumePendingWeatherRefreshOnWeatherResume();
         }
       }
     }
