@@ -594,3 +594,35 @@ The platform setup still constructs and owns all shared services. After the exis
 `ApplicationManager` does not initialise or release the display, touch controller, network backend, location/time services, storage or renderers. On app switch it invokes the outgoing application's `end()` and the incoming application's `begin()`. A failed incoming `begin()` causes a best-effort restart of the previous app. The initial Weather implementation retains its configured platform callbacks across `end()`; the Weather startup state machine restarts on re-entry, while the existing data service, view-state and icon-cache objects retain their current lifetimes.
 
 There is no launcher UI or second app in this slice. The manager's switching contract is host-tested; physical app-switch and state-restoration behaviour require a later app/launcher integration step on the device.
+
+
+## 2026-11-30 addendum — Phase 4 platform location priority
+
+The source-level trace above is a historical description of the synchronous location path. On the current main baseline (PR #66 merge `069adcbf32fae9141d92bcf32b686a5c8ad0257e`), `LocationService` is still constructed by the sketch as a long-lived platform object, but `weatherAppResolveLocation()` is the caller. WeatherApp's `ResolvingLocation` state invokes `LocationService::resolve()`, which performs the passive ESP32 Wi-Fi scan, Google HTTPS positioning request, IP geolocation fallback and optional OpenWeather reverse geocode synchronously. The fact that LocationService is platform-composed does not make its acquisition lifecycle platform-owned.
+
+The revised Phase 4 model separates **snapshot reads** from **acquisition demand**:
+
+- The platform keeps a shared latest-known location snapshot for every application. A read does not trigger a provider.
+- Weather reads that snapshot and no longer owns a location-resolution stage.
+- The platform starts a one-shot location lookup after connectivity is available, including after an offline boot. The launcher remains interactive while acquisition runs.
+- The existing synchronous provider sequence is moved to a dedicated low-priority platform worker. A bounded queue carries fixed-size result records back to the loop; only the loop updates the shared snapshot.
+- Coordinates are published before optional reverse geocoding. A place-name update is independent of the coordinate fix.
+- A future Maps/navigation app requests an explicit active-tracking session. The platform, not Maps, owns receiver activation, update cadence and session release. The current implementation has no GNSS provider, so this is a follow-up rather than a claim of current live tracking.
+
+The worker must not share Arduino `String`, graphics objects or Weather state with the main loop. The Google passive scan must be serialised against the user-facing Wi-Fi network scan. Provider HTTP requests remain sequential within the worker; this change protects the main-loop/UI task rather than making the individual HTTP operations themselves asynchronous.
+
+See [Phase 4 Location Coordination](PHASE4_LOCATION_COORDINATION.md) for the normative design and P1 acceptance criteria. This addendum does not retroactively change the Phase 0 observations or imply that the Phase 4 implementation has passed host, firmware or device validation.
+
+
+## 2026-11-30 P1 implementation branch note
+
+The implementation described above is now present on `phase4/05-platform-location-coordinator` (not yet merged into `main`):
+
+- `LocationSnapshotStore` is a platform-composed fixed-size snapshot. The configured fallback is seeded in setup; the platform loop is the only writer after setup.
+- `Esp32LocationLookupWorker` runs the existing sequential provider calls on a low-priority FreeRTOS task. It sends fixed-size coordinate, optional place-name and completion messages through a bounded queue. The loop drains the coordinate message, updates/applies the snapshot and acknowledges it through a separate bounded queue; only after that acknowledgement does the worker begin optional reverse geocoding. Later it posts the name update and completion.
+- The initial lookup is submitted after connectivity is available and independently of launcher/app selection. The Weather resolver callback and `ResolvingLocation` stage have been removed. Weather reads the snapshot and waits non-blockingly while the worker is active; it continues processing input each update.
+- The current worker uses a 16 KB stack on core 0 at priority 1. Heap/largest-block/PSRAM impact has not yet been measured. This stack size is not a validated memory budget.
+- The TimeAPI HTTPS synchronisation call is deferred while the location worker owns the network. Repeat location retries and stale-fix refreshes are deferred while an application is active, avoiding concurrency with synchronous Weather HTTP stages. They remain available while the launcher is open.
+- A user-facing Wi-Fi scan is not started while location acquisition is active. The location worker itself will not start while the scanner is already scanning.
+
+The focused host commands are `sh scripts/test-location-snapshot.sh` and `sh scripts/test-weather-app-asset-preparation.sh`. Neither has been executed in this environment. The implementation is not considered validated until the focused and existing host suites, Arduino Verify/upload, slow-provider device responsiveness checks and memory measurements are recorded. This note is branch state, not a claim that the feature is merged.

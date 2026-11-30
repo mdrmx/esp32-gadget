@@ -41,6 +41,9 @@
 #include "src/services/Esp32WiFiScanBackend.h"
 #include "src/services/Esp32WiFiGeolocationScanBackend.h"
 #include "src/services/LocationService.h"
+#include "src/services/LocationSnapshot.h"
+#include "src/services/LocationAcquisitionPolicy.h"
+#include "src/services/Esp32LocationLookupWorker.h"
 #include "src/services/WeatherDataService.h"
 #include "src/apps/ApplicationManager.h"
 #include "src/apps/ApplicationLauncherController.h"
@@ -105,7 +108,6 @@ float locationLon = -2.2426f;
 // Prefer a reverse-geocoded display name, with the IP provider's city as a
 // fallback. Keep it separate from the weather provider's station name.
 String locationDisplayName = "";
-bool locationCoordinatesResolved = false;
 
 // =====================================================
 // TIME SERVICE
@@ -137,7 +139,11 @@ PersistentWiFiProfileStore::Profile activeWiFiProfile = {};
 Esp32WiFiGeolocationScanBackend wifiGeolocationScanBackend;
 WiFiGeolocationScanner wifiGeolocationScanner(wifiGeolocationScanBackend);
 LocationService locationService(wifiGeolocationScanner);
-LocationService::LocationFix currentLocationFix = {};
+LocationSnapshotStore locationSnapshotStore;
+Esp32LocationLookupWorker locationLookupWorker;
+LocationAcquisitionPolicy locationAcquisitionPolicy;
+bool locationLookupInProgress = false;
+uint32_t appliedLocationSnapshotRevision = 0;
 
 // Shared-header redraw cache and cadence are platform presentation state.
 String lastHeaderClock = "";
@@ -484,13 +490,20 @@ void reportCanvasAllocation(
     region);
 }
 
-void reportHeapSummary() {
-  DEBUG_PRINTF(
-    "Memory summary: PSRAM total=%u free=%u; internal 8-bit free=%u, largest block=%u\n",
+void reportHeapSummary(const char* stage) {
+  // This is deliberately unconditional: DEBUG_PRINTF is compiled out in the
+  // normal live-data build, but these sparse memory checkpoints are needed to
+  // validate the location worker's runtime heap and PSRAM cost.
+  const uint32_t internalCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+  Serial.printf(
+    "[MEMORY] %s | internal free=%u, largest=%u, minimum-ever-free=%u | PSRAM total=%u, free=%u, minimum-ever-free=%u\n",
+    stage,
+    (unsigned)heap_caps_get_free_size(internalCaps),
+    (unsigned)heap_caps_get_largest_free_block(internalCaps),
+    (unsigned)heap_caps_get_minimum_free_size(internalCaps),
     (unsigned)heap_caps_get_total_size(MALLOC_CAP_SPIRAM),
     (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM),
-    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT),
-    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+    (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM));
 }
 
 String getHeaderTitleText() {
@@ -553,6 +566,12 @@ void maybeSyncTimeFromAPI() {
 #if USE_DEMO_WEATHER_DATA
   return;
 #else
+  // HttpRequestClient is synchronous and the current location worker owns the
+  // network stack until its Finished message arrives. Defer TimeAPI rather than
+  // running a second HTTPS client concurrently across FreeRTOS tasks.
+  if (locationLookupInProgress) {
+    return;
+  }
   const TimeService::SyncResult result =
     timeService.syncIfDue(connectivityManager.isConnected(), millis());
 
@@ -2672,7 +2691,8 @@ void animateWiFiListSnap(int startPixels, int targetPixels) {
 }
 
 bool startWiFiSettingsScan() {
-  if (wifiNetworkScanner.state() == WiFiNetworkScanner::State::Scanning) {
+  if (locationLookupInProgress ||
+      wifiNetworkScanner.state() == WiFiNetworkScanner::State::Scanning) {
     return false;
   }
 
@@ -2732,8 +2752,8 @@ void restoreWeatherScreenAfterWiFiSettings() {
     case WeatherApp::State::RefreshConnecting:
       drawLoading("Connecting Wi-Fi...");
       break;
-    case WeatherApp::State::ResolvingLocation:
-      drawLoading("Finding your location...");
+    case WeatherApp::State::WaitingForLocation:
+      drawLoading("Waiting for location...");
       break;
     case WeatherApp::State::FetchingCurrentWeather:
     case WeatherApp::State::RefreshingCurrentWeather:
@@ -4006,9 +4026,18 @@ bool fetchWeather() {
   }
 
   drawLoading("Fetching weather...");
+  const LocationSnapshotStore::Snapshot location =
+    locationSnapshotStore.snapshot();
+  const bool hasMeasuredLocation =
+    location.valid &&
+    location.source != LocationSnapshotStore::Source::ConfiguredFallback;
+  const float queryLatitude =
+    hasMeasuredLocation ? location.latitude : locationLat;
+  const float queryLongitude =
+    hasMeasuredLocation ? location.longitude : locationLon;
   const WeatherDataService::FetchResult result =
     weatherDataService.fetchCurrentWeather(
-      locationLat, locationLon, apiKey, locationCoordinatesResolved);
+      queryLatitude, queryLongitude, apiKey, hasMeasuredLocation);
 
   if (!result.success) {
     DEBUG_PRINTF(
@@ -4037,7 +4066,7 @@ bool fetchWeather() {
 
   // OpenWeather's reporting-station coordinates are only a fallback when the
   // platform LocationService did not obtain a provider fix.
-  if (!locationCoordinatesResolved && result.hasLocationCoordinates) {
+  if (!hasMeasuredLocation && result.hasLocationCoordinates) {
     locationLat = result.suggestedLatitude;
     locationLon = result.suggestedLongitude;
   }
@@ -4077,8 +4106,18 @@ bool fetchForecast() {
     return false;
   }
 
+  const LocationSnapshotStore::Snapshot location =
+    locationSnapshotStore.snapshot();
+  const bool hasMeasuredLocation =
+    location.valid &&
+    location.source != LocationSnapshotStore::Source::ConfiguredFallback;
+  const float queryLatitude =
+    hasMeasuredLocation ? location.latitude : locationLat;
+  const float queryLongitude =
+    hasMeasuredLocation ? location.longitude : locationLon;
   const WeatherDataService::FetchResult result =
-    weatherDataService.fetchHourlyForecast(locationLat, locationLon, apiKey);
+    weatherDataService.fetchHourlyForecast(
+      queryLatitude, queryLongitude, apiKey);
 
   // View offsets and graph pixels are Weather presentation state, not data
   // service state. Clamp them only after a response has produced usable data,
@@ -4138,50 +4177,153 @@ bool weatherAppIsConnected() {
   return weatherAppHasConnection();
 }
 
-void weatherAppResolveLocation() {
+const char* platformGoogleGeolocationApiKey() {
+#if defined(GOOGLE_GEOLOCATION_API_KEY)
+  return GOOGLE_GEOLOCATION_API_KEY;
+#else
+  return nullptr;
+#endif
+}
+
+// Apply platform-published values to the existing Weather-facing compatibility
+// variables. This is performed only on the main loop when the snapshot revision
+// changes; the worker never touches Weather state or Arduino String objects.
+void applyPlatformLocationSnapshot() {
+  const LocationSnapshotStore::Snapshot snapshot =
+    locationSnapshotStore.snapshot();
+  if (snapshot.revision == appliedLocationSnapshotRevision) {
+    return;
+  }
+  appliedLocationSnapshotRevision = snapshot.revision;
+
+  if (snapshot.valid) {
+    locationLat = snapshot.latitude;
+    locationLon = snapshot.longitude;
+  }
+  locationDisplayName = snapshot.hasDisplayName
+    ? String(snapshot.displayName)
+    : String("");
+
+  Serial.printf(
+    "[LOCATION] Snapshot revision %lu: %s (valid=%d, %.5f, %.5f)\n",
+    (unsigned long)snapshot.revision,
+    LocationService::sourceName(snapshot.source),
+    snapshot.valid,
+    (double)snapshot.latitude,
+    (double)snapshot.longitude);
+  if (snapshot.hasAccuracyRadius) {
+    Serial.printf(
+      "[LOCATION] Accuracy radius: about %.0f m\n",
+      (double)snapshot.accuracyRadiusMeters);
+  }
+}
+
+// Platform-loop coordinator: accept worker messages, publish them to the
+// shared snapshot, then start acquisition only when Wi-Fi and the scan resource
+// are available. This runs whether the launcher or an app is visible.
+void updatePlatformLocation(uint32_t nowMs) {
+  if (locationLookupWorker.isReady()) {
+    Esp32LocationLookupWorker::Message message = {};
+    while (locationLookupWorker.receive(message)) {
+      switch (message.type) {
+        case Esp32LocationLookupWorker::MessageType::CoordinatesReady:
+          // A failed refresh returns configured fallback coordinates. Do not
+          // let that erase a previously measured position or its place name.
+          if (message.fix.source !=
+                LocationSnapshotStore::Source::ConfiguredFallback ||
+              !locationSnapshotStore.hasMeasuredFix()) {
+            locationSnapshotStore.publishFix(
+              message.fix.latitude,
+              message.fix.longitude,
+              message.fix.source,
+              message.fix.accuracyRadiusMeters,
+              message.fix.hasAccuracyRadius,
+              message.fix.observedAtMs);
+            // An IP-provider city is immediately useful. An empty value clears
+            // a name belonging to the replaced coordinate fix.
+            locationSnapshotStore.publishDisplayName(message.displayName);
+          }
+          // Publish the copyable snapshot before releasing the worker to do
+          // optional reverse geocoding. Other apps can read the fix this loop.
+          applyPlatformLocationSnapshot();
+          locationLookupWorker.acknowledgeCoordinates();
+          break;
+
+        case Esp32LocationLookupWorker::MessageType::PlaceNameReady:
+          locationSnapshotStore.publishDisplayName(message.displayName);
+          break;
+
+        case Esp32LocationLookupWorker::MessageType::Finished:
+          locationSnapshotStore.finishAttempt(message.succeeded);
+          locationLookupInProgress = false;
+          locationAcquisitionPolicy.noteAttempt(nowMs);
+          Serial.printf(
+            "[LOCATION] Background lookup finished (success=%d).\n",
+            message.succeeded);
+          Serial.printf(
+            "[LOCATION] Worker stack minimum free: %lu bytes of %lu bytes.\n",
+            (unsigned long)message.stackHighWaterMarkBytes,
+            (unsigned long)Esp32LocationLookupWorker::TaskStackSizeBytes);
+          reportHeapSummary("after location lookup");
+          break;
+      }
+    }
+  }
+
+  applyPlatformLocationSnapshot();
+
 #if !USE_DEMO_WEATHER_DATA
-  // Avoid an additional IP-geolocation timeout if Wi-Fi association failed.
-  if (!weatherAppHasConnection()) {
-    currentLocationFix =
-      LocationService::configuredFallback(locationLat, locationLon);
-    locationCoordinatesResolved = false;
-    locationDisplayName = "";
+  LocationAcquisitionPolicy::Inputs policyInput;
+  policyInput.nowMs = nowMs;
+  policyInput.workerReady = locationLookupWorker.isReady();
+  policyInput.connected = connectivityManager.isConnected();
+  policyInput.lookupInProgress = locationLookupInProgress;
+  policyInput.wifiScanInProgress =
+    wifiNetworkScanner.state() == WiFiNetworkScanner::State::Scanning;
+  policyInput.applicationActive =
+    applicationManager.activeApplication() != nullptr;
+  policyInput.lastAttemptFailed = locationSnapshotStore.lastAttemptFailed();
+  policyInput.hasMeasuredFix = locationSnapshotStore.hasMeasuredFix();
+  policyInput.measuredFixStale =
+    policyInput.hasMeasuredFix &&
+    locationSnapshotStore.isStale(
+      nowMs, LocationAcquisitionPolicy::RefreshIntervalMs);
+
+  const LocationAcquisitionPolicy::Decision decision =
+    locationAcquisitionPolicy.evaluate(policyInput);
+  if (!LocationAcquisitionPolicy::isStartDecision(decision)) {
     return;
   }
 
-  const char* googleGeolocationApiKey = nullptr;
-#if defined(GOOGLE_GEOLOCATION_API_KEY)
-  googleGeolocationApiKey = GOOGLE_GEOLOCATION_API_KEY;
-#endif
-
-  // LocationService preserves Google Wi-Fi -> IP -> configured fallback.
-  const LocationService::Result locationResult = locationService.resolve(
-    weatherAppHasConnection(),
-    googleGeolocationApiKey,
-    apiKey,
-    locationLat,
-    locationLon);
-
-  currentLocationFix = locationResult.fix;
-  locationLat = currentLocationFix.latitude;
-  locationLon = currentLocationFix.longitude;
-  locationDisplayName = locationResult.displayName;
-  locationCoordinatesResolved =
-    currentLocationFix.valid &&
-    currentLocationFix.source !=
-      LocationService::Source::ConfiguredFallback;
-
-  Serial.printf(
-    "[LOCATION] Selected source: %s (valid=%d, observed=%lu ms)\n",
-    LocationService::sourceName(currentLocationFix.source),
-    currentLocationFix.valid,
-    (unsigned long)currentLocationFix.observedAtMs);
-  if (currentLocationFix.hasAccuracyRadius) {
-    Serial.printf(
-      "[LOCATION] Selected accuracy radius: about %.0f m\n",
-      (double)currentLocationFix.accuracyRadiusMeters);
+  // Record accepted and rejected submissions. The Finished message moves the
+  // backoff origin to completion time for provider failures/timeouts.
+  locationAcquisitionPolicy.noteAttempt(nowMs);
+  if (locationLookupWorker.request(
+        locationLat,
+        locationLon,
+        platformGoogleGeolocationApiKey(),
+        apiKey)) {
+    locationLookupInProgress = true;
+    locationSnapshotStore.markResolving();
+    applyPlatformLocationSnapshot();
+    Serial.println("[LOCATION] Background lookup started.");
+  } else {
+    // Do not spin on a queue/task rejection. The next bounded retry cadence
+    // will give the platform a chance to submit again.
+    locationSnapshotStore.finishAttempt(false);
+    applyPlatformLocationSnapshot();
+    Serial.println("[LOCATION] Background lookup request was not accepted.");
   }
 #endif
+}
+
+bool weatherAppLocationAcquisitionComplete() {
+  // This only reads platform state; it never starts or waits synchronously for
+  // provider I/O. Weather waits until the worker has released its network work,
+  // avoiding concurrent TLS requests while still leaving the main loop active.
+  return locationSnapshotStore.hasFix() &&
+         !locationSnapshotStore.isResolving() &&
+         !locationLookupInProgress;
 }
 
 void weatherAppDrawLoading(const char* message) {
@@ -4307,7 +4449,7 @@ void setup() {
     "tab transition",
     displayManager.tabTransitionCanvas(),
     (size_t)displayManager.width() * displayManager.height() * sizeof(uint16_t));
-  reportHeapSummary();
+  reportHeapSummary("after display buffers; before location worker");
 
   DEBUG_PRINTF("Logical display size: %d x %d\n", displayManager.width(), displayManager.height());
   touchReader.begin();
@@ -4317,8 +4459,9 @@ void setup() {
       : "Touch controller not detected");
 
   timeService.begin();
-  currentLocationFix =
-    LocationService::configuredFallback(locationLat, locationLon);
+  locationSnapshotStore.initialiseFallback(
+    locationLat, locationLon, millis());
+  applyPlatformLocationSnapshot();
 
 #if USE_DEMO_WEATHER_DATA
   // Set a repeatable local clock so the header and forecast time labels render
@@ -4331,7 +4474,8 @@ void setup() {
   weatherHooks.millisNow = weatherAppMillisNow;
   weatherHooks.connectionPending = weatherAppConnectionPendingForApp;
   weatherHooks.isConnected = weatherAppIsConnected;
-  weatherHooks.resolveLocation = weatherAppResolveLocation;
+  weatherHooks.locationSnapshot = &locationSnapshotStore;
+  weatherHooks.locationAcquisitionComplete = weatherAppLocationAcquisitionComplete;
   weatherHooks.fetchCurrentWeather = weatherAppFetchCurrentWeather;
   weatherHooks.fetchForecast = weatherAppFetchForecast;
   weatherHooks.prepareWeatherAssets = weatherAppPrepareWeatherAssets;
@@ -4361,6 +4505,14 @@ void setup() {
     Serial.println("Application launcher failed to open.");
     while (true) delay(1000);
   }
+#if !USE_DEMO_WEATHER_DATA
+  if (!locationLookupWorker.begin(locationService)) {
+    Serial.println("[LOCATION] Background worker initialisation failed; using configured fallback.");
+  } else {
+    Serial.println("[LOCATION] Background worker ready.");
+    reportHeapSummary("after location worker creation");
+  }
+#endif
   startWiFiConnection(millis());
 }
 
@@ -4370,15 +4522,19 @@ void setup() {
 
 void loop() {
   // Do not start a manager-owned association retry while the asynchronous
-  // user-facing network scan is still using the Wi-Fi radio.
+  // user-facing network scan or platform location worker is using the Wi-Fi
+  // interface. The worker finishes (or times out) before reconnection resumes.
   const uint32_t nowMs = millis();
   connectivityManager.update(
       nowMs,
-      wifiNetworkScanner.state() != WiFiNetworkScanner::State::Scanning);
+      LocationAcquisitionPolicy::shouldAllowConnectivityRetry(
+        wifiNetworkScanner.state() == WiFiNetworkScanner::State::Scanning,
+        locationLookupInProgress));
 
   updateWiFiSignalIndicator();
   updateWiFiSettings();
   pollTouch();
+  updatePlatformLocation(nowMs);
 
   // Time synchronisation and the shared header clock belong to the platform,
   // not the currently selected application. This must run while the boot

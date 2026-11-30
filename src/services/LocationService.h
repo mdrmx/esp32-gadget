@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include "HttpRequestClient.h"
+#include "LocationSnapshot.h"
 #include "WiFiGeolocationScanner.h"
 #include <ArduinoJson.h>
 #include <math.h>
@@ -15,12 +16,7 @@ public:
   explicit LocationService(WiFiGeolocationScanner& wifiGeolocationScanner)
       : wifiGeolocationScanner_(wifiGeolocationScanner) {}
 
-  enum class Source : uint8_t {
-    ConfiguredFallback,
-    GoogleWifi,
-    IpGeolocation,
-    Gnss
-  };
+  typedef LocationSnapshotStore::Source Source;
 
   struct LocationFix {
     float latitude;
@@ -37,14 +33,38 @@ public:
     String displayName;
   };
 
-  // Preserve the existing provider priority: Google Wi-Fi positioning, then
-  // coarse public-IP geolocation, then the configured coordinate fallback.
-  // The caller owns Wi-Fi association and supplies the current connection
-  // state. API keys are supplied by the sketch and are never stored here.
+  // Compatibility wrapper retaining the original synchronous API. New
+  // platform orchestration uses resolveCoordinates() and publishes that fix
+  // before optionally calling resolvePlaceName().
   Result resolve(
     bool networkConnected,
     const char* googleGeolocationApiKey,
     const char* openWeatherApiKey,
+    float fallbackLatitude,
+    float fallbackLongitude
+  ) {
+    Result result = resolveCoordinates(
+      networkConnected,
+      googleGeolocationApiKey,
+      fallbackLatitude,
+      fallbackLongitude);
+
+    if (result.fix.valid &&
+        result.fix.source != Source::ConfiguredFallback) {
+      String resolvedName;
+      if (resolvePlaceName(
+            result.fix, openWeatherApiKey, resolvedName)) {
+        result.displayName = resolvedName;
+      }
+    }
+    return result;
+  }
+
+  // Coordinate lookup deliberately excludes reverse geocoding so a consumer
+  // can publish a usable fix immediately, without waiting for place-name HTTP.
+  Result resolveCoordinates(
+    bool networkConnected,
+    const char* googleGeolocationApiKey,
     float fallbackLatitude,
     float fallbackLongitude
   ) {
@@ -59,21 +79,12 @@ public:
 
     LocationFix resolvedFix = {};
     String resolvedName;
-
-    if (resolveFromWiFi(
-          googleGeolocationApiKey,
-          openWeatherApiKey,
-          resolvedFix,
-          resolvedName)) {
+    if (resolveFromWiFi(googleGeolocationApiKey, resolvedFix)) {
       result.fix = resolvedFix;
-      result.displayName = resolvedName;
       return result;
     }
 
-    if (resolveFromIP(
-          openWeatherApiKey,
-          resolvedFix,
-          resolvedName)) {
+    if (resolveFromIP(resolvedFix, resolvedName)) {
       result.fix = resolvedFix;
       result.displayName = resolvedName;
       return result;
@@ -82,6 +93,19 @@ public:
     Serial.println(
       "[LOCATION] All location providers failed; using configured coordinates.");
     return result;
+  }
+
+  bool resolvePlaceName(
+    const LocationFix& fix,
+    const char* openWeatherApiKey,
+    String& displayName
+  ) {
+    if (!fix.valid || openWeatherApiKey == nullptr ||
+        openWeatherApiKey[0] == '\0') {
+      return false;
+    }
+    return resolveLocationNameFromCoordinates(
+      fix, openWeatherApiKey, displayName);
   }
 
   static LocationFix configuredFallback(
@@ -186,9 +210,7 @@ private:
   // joined. Wi-Fi lifecycle remains the caller's responsibility.
   bool resolveFromWiFi(
     const char* googleGeolocationApiKey,
-    const char* openWeatherApiKey,
-    LocationFix& fix,
-    String& displayName
+    LocationFix& fix
   ) {
     if (googleGeolocationApiKey == nullptr ||
         googleGeolocationApiKey[0] == '\0') {
@@ -343,8 +365,6 @@ private:
       fix.hasAccuracyRadius ? (float)accuracyMeters : 0.0f;
     fix.observedAtMs = millis();
     fix.valid = true;
-    displayName = "";
-
     if (fix.hasAccuracyRadius) {
       Serial.printf(
         "[LOCATION] Google Wi-Fi positioning succeeded: "
@@ -357,22 +377,19 @@ private:
         resolvedLat, resolvedLon);
     }
 
-    // Resolve a human-readable place name without replacing Google's fix.
-    resolveLocationNameFromCoordinates(
-      fix, openWeatherApiKey, displayName);
+    // Place-name lookup is a separate stage, after this fix is publishable.
     return true;
   }
 
   // IP geolocation is a coarse fallback and can identify an ISP/VPN exit point
   // rather than the device itself. It never reports an accuracy radius.
   bool resolveFromIP(
-    const char* openWeatherApiKey,
     LocationFix& fix,
     String& displayName
   ) {
     Serial.println("[LOCATION] Starting IP geolocation request...");
-    // resolve() has already gated provider attempts using the caller's
-    // connectivity state. The service does not inspect a Wi-Fi driver here.
+    // resolveCoordinates() has already gated provider attempts using the
+    // caller's connectivity state. The service does not inspect a Wi-Fi driver here.
     HttpRequestClient http;
     if (!http.begin("https://ipwho.is/", 8000, 8000, HttpRequestClient::TlsPolicy::InsecureCompatibility)) {
       Serial.println(
@@ -432,9 +449,8 @@ private:
       (double)fix.latitude,
       (double)fix.longitude);
 
-    // Prefer OpenWeather's place name while retaining the IP coordinates.
-    resolveLocationNameFromCoordinates(
-      fix, openWeatherApiKey, displayName);
+    // Keep the provider-supplied city immediately available. A separate
+    // reverse-geocoding stage may improve it without changing this fix.
     return true;
   }
 

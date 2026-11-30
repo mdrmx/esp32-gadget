@@ -259,6 +259,8 @@ static int weatherInputCalls = 0;
 static int weatherEndToEndFetchCalls = 0;
 static bool weatherConnected = true;
 static bool weatherDataAvailable = true;
+static bool weatherLocationWorkflowComplete = true;
+static LocationSnapshotStore weatherLocationSnapshot;
 static int weatherDrawLoadingCalls = 0;
 static int weatherDrawWeatherCalls = 0;
 static int weatherDrawForecastCalls = 0;
@@ -268,7 +270,9 @@ static void weatherProcessInput() { ++weatherInputCalls; }
 static uint32_t weatherMillisNow() { return fakeMillis; }
 static bool weatherConnectionPending() { return false; }
 static bool weatherIsConnected() { return weatherConnected; }
-static void weatherResolveLocation() { ++weatherEndToEndFetchCalls; }
+static bool weatherLocationAcquisitionComplete() {
+  return weatherLocationWorkflowComplete;
+}
 static bool weatherFetchCurrent() { ++weatherEndToEndFetchCalls; return true; }
 static void weatherFetchForecast() { ++weatherEndToEndFetchCalls; }
 static void weatherPrepareAssets() {}
@@ -288,7 +292,10 @@ static WeatherApp::Hooks makeWeatherHooks() {
   hooks.millisNow = weatherMillisNow;
   hooks.connectionPending = weatherConnectionPending;
   hooks.isConnected = weatherIsConnected;
-  hooks.resolveLocation = weatherResolveLocation;
+  weatherLocationSnapshot.initialiseFallback(53.4808f, -2.2426f, fakeMillis);
+  weatherLocationWorkflowComplete = true;
+  hooks.locationSnapshot = &weatherLocationSnapshot;
+  hooks.locationAcquisitionComplete = weatherLocationAcquisitionComplete;
   hooks.fetchCurrentWeather = weatherFetchCurrent;
   hooks.fetchForecast = weatherFetchForecast;
   hooks.prepareWeatherAssets = weatherPrepareAssets;
@@ -320,7 +327,7 @@ static bool testWeatherAppResumesWithoutReconnectingWhenOnline() {
   CHECK(manager.registerApplication(weather));
   CHECK(manager.start("weather"));
   CHECK(weather.isActive());
-  CHECK(weather.state() == WeatherApp::State::ResolvingLocation);
+  CHECK(weather.state() == WeatherApp::State::WaitingForLocation);
   CHECK(weatherDrawLoadingCalls == 0);
   CHECK(weatherDrawWeatherCalls == 1);
 
@@ -483,7 +490,7 @@ static bool testWeatherAppWaitsForPlatformConnectionWhenOffline() {
   // next update advances directly into the location stage.
   weatherConnected = true;
   manager.update();
-  CHECK(weather.state() == WeatherApp::State::ResolvingLocation);
+  CHECK(weather.state() == WeatherApp::State::WaitingForLocation);
   manager.stopActive();
   return true;
 }

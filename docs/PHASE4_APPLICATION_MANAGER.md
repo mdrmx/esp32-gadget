@@ -1,6 +1,6 @@
 # Phase 4 — Application Manager and lifecycle
 
-**Status:** Lifecycle manager PR #62 and launcher PR #63 are merged into `main`. The clock-ownership refinement was merged in [PR #64](https://github.com/mdrmx/esp32-gadget/pull/64) at `c2d2f77ab5590c2cba58c43685c1a109c3c586b2`; all four focused strict C++11 host suites passed, and the user confirmed the cold-boot, offline-to-online time recovery, launcher/Weather switching and Wi-Fi settings hardware regression passed (2026-11-27). TimeAPI synchronisation and one-second shared-header clock redraw now run independently of the active application. The Weather UI refinement on `phase4/03-weather-header-current-conditions` changes the header identity from resolved place name to app title (`Weather`) and moves the place name into the Current Conditions content. It also rearranges the Current Conditions body into a left summary and right three-card scrollable metric column. The metric-card, metrics-viewport, metric-catalog, selector, Forecast List viewport and Forecast Graph strict C++11 host suites have passed (user-confirmed, 2026-11-27). The user has also confirmed the latest Waveshare hardware regression passes. The launcher and Forecast List item renderer host-test status has not been separately confirmed. Weather remains the only registered application; second-app integration, remaining Weather-boundary cleanup and runtime memory profiling remain outstanding. The current launcher icon-catalogue branch adds five 64×64 PNG source assets alongside Weather in a fixed six-tile grid; each is downsampled to a centred 36×36 rendered footprint through the existing PNG decoder. Only registered application IDs are selectable. The updated launcher renderer host test, Arduino Verify/upload and hardware appearance regression are awaiting validation.  
+**Status:** Lifecycle manager PR #62, launcher PR #63, platform clock PR #64, Weather identity/layout PR #65 and launcher catalogue PR #66 are merged into `main`. PR #66 merge commit is `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. P1 platform location is implemented in source on `phase4/05-platform-location-coordinator`: shared snapshot, ESP32 worker, main-loop publication and Weather snapshot consumption. User-reported P1 host checks on 2026-11-30 passed for location snapshot, Weather app asset preparation, launcher renderer, bottom-edge swipe and ApplicationManager (after its fixture was aligned with the current snapshot hooks/state). The user also confirmed Waveshare hardware validation passes: background location acquisition does not freeze the UI, and Weather skips its location-wait stage when a usable snapshot is available. Connectivity/scanner host suites, detailed worker-memory measurements and explicit slow/failure-provider interaction coverage remain outstanding. Weather is still the only registered application; Map remains an inert catalogue placeholder.
 **Base:** PR #62 merge `bf4e0120d3be330f5b4113aa5e80bb3ff3eb9f14`; launcher PR #63 merge `0af82bf94d2419f8d59be9aecb1d13f67e5d10c`.  
 **Goal:** Give the platform one bounded, transport- and hardware-neutral way to register, start, update, switch and stop applications.
 
@@ -22,15 +22,15 @@
 
 An application implementation must leave itself inactive when `begin()` returns false. Registered application objects and platform services must outlive the manager's registrations.
 
-## Launcher visual catalogue
+## Launcher visual catalogue — merged PR #66
 
-The follow-up branch `phase4/04-launcher-icon-catalog` keeps the launcher artwork separate from application lifecycle registration:
+PR #66 merged into `main` at `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. It keeps the launcher artwork separate from application lifecycle registration:
 
 - The fixed six-tile, three-column/two-row catalogue shows Weather plus Map, NFC, Plant, Remote and Smart Home.
 - The five supplied 64×64 PNGs remain in `src/ui/icons/` and are also embedded as flash-resident byte arrays in `LauncherPngAssets.h` for firmware use. The Smart Home source is `smart-home.png` (replacing the earlier `smart-home-icon.png`), and the superseded source file has been removed from this branch. At draw time each RGBA source is reduced to a centred 36×36 footprint with bilinear interpolation in RGB565 channel space after alpha blending against the paper background. This avoids depending on a filesystem or SD card.
 - Launcher PNGs are decoded with the existing `weatherPngDecoder` instance via `openFLASH()`; no second PNG decoder workspace or application registration is added.
 - Weather remains the only registered app in this slice. The other five tiles are artwork-only and taps on them are ignored. A future app can become selectable by registering its corresponding stable ID (`map`, `nfc`, `plant`, `remote` or `smart-home`).
-- The launcher renderer host test has been updated for the six-tile layout, embedded PNG signatures/dimensions, 36px artwork placement and registration-scoped hit targets. It still needs a local run, followed by Arduino Verify/upload and physical display validation.
+- The final strict C++11 launcher renderer host test passed on the PR branch (`ApplicationLauncherRenderer tests passed.`). Arduino Verify/upload and physical appearance regression for PR #66 were not recorded as completed at merge and remain a device-validation follow-up.
 
 This is a presentation/catalogue preparation step only; it does not yet validate switching between multiple registered applications.
 
@@ -39,11 +39,11 @@ This is a presentation/catalogue preparation step only; it does not yet validate
 - Setup builds the existing `WeatherApp::Hooks`, binds them once with `configure()`, registers Weather and starts it through the manager.
 - The device loop continues to update platform connectivity and Wi-Fi settings before calling `ApplicationManager::update()`.
 - Touch sampling now runs at platform-loop level before manager updates. Launcher input therefore remains available when the launcher has stopped the active app; Weather-specific gesture handling is dispatched only while `weather` is active.
-- Weather retains the same staged connection/location/current-weather/forecast/asset/render sequence.
+- Weather retains connection/current-weather/forecast/asset/render sequencing. Its hooks receive a `const LocationSnapshotStore*` pointing to the platform-owned shared snapshot, and `sharedLocationSnapshot()` exposes that read-only interface. The `locationAcquisitionComplete` hook only gates Weather's data HTTP stage until the first provider workflow completes; Weather never triggers a scan or geolocation HTTP request. The configured fallback remains in the snapshot during acquisition and is used if providers fail.
 - On `end()`, Weather becomes inactive and no longer processes Weather input or refresh work. It retains its current state-machine stage, last-refresh timestamp, fetched data and platform hook bindings, so re-entry resumes the same instance without rebuilding shared services. Time synchronisation and shared-header clock redraw are platform-loop responsibilities and continue while no app is active.
 - Weather observes the platform-owned connection state; it does not start Wi-Fi association. The launcher starts the saved preferred profile at boot and `ConnectivityManager` advances/retries it from the platform loop, independently of which app is selected. Weather waits for the shared connection when starting and keeps cached data visible during offline resume/refresh paths. `WeatherDataService`, `WeatherViewState` and `WeatherAssetCache` remain platform-composed objects and are not destroyed by an app switch.
 
-## Weather app identity and Current Conditions layout refinement (ready for PR review)
+## Weather app identity and Current Conditions layout refinement — merged PR #65
 
 - The shared header identifies the active application rather than the resolved weather location. The Weather app displays `Weather`; the clock and Wi-Fi indicator retain their shared-header positions.
 - The resolved location remains visible as a title within Current Conditions, directly below the header. Current and feels-like temperature strings use the same space-separated Celsius unit format (for example, `18.2 C` and `Feels: 17.5 C`). The user confirmed `sh scripts/test-weather-conditions-renderer.sh` passes after the formatting and centred-x expectation updates (2026-11-27).
@@ -65,13 +65,42 @@ This is a presentation/catalogue preparation step only; it does not yet validate
 - The platform loop calls `maybeSyncTimeFromAPI()` independently of `ApplicationManager::update()`, then refreshes the shared header clock at a one-second cadence. This ensures the boot launcher can obtain valid time while no application is active and keeps the shared clock independent of Weather lifecycle.
 - The Wi-Fi header target is dispatched before the launcher's catch-all touch handler, including while the launcher itself is open. This keeps network settings reachable from the boot launcher; once open, the modal owns touch interaction and the central-band swipe returns to the launcher.
 
+## Shared platform location — revised Phase 4 priority
+
+On the pre-P1 main baseline, `weatherAppResolveLocation()` called synchronous `LocationService::resolve()` from WeatherApp's `ResolvingLocation` state. That historical path has been removed on the current feature branch; the platform worker now owns acquisition and the platform loop publishes the shared snapshot.
+
+The implemented P1 slice changes ownership and scheduling:
+
+- The platform keeps one shared latest-known snapshot containing coordinates, source, optional accuracy, observation time, validity/status, optional display name and revision.
+- A snapshot read never starts acquisition. Weather reads the snapshot only.
+- The platform starts a one-shot acquisition after Wi-Fi connectivity becomes available, regardless of whether the launcher or an app is visible. An offline boot uses the configured fallback immediately and starts acquisition after reconnection.
+- The synchronous provider sequence runs in one platform-owned low-priority worker, not on the UI/main-loop task. The worker posts bounded fixed-size messages; only the platform loop publishes them.
+- Coordinate fixes are published before optional reverse geocoding. The worker waits for a main-loop acknowledgement of snapshot publication before it starts the reverse lookup; a later place-name result updates only the display name and snapshot revision.
+- The worker and Wi-Fi settings scanner must not perform Wi-Fi scans concurrently. No worker code may draw, mutate Weather state or call application callbacks.
+- A later Maps consumer will request an explicit active-tracking session. The platform will own provider activation, cadence, arbitration and release. The current baseline has no GNSS provider integrated, so Wi-Fi/IP geolocation is not live tracking.
+
+The implementation is staged as P1 shared snapshot/background one-shot, P2 bounded tracking-session manager, P3 GNSS provider, then P4 Maps integration. P1 is implemented in source on `phase4/05-platform-location-coordinator`, with validation pending; its contract and test/device gates are recorded in [PHASE4_LOCATION_COORDINATION.md](PHASE4_LOCATION_COORDINATION.md).
+
+## P1 platform location — implementation on feature branch
+
+The current main baseline's Weather-triggered synchronous resolver has been replaced on `phase4/05-platform-location-coordinator` by a platform-owned one-shot flow.
+
+- `LocationSnapshotStore` is the shared fixed-size snapshot. It distinguishes configured fallback from Google Wi-Fi, IP and future GNSS sources, tracks optional accuracy, fix time, place name, status and revision, and retains a last-known measured fix after a failed refresh.
+- `Esp32LocationLookupWorker` runs the sequential existing provider workflow on a low-priority core-0 FreeRTOS task. Request/result/acknowledgement queues are bounded; results are fixed-size records. The worker sends coordinates to the loop and blocks until the loop acknowledges snapshot publication before optional reverse geocoding.
+- The platform loop starts the initial acquisition after connectivity is available, independent of launcher/app selection, and publishes the returned records. Wi-Fi settings scans and the Google location scan are mutually exclusive; ConnectivityManager association retries also defer while the worker owns the interface. The worker waits for a main-loop acknowledgement after coordinate publication before it begins reverse geocoding. TimeAPI defers while the worker owns synchronous HTTPS; later retries or stale-fix refreshes run only while no application is active, avoiding concurrent HTTP use with Weather.
+- Weather no longer invokes a location resolver. It receives the read-only snapshot pointer through `WeatherApp::Hooks` and exposes it through `sharedLocationSnapshot()`. `locationAcquisitionComplete` prevents its HTTP stage overlapping the initial location workflow. The data adapters read measured coordinates from the same shared store. Weather input continues to be processed while the platform lookup is pending.
+- The new strict C++11 test source/runner is `tests/host/location_snapshot_test.cpp` / `scripts/test-location-snapshot.sh`; the WeatherApp state test now covers waiting for the shared snapshot without initiating acquisition. The user reported both focused runners passing on 2026-11-30. The same validation also passed the launcher-renderer, bottom-edge-swipe and ApplicationManager suites. The ApplicationManager test initially failed because its fixture retained `Hooks::resolveLocation` and `State::ResolvingLocation`; after the fixture was updated to initialise the shared fallback snapshot, provide `locationAcquisitionComplete` and expect `WaitingForLocation`, the user reran `sh scripts/test-application-manager.sh` and confirmed `ApplicationManager tests passed.` The user also confirmed the physical device path: background location acquisition does not freeze the UI, and Weather skips its location-wait stage once a usable shared fix is available. Connectivity/scanner results and detailed worker memory measurements remain unreported.
+- The worker reserves a 16 KB stack and reports its minimum unused stack via `uxTaskGetStackHighWaterMark()` in the completion message (ESP32-S3 value in bytes). Actual stack headroom, free-heap/largest-block/PSRAM effects, build, upload and slow-provider touchscreen responsiveness must be measured on the Waveshare board before merge.
+
+The P1–P4 design and acceptance gates are in [PHASE4_LOCATION_COORDINATION.md](PHASE4_LOCATION_COORDINATION.md). P2 consumer-triggered one-shot request and tracking-session management, P3 GNSS provider integration and P4 Maps registration are not implemented.
+
 ## Scope deliberately deferred
 
 - Register and validate a second independent application, then verify launcher use and shared platform services while that app is active.
 - Move remaining sketch-owned Weather aliases, presentation state and Weather-specific input fully behind the Weather boundary.
 - Define more detailed state preservation and suspend/resume policy for longer-lived apps.
 - Register a second app and connect it to its existing visual catalogue entry by stable ID; the current five placeholder entries remain inert until then. Weather retains its original 32×32 monochrome source frame.
-- No dynamic loading, heap-owned app registration, FreeRTOS task model or asynchronous HTTP conversion is introduced.
+- The application manager itself remains synchronous and single-active-app. The location platform service may use one explicitly owned worker task and bounded result queue; apps do not own tasks or parallelise HTTP requests.
 
 ## Host validation
 
@@ -90,7 +119,9 @@ Validation completed on `refinement/phase4-cleanup` (user-confirmed 2026-11-27):
 
 ## Remaining Phase 4 validation and development
 
-- Register and validate a second independent application, then verify launcher switching and shared platform-service behaviour from both apps.
+- Validate P1 shared snapshot/background one-shot in host tests, Arduino Verify/upload and on-device responsiveness tests; verify that slow lookup does not block launcher, touch, clock or Weather.
+- Add P2 bounded active-tracking sessions, then integrate and validate a GNSS provider in P3.
+- Register Maps as the second app in P4 and verify snapshot consumption, tracking-session release and launcher switching.
 - Continue moving remaining Weather-specific sketch state and compatibility aliases behind the Weather application boundary.
 - Refine state-preservation and suspend/resume policy for longer-lived applications.
 
