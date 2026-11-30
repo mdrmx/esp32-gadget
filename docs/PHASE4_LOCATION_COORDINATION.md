@@ -126,8 +126,9 @@ P1 is the current branch scope. The existing launcher and lifecycle manager rema
 - [x] Start acquisition from the platform loop after Wi-Fi connects, independently of launcher/app state, including offline-to-online recovery.
 - [x] Prevent the background Google Wi-Fi scan from overlapping the user-facing Wi-Fi settings scan.
 - [x] Remove provider acquisition from WeatherApp. Weather receives a read-only `const LocationSnapshotStore*`, exposes `sharedLocationSnapshot()`, and waits asynchronously for the initial platform workflow to finish before its own HTTP stage; app input remains serviced.
-- [x] Add focused host tests and runners for snapshot semantics and Weather's no-acquisition lifecycle. The runners have not yet been executed on this branch.
-- [ ] Run the new snapshot and Weather suites plus the existing connectivity, scanner, launcher, gesture and ApplicationManager host suites.
+- [x] Add focused host tests and runners for snapshot semantics and Weather's no-acquisition lifecycle.
+- [x] First user-reported host pass (2026-11-30): `test-location-snapshot`, `test-weather-app-asset-preparation`, `test-application-launcher-renderer` and `test-bottom-edge-swipe-gesture` passed.
+- [ ] Rerun `test-application-manager` after aligning its Weather fixture with the new snapshot hooks/state, and run the connectivity and scanner host suites; their results have not yet been reported.
 - [ ] Run Arduino IDE Verify with the recorded Waveshare ESP32-S3 16 MB / OPI PSRAM FQBN, then upload/boot and physical regression.
 - [ ] Capture internal free heap, largest free block and PSRAM before/after worker creation and during/after acquisition; record the worker's reported stack high-water mark under slow/failure paths.
 - [ ] Confirm launcher touch, Wi-Fi settings, Weather startup/refresh and clock remain responsive during a deliberately slow location lookup.
@@ -146,7 +147,7 @@ The first implementation slice is present on `phase4/05-platform-location-coordi
 - `WeatherApp` now has a `WaitingForLocation` state, receives `const LocationSnapshotStore*` in its hooks and exposes a read-only `sharedLocationSnapshot()` accessor. It no longer calls a geolocation provider. Weather's data adapters obtain measured coordinates from the shared snapshot; station coordinates returned by Weather remain Weather-local fallback query state.
 - The coordinate snapshot becomes readable before reverse geocoding completes. Weather waits until the worker releases its network work before starting its own HTTP stages, avoiding simultaneous location and Weather TLS requests. Other future apps can read the snapshot as soon as the coordinate message is published.
 
-The new test commands are `sh scripts/test-location-snapshot.sh` and `sh scripts/test-weather-app-asset-preparation.sh`. The WeatherApp test distinguishes published coordinates (readable immediately) from acquisition completion (which gates Weather HTTP until reverse geocoding has released the network). No claim is made that these or the firmware/device checks have passed in this environment. In particular, 16 KB of task stack is a design allocation, not a measured memory result.
+The new focused test commands are `sh scripts/test-location-snapshot.sh` and `sh scripts/test-weather-app-asset-preparation.sh`. The user reported both passing on 2026-11-30, along with the launcher-renderer and bottom-edge-swipe suites. The same test pass exposed a compile-time mismatch in `tests/host/application_manager_test.cpp`: its fixture still used the removed `Hooks::resolveLocation` field and `State::ResolvingLocation`. The fixture has now been changed to supply a configured-fallback `LocationSnapshotStore`, a platform acquisition-complete callback and the current `WaitingForLocation` state; rerun `sh scripts/test-application-manager.sh` to verify the correction. Connectivity/scanner results have not been reported. Firmware build, upload/boot, device responsiveness and memory profiling remain unvalidated. In particular, 16 KB of task stack is a design allocation, not a measured memory result.
 
 ## 9. Follow-up decisions
 
