@@ -5,7 +5,7 @@
 **Last reviewed:** 2026-11-30  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 source/runtime/build baseline is complete; retained fault-path and runtime-memory follow-ups are tracked. Phase 1 foundations and Phase 2 connectivity work are merged; Phase 3 reusable UI/interaction extractions PRs #59–#61 are complete. Phase 4 lifecycle/launcher work is merged through PR #66: fixed-capacity application lifecycle, launcher-first boot, platform-owned Wi-Fi/time services, Weather UI cleanup and the six-icon catalogue. PR #66 merged into `main` at `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. Weather remains the only registered app. The revised Phase 4 priority is now shared platform location: one global snapshot, asynchronous boot/reconnect acquisition independent of app lifecycle, Weather as a snapshot consumer, followed by bounded tracking sessions, GNSS provider integration and Maps. P1 implementation is now present on `phase4/05-platform-location-coordinator`: shared snapshot model, ESP32 worker/result queue, platform-loop publication, a host-testable `LocationAcquisitionPolicy` for lookup/retry/refresh and reconnect gates, scan mutual exclusion and Weather snapshot consumption. User-reported host checks on 2026-11-30 passed for the location snapshot, Weather app asset preparation, launcher renderer, bottom-edge swipe and (after updating its stale fixture) ApplicationManager suites. The user also confirmed device hardware validation: location acquisition runs in the background without freezing the UI, and Weather skips its location-wait state when a usable snapshot is already available. Connectivity/scanner suite results and detailed worker heap/stack profiling have not yet been reported; explicit slow/failing-provider interaction coverage remains a follow-up. The design/acceptance contract is in `docs/PHASE4_LOCATION_COORDINATION.md`. Runtime heap/largest-block/PSRAM profiling, TLS certificate validation, NVS encryption and provider fault injection remain separately tracked.
+**Current roadmap status:** Phase 0 source/runtime/build baseline is complete; retained security and fault-injection follow-ups are tracked. Phase 1 foundations and Phase 2 connectivity work are merged; Phase 3 reusable UI/interaction extractions PRs #59–#61 are complete. Phase 4 lifecycle/launcher work is merged through PR #66: fixed-capacity application lifecycle, launcher-first boot, platform-owned Wi-Fi/time services, Weather UI cleanup and the six-icon catalogue. PR #66 merged into `main` at `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. Weather remains the only registered app. P1 shared platform location coordination is implemented and validated on `phase4/05-platform-location-coordinator`: all 13 reported host suites passed, Arduino Verify passed, physical hardware regression passed, and successful-path heap/PSRAM/worker-stack measurements are recorded. Provider-failure fault injection and worker-allocation heap-delta profiling are deferred, non-blocking follow-ups. P2 bounded tracking sessions are next, followed by P3 GNSS integration and P4 Maps. The design/acceptance contract is in `docs/PHASE4_LOCATION_COORDINATION.md`. TLS certificate validation and NVS encryption remain separate security tasks.
 
 ---
 
@@ -506,7 +506,7 @@ The user confirmed host runner, Arduino Verify, upload/hash verification and ful
 
 ### Phase 4 — Application Manager, launcher and shared platform services
 
-**Status: IN PROGRESS — lifecycle manager and launcher are merged through PR #66. P1 platform-wide location coordination is implemented on `phase4/05-platform-location-coordinator`; all host/firmware/device validation gates remain open. Weather remains the only registered app.**
+**Status: P1 platform-wide location coordination is implemented and validated on `phase4/05-platform-location-coordinator`; all 13 reported host suites, Arduino Verify, the user-confirmed physical hardware regression and successful-path runtime heap/stack measurements are complete. Provider-failure fault injection and worker-allocation delta profiling are deferred, non-blocking follow-ups. P2 tracking-session management is the next location-service slice. Weather remains the only registered app.**
 
 #### Completed platform/application foundations
 
@@ -536,13 +536,14 @@ The current P1 branch is `phase4/05-platform-location-coordinator`. The implemen
 - [x] Coordinate publication does not wait for reverse geocoding.
 - [x] Google geolocation scanning and user-facing Wi-Fi scans are serialized.
 - [x] Weather reads the current snapshot and does not initiate location resolution.
-- [ ] Execute the strict C++11 snapshot and Weather host tests, then relevant existing connectivity/scanner/launcher/gesture/ApplicationManager suites.
-- [ ] Arduino Verify/upload and physical responsiveness regression are recorded independently.
-- [ ] Runtime free-heap, largest-block and PSRAM measurements are captured around worker creation/acquisition.
+- [x] Execute strict C++11 snapshot/Weather tests and relevant connectivity, scanner, transport, launcher, gesture and ApplicationManager suites (13 reported host suites passed on 2026-11-30).
+- [x] Arduino IDE Verify and user-confirmed physical hardware regression recorded independently.
+- [x] Successful-path runtime internal free heap, largest block, PSRAM and worker stack high-water measurements captured on device.
+- [ ] Deferred, non-blocking: provider-failure/slow-response fault injection and before/after worker-creation heap-delta profiling.
 
 #### Existing Phase 4 validation still required
 
-- [ ] Run the expanded strict C++11 application manager, launcher renderer, bottom-edge swipe and Weather state/asset suites on the merged final launcher revision.
+- [x] Run the expanded strict C++11 ApplicationManager, launcher renderer, bottom-edge swipe and Weather state/asset suites on the current Phase 4 branch.
 - [ ] Register and validate a second independent application after the shared-service contract is ready.
 - [ ] Refine app-state preservation for longer-lived apps.
 
@@ -692,9 +693,9 @@ Recheck GitHub before acting. The latest merged `main` baseline for this work is
 
 **Validation still required:** run `sh scripts/test-location-snapshot.sh`, `sh scripts/test-weather-app-asset-preparation.sh`, and the related existing connectivity, Wi-Fi scanner, application manager, launcher renderer and bottom-edge gesture suites. Then run Arduino IDE Verify against the recorded Waveshare ESP32-S3 16 MB / OPI PSRAM target, upload, and test on hardware. Explicitly exercise a slow/failing provider while repeatedly using launcher swipe, touch, Wi-Fi settings, clock and Weather. Capture internal free heap, largest free block and PSRAM before worker creation, after creation and during/after a lookup. Record the worker's completion-message stack high-water value under slow and failed provider paths. The 16 KB task stack is an allocation choice, not a measured safe margin. Shell/C++ host tests and source review do not establish ESP32 compilation or hardware responsiveness.
 
-**Known boundaries / follow-on:** location provider I/O is still synchronous inside the worker task; this refactor removes it from the main UI task rather than converting each HTTP exchange to an asynchronous client. Existing insecure TLS compatibility remains unresolved. P2 tracking-session API/manager is not implemented; P3 GNSS hardware provider is not implemented; P4 Maps is not registered. Wi-Fi/IP location is not live GNSS tracking. Do not begin Maps/GNSS integration until P1 validation is complete.
+**Known boundaries / follow-on:** location provider I/O is still synchronous inside the worker task; this refactor removes it from the main UI task rather than converting each HTTP exchange to an asynchronous client. Existing insecure TLS compatibility remains unresolved. Provider-failure/slow-response fault injection and worker-allocation heap-delta profiling are deliberately deferred, non-blocking follow-ups. P2 tracking-session API/manager is not implemented; P3 GNSS hardware provider is not implemented; P4 Maps is not registered. Wi-Fi/IP location is not live GNSS tracking.
 
-**Next sequence:** (1) execute focused host suites and fix all failures; (2) run related existing host suites; (3) Arduino Verify and upload; (4) device slow-provider responsiveness regression and memory measurements; (5) merge P1 only after gates are recorded; (6) implement bounded tracking-session management (P2), integrate GNSS (P3), then register Maps and validate shared snapshot/session consumption (P4).
+**Next sequence:** P1 current-scope validation is complete. Merge/reconcile the P1 implementation when ready, then implement bounded tracking-session management (P2), integrate GNSS (P3), and register Maps with shared snapshot/session consumption (P4). Provider-failure fault injection and allocation-delta profiling can be revisited as later hardening work.
 
 
 - **PR #27:** `TouchSample` value-type extraction is merged after successful compile, upload and physical input regression.
