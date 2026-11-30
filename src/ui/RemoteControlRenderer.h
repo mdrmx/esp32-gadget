@@ -2,6 +2,7 @@
 #define ESP32_GADGET_REMOTE_CONTROL_RENDERER_H
 
 #include <Arduino.h>
+#include <stdio.h>
 #include <Arduino_GFX_Library.h>
 
 #include "../apps/remote/RemoteControlLayout.h"
