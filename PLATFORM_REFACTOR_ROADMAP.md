@@ -1,7 +1,7 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.36  
+**Version:** 5.37  
 **Last reviewed:** 2026-11-30  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
@@ -1158,3 +1158,6 @@ The checked-in `sh scripts/test-forecast-mode-selector-renderer.sh` runner passe
 
 
 - **2026-11-30 — Version 5.35:** Extracted the P1 platform location scheduling rules from `weatherDashboard.ino` into the hardware-neutral `src/services/LocationAcquisitionPolicy.h`. The policy now decides when the first lookup may start, waits for worker readiness/connectivity and Wi-Fi scan availability, keeps the first lookup eligible while an app (including Weather) is waiting, defers later retries/refreshes while an app is active, applies the five-minute failed-attempt backoff and one-hour measured-fix stale threshold, and exposes the connectivity-retry ownership gate. Added `tests/host/location_acquisition_policy_test.cpp` and `sh scripts/test-location-acquisition-policy.sh` with strict C++11 coverage including retry timing across `millis()` rollover. The sketch now supplies current state and carries out the selected worker request. The new runner has been authored but its execution, firmware Verify and device slow/failure-path validation are not yet reported; the previously confirmed five P1 host suites and basic device responsiveness remain unchanged.
+
+
+- **2026-11-30 — Version 5.37:** Started `phase4/06-remote-control-app` from the merged PR #67 baseline. Added the 15 user-captured NEC commands (32-bit, address `0x04`) as a platform-neutral catalog, a platform-owned IR receiver/transmitter service on GPIO 2/18, a `RemoteControlApp` using the existing `Application` lifecycle, a 3×5 touch layout/renderer and platform-loop touch/IR integration. Registered `remote` as the second app using the existing launcher tile. Added strict C++11 host coverage for command values, non-overlapping hit targets, service availability, app lifecycle and Weather ↔ Remote launcher switching. Corrected platform Wi-Fi overlay restoration to redraw the currently active app and defer pending Weather refresh until Weather resumes. Updated README, Phase 4 application and location records, and this handover to make clear P1 location is merged/validated and P2/P3/P4 location work is paused pending GNSS hardware. A local strict C++11 fixture covering the new app/lifecycle logic passed; execution of the checked-in host runner, Arduino IDE Verify/upload and combined device/app-switch regression remain outstanding. The standalone IR receiver/transmitter and all 15 command replays are user-confirmed working.
