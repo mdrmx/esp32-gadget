@@ -146,6 +146,18 @@ P1 is not complete until host, firmware and device gates are recorded separately
 
 **User-supplied runtime memory capture (2026-11-30):** Two successful Google Wi-Fi lookup/reverse-geocoding runs reported worker stack minimum-free values of 10,284 and 10,204 bytes from the 16,384-byte allocation. The lowest observed unused stack is therefore 10,204 bytes (about 62.3% unused; approximately 6,180 bytes reached the high-water usage point). The accompanying post-lookup heap snapshot reports 191,236 bytes current internal free heap, 98,292 bytes largest free internal block, 135,224 bytes internal minimum-ever-free heap, 8,388,608 bytes total PSRAM and 8,085,360 bytes current free PSRAM (8,076,048 bytes PSRAM minimum-ever-free). These are healthy-looking successful-path headroom figures and do not indicate immediate heap or stack pressure. Only the post-lookup [MEMORY] snapshot was included in the supplied excerpt, so the worker's incremental heap cost cannot yet be isolated against the pre-worker and post-create checkpoints. On the next normal reset, retain the two startup [MEMORY] lines before and after worker creation; this does not require repeating the UI regression. No slow/failing-provider stack measurement is claimed. Stack high-water values are in bytes on ESP32-S3, as documented by Espressif.
 
+### Remaining P1 device check: provider outage
+
+The normal physical regression is already user-confirmed passed. Do not repeat that full regression. One additional, targeted failure-path check remains because the provider calls have not yet been observed failing while the worker is active.
+
+1. Keep the Wi-Fi access point running, but temporarily block WAN/internet access for the Waveshare device (ideally with a per-device router rule). Do not turn off the access point or disconnect the device from Wi-Fi: `ConnectivityManager` checks link association, and the worker must still be allowed to start.
+2. Open Serial Monitor at 115200 baud and reset the device. Wait for `[LOCATION] Background lookup started.`
+3. While the lookup is pending, make a brief check that launcher/touch/clock input still responds. This is only a focused interaction check during the forced provider failure, not a repeat of the ordinary regression.
+4. Wait for Google Wi-Fi positioning and IP geolocation to fail, followed by the configured-fallback message and `[LOCATION] Background lookup finished (success=0)`. Capture the `[LOCATION] Worker stack minimum free` line and the post-lookup `[MEMORY]` line.
+5. Restore internet access. A failed attempt uses the existing five-minute backoff, so do not interpret the absence of an immediate retry as a fault.
+
+A router rule that drops outbound traffic may exercise the HTTP connect/read timeout; a rule that actively rejects traffic may fail faster. Record which behaviour occurred. This validates provider-failure handling and UI responsiveness during that attempt. It does not claim a deliberately delayed successful HTTP response test.
+
 ### P1 implementation notes (2026-11-30)
 
 The first implementation slice is present on `phase4/05-platform-location-coordinator`:
