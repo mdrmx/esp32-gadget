@@ -128,12 +128,15 @@ P1 is the current branch scope. The existing launcher and lifecycle manager rema
 - [x] Remove provider acquisition from WeatherApp. Weather receives a read-only `const LocationSnapshotStore*`, exposes `sharedLocationSnapshot()`, and waits asynchronously for the initial platform workflow to finish before its own HTTP stage; app input remains serviced.
 - [x] Add focused host tests and runners for snapshot semantics and Weather's no-acquisition lifecycle.
 - [x] User-reported strict C++11 host results (2026-11-30): `test-location-snapshot`, `test-weather-app-asset-preparation`, `test-application-launcher-renderer`, `test-bottom-edge-swipe-gesture` and `test-application-manager` passed. The ApplicationManager fixture was updated to the P1 snapshot contract before its passing rerun.
-- [ ] Run the connectivity and Wi-Fi scanner host suites; their results have not yet been reported.
+- [ ] Run the remaining connectivity/transport/scanner host suites (results not yet reported): `sh scripts/test-connectivity-manager.sh`, `sh scripts/test-wifi-backend.sh`, `sh scripts/test-wifi-availability-refresh-policy.sh`, `sh scripts/test-wifi-availability-snapshot.sh`, `sh scripts/test-wifi-geolocation-scanner.sh`, `sh scripts/test-wifi-network-scanner.sh` and `sh scripts/test-network-transport-boundary.sh`.
 - [x] User confirmed hardware validation passes on the Waveshare device. The location lookup is observed running in the background without freezing the UI; after the snapshot is available, opening Weather skips the location-wait stage and proceeds with the available fix.
 - [ ] Record detailed heap/largest-free-block/PSRAM measurements before and during acquisition, plus worker stack high-water readings under normal, slow and failure paths.
 - [ ] Extend device validation to explicit slow/failing-provider cases while exercising launcher touch/swipe, Wi-Fi settings and clock updates; the current user report confirms the basic background-lookup/UI-responsiveness path.
 
 P1 is not complete until host, firmware and device gates are recorded separately. The worker's successful compilation alone does not prove the display remains responsive under provider timeouts.
+
+**Memory-profile instrumentation note:** in the live-data build (`USE_DEMO_WEATHER_DATA=0`), the current `DEBUG_PRINTF` macro expands to a no-op. The worker's `[LOCATION] Worker stack minimum free` line is printed with `Serial.printf`, but the `Memory summary` emitted by `reportHeapSummary()` is suppressed. To capture memory values, temporarily enable that diagnostic output (or make `reportHeapSummary()` use `Serial.printf`) and take snapshots immediately before worker creation, after `locationLookupWorker.begin()`, and after the worker's Finished message. Revert temporary diagnostics unless intentionally retained.
+
 
 ### P1 implementation notes (2026-11-30)
 
