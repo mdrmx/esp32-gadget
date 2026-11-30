@@ -2747,8 +2747,8 @@ void restoreWeatherScreenAfterWiFiSettings() {
     case WeatherApp::State::RefreshConnecting:
       drawLoading("Connecting Wi-Fi...");
       break;
-    case WeatherApp::State::ResolvingLocation:
-      drawLoading("Finding your location...");
+    case WeatherApp::State::WaitingForLocation:
+      drawLoading("Waiting for location...");
       break;
     case WeatherApp::State::FetchingCurrentWeather:
     case WeatherApp::State::RefreshingCurrentWeather:
