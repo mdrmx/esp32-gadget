@@ -496,7 +496,7 @@ void reportHeapSummary(const char* stage) {
   // validate the location worker's runtime heap and PSRAM cost.
   const uint32_t internalCaps = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
   Serial.printf(
-    "[MEMORY] %s | internal free=%u, largest=%u, minimum-ever-free=%u | PSRAM total=%u, free=%u, minimum-ever-free=%u\\n",
+    "[MEMORY] %s | internal free=%u, largest=%u, minimum-ever-free=%u | PSRAM total=%u, free=%u, minimum-ever-free=%u\n",
     stage,
     (unsigned)heap_caps_get_free_size(internalCaps),
     (unsigned)heap_caps_get_largest_free_block(internalCaps),
