@@ -15,6 +15,7 @@ on:
       - "phase4/06-active-application-input-dispatch"
       - "phase4/07-weather-input-controller"
       - "phase4/08-app-lifecycle-specialisation"
+      - "phase4/09-remote-presets-foundation"
 
 permissions:
   contents: read
@@ -48,3 +49,6 @@ jobs:
 
       - name: Remote Control application
         run: sh scripts/test-remote-control-app.sh
+
+      - name: Remote preset store
+        run: sh scripts/test-remote-preset-store.sh
