@@ -16,6 +16,10 @@ class RemotePresetEditor {
   typedef typename Store::Preset Preset;
   typedef typename Store::Status Status;
 
+  enum {
+    MaxPresets = Store::MaxPresets
+  };
+
   enum class Page : uint8_t {
     Closed = 0,
     PresetList,
@@ -153,6 +157,10 @@ class RemotePresetEditor {
 
   uint8_t selectedPresetIndex() const {
     return selectedPresetIndex_;
+  }
+
+  uint8_t activePresetIndex() const {
+    return store_.activeIndex();
   }
 
   uint8_t selectedCommandIndex() const {

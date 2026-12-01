@@ -141,7 +141,9 @@ class RemotePresetEditorRenderer {
     if (status != nullptr && status[0] != '\0') {
       drawCentered(
           target, status,
-          RemoteControlLayout::Rect = {8, y, displayManager_.width() - 16, 16},
+          RemoteControlLayout::Rect{
+            8, y, displayManager_.width() - 16, 16
+          },
           1, colours_.muted);
     }
   }
@@ -149,11 +151,6 @@ class RemotePresetEditorRenderer {
   template <typename Editor>
   void drawPresetList(Arduino_GFX* target, Editor& editor) const {
     drawText(target, "SAVED REMOTES", 10, 43, 1, colours_.ink);
-    for (uint8_t i = 0; i < StoreMaximumPresets<Editor>(); ++i) {
-      typename Editor::Preset unused; // intentionally not used; keep this renderer decoupled.
-      (void)unused;
-    }
-
     for (uint8_t index = 0; index < editor.presetCount(); ++index) {
       typename Editor::Preset preset = {};
       if (!editor.getPresetAt(index, preset)) {
@@ -191,11 +188,6 @@ class RemotePresetEditorRenderer {
   template <typename Editor>
   static bool presetIsActive(Editor& editor, uint8_t index) {
     return index == editor.activePresetIndex();
-  }
-
-  template <typename Editor>
-  static uint8_t StoreMaximumPresets() {
-    return Editor::MaxPresets();
   }
 
   template <typename Editor>
@@ -249,8 +241,6 @@ class RemotePresetEditorRenderer {
   void drawCommandFields(Arduino_GFX* target, Editor& editor) const {
     const typename Editor::Preset& preset = editor.workingPreset();
     const uint8_t index = editor.selectedCommandIndex();
-    const typename Editor::Preset::Command* unused = nullptr;
-    (void)unused;
     const RemoteCommand* catalogue = RemoteCommandCatalog::get(index);
     const char* fallback = catalogue != nullptr ? catalogue->label : "BUTTON";
     const char* label = preset.commands[index].label[0] != '\0'
