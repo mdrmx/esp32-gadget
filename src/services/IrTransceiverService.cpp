@@ -1,3 +1,5 @@
+#include <Arduino.h>
+
 #include "IrTransceiverService.h"
 
 // This translation unit is the sole owner of IRremote's implementation and
