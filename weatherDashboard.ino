@@ -4598,6 +4598,11 @@ void loop() {
     refreshHeaderClock();
   }
 
-  applicationManager.update();
+  // A platform modal owns the display while Wi-Fi settings are open. Pause
+  // foreground app updates so Remote's timed highlight redraw cannot paint
+  // over the modal; platform services above continue running normally.
+  if (wifiSettingsScreen == WiFiSettingsScreen::Closed) {
+    applicationManager.update();
+  }
   delay(30);
 }
