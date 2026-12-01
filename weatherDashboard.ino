@@ -151,65 +151,8 @@ StatusScreenRenderer statusScreenRenderer(
 Cst816Reader touchReader;
 GestureRecognizer gestureRecognizer;
 BottomEdgeSwipeGesture applicationLauncherGesture;
-InteractionArbiter interactionArbiter;
+// Weather-specific interaction arbitration and transient touch state are owned by WeatherApp.
 
-// Duplicate-event suppression and navigation debounce remain Weather policy.
-GestureCode lastHandledGesture = GestureCode::None;
-unsigned long lastGestureTime = 0;
-
-bool metricsTouchDragActive = false;
-bool metricsTouchCandidate = false;
-bool metricsTouchDragMoved = false;
-// Origin gate for the controller's legacy swipe fallback: metric scrolling is
-// allowed only when the current touch sequence began over the metrics panel.
-bool metricsGestureStartedInsidePanel = false;
-int metricsDragStartX = 0;
-int metricsDragStartY = 0;
-int metricsDragStartScroll = 0;
-int metricsDragCurrentScroll = 0;
-bool suppressMetricGesture = false;
-unsigned long metricsGestureSuppressionStartedMs = 0;
-
-bool forecastTouchDragActive = false;
-bool forecastTouchCandidate = false;
-// Gate the legacy gesture-only fallback so vertical list scrolling must start
-// in the visible list viewport when coordinate tracking is unavailable.
-bool forecastGestureStartedInsideViewport = false;
-bool forecastTouchDragMoved = false;
-bool forecastDragHasRendered = false;
-unsigned long lastForecastDragRenderMs = 0;
-int forecastDragLastRenderedScroll = -1;
-int forecastDragStartX = 0;
-int forecastDragStartY = 0;
-int forecastDragStartScroll = 0;
-int forecastDragCurrentScroll = 0;
-
-// Graph-mode contacts are owned by the graph from touch-down to release so a
-// lost coordinate sample cannot fall through to the CST816 tab-swipe event.
-bool forecastGraphTouchOwned = false;
-bool forecastGraphTouchCandidate = false;
-bool forecastGraphQuickSwipeCandidate = false;
-bool forecastGraphQuickSwipeReady = false;
-bool suppressGraphControllerGestureAfterTouch = false;
-bool graphGestureQuietPeriodActive = false;
-unsigned long graphGestureSuppressionStartedMs = 0;
-unsigned long graphGestureQuietStartedMs = 0;
-bool forecastGraphDragActive = false;
-bool forecastGraphDragMoved = false;
-bool forecastGraphDragHasRendered = false;
-unsigned long forecastGraphTouchStartedMs = 0;
-unsigned long lastForecastGraphDragRenderMs = 0;
-int forecastGraphTouchStartX = 0;
-int forecastGraphTouchStartY = 0;
-int forecastGraphTouchLastX = 0;
-int forecastGraphTouchLastY = 0;
-int forecastGraphTouchStartScroll = 0;
-int forecastGraphDragStartX = 0;
-int forecastGraphDragStartScroll = 0;
-int forecastGraphDragCurrentScroll = 0;
-int forecastGraphLastRenderedScroll = -1;
-bool suppressForecastGesture = false;
-unsigned long forecastGestureSuppressionStartedMs = 0;
 
 // =====================================================
 // COLOURS
@@ -413,10 +356,6 @@ const int FORECAST_CONTROL_HIT_BOTTOM = 72;
 const int FORECAST_CONTROL_TAP_SLOP_PX = 40;
 // Limit full-viewport bitmap transfers during fast finger drags.
 const unsigned long FORECAST_DRAG_RENDER_INTERVAL_MS = 50UL;
-
-uint8_t forecastControlTouch = 0; // 3=list, 4=graph.
-int forecastControlStartX = 0;
-int forecastControlStartY = 0;
 
 // Report the actual heap region of an Arduino_Canvas framebuffer.
 // Arduino_GFX currently allocates its ESP32 canvas buffer with aligned_alloc(),
@@ -1638,12 +1577,12 @@ void handleForecastControlTap(uint8_t control) {
   // between them always starts at the first hour rather than carrying across
   // the other view's scroll position.
   weatherApp.viewState().selectForecastMode(control == 4);
-  forecastGraphDragCurrentScroll = 0;
+  weatherApp.inputState().forecastGraphDragCurrentScroll = 0;
 
   drawForecast();
   // Prevent a selector tap from being reinterpreted as a controller swipe.
-  forecastGestureSuppressionStartedMs = millis();
-  suppressForecastGesture = true;
+  weatherApp.inputState().forecastGestureSuppressionStartedMs = millis();
+  weatherApp.inputState().suppressForecastGesture = true;
 }
 
 void drawForecastFooter() {
@@ -1762,9 +1701,9 @@ void resetScrollableViewPositions() {
   weatherApp.viewState().resetScrollablePositions();
 
   // Keep the transient pixel positions in sync with their canonical offsets.
-  metricsDragCurrentScroll = 0;
-  forecastDragCurrentScroll = 0;
-  forecastGraphDragCurrentScroll = 0;
+  weatherApp.inputState().metricsDragCurrentScroll = 0;
+  weatherApp.inputState().forecastDragCurrentScroll = 0;
+  weatherApp.inputState().forecastGraphDragCurrentScroll = 0;
 }
 
 // Render the destination tab off-screen, then slide it over the current tab.
@@ -1947,18 +1886,18 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
   // previous drag so a legitimate horizontal swipe can reach tab navigation.
   // The stale completed gesture is not carried forward via lastHandledGesture.
   if (touchJustStarted) {
-    interactionArbiter.beginContact();
+    weatherApp.inputState().interactionArbiter.beginContact();
 
     // The CST816 can emit a completed vertical gesture even when coordinate-
     // tracked dragging never activated. Remember where this contact began so
     // the legacy gesture fallback cannot scroll cards from other screen areas.
-    metricsGestureStartedInsidePanel =
+    weatherApp.inputState().metricsGestureStartedInsidePanel =
       weatherApp.viewState().currentTab == 0 &&
       touchX >= weatherMetricsPanelX() &&
       touchX < displayManager.width() &&
       touchY >= WEATHER_METRIC_PANEL_TOP &&
       touchY < WEATHER_METRIC_PANEL_BOTTOM;
-    forecastGestureStartedInsideViewport =
+    weatherApp.inputState().forecastGestureStartedInsideViewport =
       weatherApp.viewState().currentTab == 1 &&
       !weatherApp.viewState().forecastGraphView &&
       touchX >= 8 &&
@@ -1966,73 +1905,73 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
       touchY >= FORECAST_VIEWPORT_TOP &&
       touchY < FORECAST_VIEWPORT_BOTTOM;
 
-    suppressMetricGesture = false;
-    suppressForecastGesture = false;
+    weatherApp.inputState().suppressMetricGesture = false;
+    weatherApp.inputState().suppressForecastGesture = false;
 
     // A new physical contact begins a new gesture sequence. Do not let the
     // previous graph-release suppression latch consume this entire swipe.
     // Any gesture code already present at touch-down is treated as stale and
     // marked handled; a fresh event can be handled after the register clears.
-    if (suppressGraphControllerGestureAfterTouch) {
-      suppressGraphControllerGestureAfterTouch = false;
-      graphGestureQuietPeriodActive = false;
-      graphGestureSuppressionStartedMs = 0;
-      graphGestureQuietStartedMs = 0;
-      lastHandledGesture = observation.gesture;
+    if (weatherApp.inputState().suppressGraphControllerGestureAfterTouch) {
+      weatherApp.inputState().suppressGraphControllerGestureAfterTouch = false;
+      weatherApp.inputState().graphGestureQuietPeriodActive = false;
+      weatherApp.inputState().graphGestureSuppressionStartedMs = 0;
+      weatherApp.inputState().graphGestureQuietStartedMs = 0;
+      weatherApp.inputState().lastHandledGesture = observation.gesture;
       DEBUG_PRINTLN("Graph gesture suppression cleared at new touch-down");
     } else {
-      lastHandledGesture = GestureCode::None;
+      weatherApp.inputState().lastHandledGesture = GestureCode::None;
     }
 
     // Only the List/Graph selector remains in the control strip.
-    forecastControlTouch = 0;
+    weatherApp.inputState().forecastControlTouch = 0;
     if (weatherApp.viewState().currentTab == 1 &&
         touchY >= FORECAST_CONTROL_HIT_TOP &&
         touchY < FORECAST_CONTROL_HIT_BOTTOM) {
       if (touchX >= 176 && touchX < 247) {
-        forecastControlTouch = 3;
+        weatherApp.inputState().forecastControlTouch = 3;
       } else if (touchX >= 247 && touchX < 320) {
-        forecastControlTouch = 4;
+        weatherApp.inputState().forecastControlTouch = 4;
       }
-      if (forecastControlTouch != 0) {
-        forecastControlStartX = touchX;
-        forecastControlStartY = touchY;
-        interactionArbiter.claim(InteractionOwner::ForecastControl);
+      if (weatherApp.inputState().forecastControlTouch != 0) {
+        weatherApp.inputState().forecastControlStartX = touchX;
+        weatherApp.inputState().forecastControlStartY = touchY;
+        weatherApp.inputState().interactionArbiter.claim(InteractionOwner::ForecastControl);
       }
     }
 
     // A touch beginning in the graph body belongs to the graph until release.
     // This blocks the controller's coarse swipe event if coordinate tracking drops.
-    forecastGraphTouchOwned =
+    weatherApp.inputState().forecastGraphTouchOwned =
       weatherApp.viewState().currentTab == 1 &&
       weatherApp.viewState().forecastGraphView &&
       touchX >= 0 &&
       touchX < displayManager.width() &&
       touchY >= FORECAST_CONTROL_BOTTOM + 2 &&
       touchY < FORECAST_VIEWPORT_BOTTOM;
-    if (forecastGraphTouchOwned) {
-      interactionArbiter.claim(InteractionOwner::ForecastGraph);
+    if (weatherApp.inputState().forecastGraphTouchOwned) {
+      weatherApp.inputState().interactionArbiter.claim(InteractionOwner::ForecastGraph);
     }
-    forecastGraphTouchCandidate = forecastGraphTouchOwned;
-    forecastGraphQuickSwipeCandidate = false;
-    forecastGraphQuickSwipeReady = false;
-    forecastGraphTouchStartedMs = millis();
-    forecastGraphTouchStartX = touchX;
-    forecastGraphTouchStartY = touchY;
-    forecastGraphTouchLastX = touchX;
-    forecastGraphTouchLastY = touchY;
-    forecastGraphTouchStartScroll = weatherApp.viewState().scroll.forecastGraphScrollPixels;
-    forecastGraphDragActive = false;
-    forecastGraphDragMoved = false;
-    forecastGraphDragHasRendered = false;
-    forecastGraphLastRenderedScroll = -1;
-    forecastGraphDragStartX = touchX;
-    forecastGraphDragStartScroll = weatherApp.viewState().scroll.forecastGraphScrollPixels;
-    forecastGraphDragCurrentScroll = weatherApp.viewState().scroll.forecastGraphScrollPixels;
+    weatherApp.inputState().forecastGraphTouchCandidate = weatherApp.inputState().forecastGraphTouchOwned;
+    weatherApp.inputState().forecastGraphQuickSwipeCandidate = false;
+    weatherApp.inputState().forecastGraphQuickSwipeReady = false;
+    weatherApp.inputState().forecastGraphTouchStartedMs = millis();
+    weatherApp.inputState().forecastGraphTouchStartX = touchX;
+    weatherApp.inputState().forecastGraphTouchStartY = touchY;
+    weatherApp.inputState().forecastGraphTouchLastX = touchX;
+    weatherApp.inputState().forecastGraphTouchLastY = touchY;
+    weatherApp.inputState().forecastGraphTouchStartScroll = weatherApp.viewState().scroll.forecastGraphScrollPixels;
+    weatherApp.inputState().forecastGraphDragActive = false;
+    weatherApp.inputState().forecastGraphDragMoved = false;
+    weatherApp.inputState().forecastGraphDragHasRendered = false;
+    weatherApp.inputState().forecastGraphLastRenderedScroll = -1;
+    weatherApp.inputState().forecastGraphDragStartX = touchX;
+    weatherApp.inputState().forecastGraphDragStartScroll = weatherApp.viewState().scroll.forecastGraphScrollPixels;
+    weatherApp.inputState().forecastGraphDragCurrentScroll = weatherApp.viewState().scroll.forecastGraphScrollPixels;
   }
 
-  if (!metricsTouchDragActive &&
-      !metricsTouchCandidate &&
+  if (!weatherApp.inputState().metricsTouchDragActive &&
+      !weatherApp.inputState().metricsTouchCandidate &&
       touchJustStarted &&
       weatherApp.viewState().currentTab == 0 &&
       displayManager.weatherMetricsCanvas() != nullptr) {
@@ -2042,36 +1981,36 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
       touchY < WEATHER_METRIC_PANEL_BOTTOM;
 
     if (insideMetricsPanel) {
-      metricsTouchCandidate = true;
-      metricsTouchDragMoved = false;
-      metricsDragStartX = touchX;
-      metricsDragStartY = touchY;
-      metricsDragStartScroll =
+      weatherApp.inputState().metricsTouchCandidate = true;
+      weatherApp.inputState().metricsTouchDragMoved = false;
+      weatherApp.inputState().metricsDragStartX = touchX;
+      weatherApp.inputState().metricsDragStartY = touchY;
+      weatherApp.inputState().metricsDragStartScroll =
         weatherApp.viewState().scroll.weatherMetricOffset * WEATHER_METRIC_ROW_STEP;
-      metricsDragCurrentScroll = metricsDragStartScroll;
+      weatherApp.inputState().metricsDragCurrentScroll = weatherApp.inputState().metricsDragStartScroll;
       DEBUG_PRINTF(
         "Metric touch candidate at screen (%d,%d), scroll=%d\n",
         touchX,
         touchY,
-        metricsDragStartScroll);
+        weatherApp.inputState().metricsDragStartScroll);
     }
   }
 
   // A control tap is cancelled as soon as the finger moves significantly.
   // Such a movement remains available to the existing tab-swipe handler.
-  if (forecastControlTouch != 0 && touchPresent &&
-      (abs(touchX - forecastControlStartX) > FORECAST_CONTROL_TAP_SLOP_PX ||
-       abs(touchY - forecastControlStartY) > FORECAST_CONTROL_TAP_SLOP_PX)) {
-    forecastControlTouch = 0;
-    interactionArbiter.release(InteractionOwner::ForecastControl);
+  if (weatherApp.inputState().forecastControlTouch != 0 && touchPresent &&
+      (abs(touchX - weatherApp.inputState().forecastControlStartX) > FORECAST_CONTROL_TAP_SLOP_PX ||
+       abs(touchY - weatherApp.inputState().forecastControlStartY) > FORECAST_CONTROL_TAP_SLOP_PX)) {
+    weatherApp.inputState().forecastControlTouch = 0;
+    weatherApp.inputState().interactionArbiter.release(InteractionOwner::ForecastControl);
   }
 
   // Forecast list dragging starts only in List mode and inside the list
   // viewport. Graph paging uses explicit buttons, not horizontal drag gestures.
   if (!weatherApp.viewState().forecastGraphView &&
-      !forecastTouchDragActive &&
-      !forecastTouchCandidate &&
-      forecastControlTouch == 0 &&
+      !weatherApp.inputState().forecastTouchDragActive &&
+      !weatherApp.inputState().forecastTouchCandidate &&
+      weatherApp.inputState().forecastControlTouch == 0 &&
       touchJustStarted &&
       weatherApp.viewState().currentTab == 1 &&
       displayManager.forecastCanvas() != nullptr &&
@@ -2081,25 +2020,25 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
       touchX < displayManager.width() - 8 &&
       touchY >= FORECAST_VIEWPORT_TOP &&
       touchY < FORECAST_VIEWPORT_BOTTOM) {
-    forecastTouchCandidate = true;
-    forecastTouchDragMoved = false;
-    forecastDragHasRendered = false;
-    lastForecastDragRenderMs = 0;
-    forecastDragLastRenderedScroll = -1;
-    forecastDragStartX = touchX;
-    forecastDragStartY = touchY;
-    forecastDragStartScroll = weatherApp.viewState().scroll.forecastOffset * FORECAST_ROW_STEP;
-    forecastDragCurrentScroll = forecastDragStartScroll;
+    weatherApp.inputState().forecastTouchCandidate = true;
+    weatherApp.inputState().forecastTouchDragMoved = false;
+    weatherApp.inputState().forecastDragHasRendered = false;
+    weatherApp.inputState().lastForecastDragRenderMs = 0;
+    weatherApp.inputState().forecastDragLastRenderedScroll = -1;
+    weatherApp.inputState().forecastDragStartX = touchX;
+    weatherApp.inputState().forecastDragStartY = touchY;
+    weatherApp.inputState().forecastDragStartScroll = weatherApp.viewState().scroll.forecastOffset * FORECAST_ROW_STEP;
+    weatherApp.inputState().forecastDragCurrentScroll = weatherApp.inputState().forecastDragStartScroll;
     DEBUG_PRINTF(
       "Forecast touch candidate at screen (%d,%d), scroll=%d\n",
       touchX,
       touchY,
-      forecastDragStartScroll);
+      weatherApp.inputState().forecastDragStartScroll);
   }
 
-  if (metricsTouchCandidate && touchPresent) {
-    int deltaX = touchX - metricsDragStartX;
-    int deltaY = touchY - metricsDragStartY;
+  if (weatherApp.inputState().metricsTouchCandidate && touchPresent) {
+    int deltaX = touchX - weatherApp.inputState().metricsDragStartX;
+    int deltaY = touchY - weatherApp.inputState().metricsDragStartY;
     int absX = abs(deltaX);
     int absY = abs(deltaY);
     const int intentThresholdPx = 8;
@@ -2107,16 +2046,16 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
     if (absX >= intentThresholdPx && absX > absY) {
       // Horizontal intent: release the candidate so normal gesture handling
       // can change tabs when the CST816 reports its completed swipe.
-      metricsTouchCandidate = false;
+      weatherApp.inputState().metricsTouchCandidate = false;
       DEBUG_PRINTF(
         "Metric touch resolved as horizontal swipe (dx=%d, dy=%d)\n",
         deltaX,
         deltaY);
     } else if (absY >= intentThresholdPx && absY >= absX) {
       // Vertical intent: take ownership of the touch and track the finger.
-      metricsTouchCandidate = false;
-      metricsTouchDragActive = true;
-      interactionArbiter.claim(InteractionOwner::MetricPanel);
+      weatherApp.inputState().metricsTouchCandidate = false;
+      weatherApp.inputState().metricsTouchDragActive = true;
+      weatherApp.inputState().interactionArbiter.claim(InteractionOwner::MetricPanel);
       DEBUG_PRINTF(
         "Metric vertical drag started (dx=%d, dy=%d)\n",
         deltaX,
@@ -2124,66 +2063,66 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
     }
   }
 
-  if (metricsTouchDragActive && touchPresent) {
+  if (weatherApp.inputState().metricsTouchDragActive && touchPresent) {
     int nextScroll = ScrollController::elasticPosition(
       ScrollController::applyDragDelta(
-        metricsDragStartScroll,
-        metricsDragStartY,
+        weatherApp.inputState().metricsDragStartScroll,
+        weatherApp.inputState().metricsDragStartY,
         touchY),
       maxWeatherMetricScrollPixels(),
       SCROLL_OVERSCROLL_MAX_PX,
       SCROLL_OVERSCROLL_RESISTANCE_DIVISOR);
 
-    if (nextScroll != metricsDragCurrentScroll) {
-      if (abs(nextScroll - metricsDragStartScroll) >= 3) {
-        metricsTouchDragMoved = true;
+    if (nextScroll != weatherApp.inputState().metricsDragCurrentScroll) {
+      if (abs(nextScroll - weatherApp.inputState().metricsDragStartScroll) >= 3) {
+        weatherApp.inputState().metricsTouchDragMoved = true;
       }
-      metricsDragCurrentScroll = nextScroll;
-      drawWeatherMetricsAtScrollPosition(metricsDragCurrentScroll);
+      weatherApp.inputState().metricsDragCurrentScroll = nextScroll;
+      drawWeatherMetricsAtScrollPosition(weatherApp.inputState().metricsDragCurrentScroll);
     }
   }
 
-  if (metricsTouchDragActive &&
+  if (weatherApp.inputState().metricsTouchDragActive &&
       (!touchPresent || sample.event == 1)) {
     const int targetOffset =
       ScrollController::snapToStep(
-        metricsDragCurrentScroll,
+        weatherApp.inputState().metricsDragCurrentScroll,
         WEATHER_METRIC_ROW_STEP,
         maxWeatherMetricScrollPixels()) /
       WEATHER_METRIC_ROW_STEP;
     DEBUG_PRINTF(
       "Metric drag released at scroll=%d; snapping to offset=%d; moved=%d\n",
-      metricsDragCurrentScroll,
+      weatherApp.inputState().metricsDragCurrentScroll,
       targetOffset,
-      metricsTouchDragMoved ? 1 : 0);
-    animateWeatherMetricsSnap(metricsDragCurrentScroll, targetOffset);
-    metricsTouchDragActive = false;
+      weatherApp.inputState().metricsTouchDragMoved ? 1 : 0);
+    animateWeatherMetricsSnap(weatherApp.inputState().metricsDragCurrentScroll, targetOffset);
+    weatherApp.inputState().metricsTouchDragActive = false;
     // The CST816 can publish its completed gesture after touch-up. Ignore that
     // duplicate for a short grace period so it cannot trigger a second scroll.
-    metricsGestureSuppressionStartedMs = millis();
-    suppressMetricGesture = true;
+    weatherApp.inputState().metricsGestureSuppressionStartedMs = millis();
+    weatherApp.inputState().suppressMetricGesture = true;
   }
 
   // Forecast gestures use the same axis-intent arbitration as the metric
   // panel, but scroll the wider hourly list by tracking the finger's Y.
-  if (forecastTouchCandidate && touchPresent) {
-    const int deltaX = touchX - forecastDragStartX;
-    const int deltaY = touchY - forecastDragStartY;
+  if (weatherApp.inputState().forecastTouchCandidate && touchPresent) {
+    const int deltaX = touchX - weatherApp.inputState().forecastDragStartX;
+    const int deltaY = touchY - weatherApp.inputState().forecastDragStartY;
     const int absX = abs(deltaX);
     const int absY = abs(deltaY);
     const int intentThresholdPx = 8;
 
     if (absX >= intentThresholdPx && absX > absY) {
       // Leave horizontal intent to the existing tab-switch gesture handler.
-      forecastTouchCandidate = false;
+      weatherApp.inputState().forecastTouchCandidate = false;
       DEBUG_PRINTF(
         "Forecast touch resolved as horizontal swipe (dx=%d, dy=%d)\n",
         deltaX,
         deltaY);
     } else if (absY >= intentThresholdPx && absY >= absX) {
-      forecastTouchCandidate = false;
-      forecastTouchDragActive = true;
-      interactionArbiter.claim(InteractionOwner::ForecastList);
+      weatherApp.inputState().forecastTouchCandidate = false;
+      weatherApp.inputState().forecastTouchDragActive = true;
+      weatherApp.inputState().interactionArbiter.claim(InteractionOwner::ForecastList);
       DEBUG_PRINTF(
         "Forecast vertical drag started (dx=%d, dy=%d)\n",
         deltaX,
@@ -2194,103 +2133,103 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
   // Remember the last valid coordinates while a graph-originated contact is down.
   // If CST816 tracking drops on release, use the last confirmed movement rather
   // than trusting its coarse gesture code to decide whether to switch tabs.
-  if (forecastGraphTouchOwned && touchPresent) {
-    forecastGraphTouchLastX = touchX;
-    forecastGraphTouchLastY = touchY;
+  if (weatherApp.inputState().forecastGraphTouchOwned && touchPresent) {
+    weatherApp.inputState().forecastGraphTouchLastX = touchX;
+    weatherApp.inputState().forecastGraphTouchLastY = touchY;
   }
 
-  if (forecastGraphTouchCandidate && touchPresent &&
-      !forecastGraphDragActive) {
-    const int deltaX = touchX - forecastGraphTouchStartX;
-    const int deltaY = touchY - forecastGraphTouchStartY;
+  if (weatherApp.inputState().forecastGraphTouchCandidate && touchPresent &&
+      !weatherApp.inputState().forecastGraphDragActive) {
+    const int deltaX = touchX - weatherApp.inputState().forecastGraphTouchStartX;
+    const int deltaY = touchY - weatherApp.inputState().forecastGraphTouchStartY;
     const int absX = abs(deltaX);
     const int absY = abs(deltaY);
-    const unsigned long heldMs = millis() - forecastGraphTouchStartedMs;
+    const unsigned long heldMs = millis() - weatherApp.inputState().forecastGraphTouchStartedMs;
 
     // Only a large, clearly tracked horizontal movement before the hold delay
     // can become a tab swipe. Small movement/jitter no longer cancels graph drag.
     if (heldMs < FORECAST_GRAPH_HOLD_MS &&
         absX >= FORECAST_GRAPH_TAB_SWIPE_PX &&
         absX > absY) {
-      forecastGraphTouchCandidate = false;
-      forecastGraphQuickSwipeCandidate = true;
-      forecastGraphQuickSwipeReady = true;
+      weatherApp.inputState().forecastGraphTouchCandidate = false;
+      weatherApp.inputState().forecastGraphQuickSwipeCandidate = true;
+      weatherApp.inputState().forecastGraphQuickSwipeReady = true;
     } else if (heldMs >= FORECAST_GRAPH_HOLD_MS &&
                absX >= FORECAST_GRAPH_DRAG_START_PX &&
                absX > absY) {
-      forecastGraphTouchCandidate = false;
-      forecastGraphQuickSwipeCandidate = false;
-      forecastGraphQuickSwipeReady = false;
-      forecastGraphDragActive = true;
-      forecastGraphDragMoved = false;
-      forecastGraphDragHasRendered = false;
-      forecastGraphLastRenderedScroll = -1;
-      forecastGraphDragStartX = forecastGraphTouchStartX;
-      forecastGraphDragStartScroll = forecastGraphTouchStartScroll;
-      forecastGraphDragCurrentScroll = forecastGraphTouchStartScroll;
+      weatherApp.inputState().forecastGraphTouchCandidate = false;
+      weatherApp.inputState().forecastGraphQuickSwipeCandidate = false;
+      weatherApp.inputState().forecastGraphQuickSwipeReady = false;
+      weatherApp.inputState().forecastGraphDragActive = true;
+      weatherApp.inputState().forecastGraphDragMoved = false;
+      weatherApp.inputState().forecastGraphDragHasRendered = false;
+      weatherApp.inputState().forecastGraphLastRenderedScroll = -1;
+      weatherApp.inputState().forecastGraphDragStartX = weatherApp.inputState().forecastGraphTouchStartX;
+      weatherApp.inputState().forecastGraphDragStartScroll = weatherApp.inputState().forecastGraphTouchStartScroll;
+      weatherApp.inputState().forecastGraphDragCurrentScroll = weatherApp.inputState().forecastGraphTouchStartScroll;
       DEBUG_PRINTF(
         "Graph horizontal hold-drag started at x=%d, scroll=%d\n",
-        forecastGraphDragStartX,
-        forecastGraphDragStartScroll);
+        weatherApp.inputState().forecastGraphDragStartX,
+        weatherApp.inputState().forecastGraphDragStartScroll);
     } else if (heldMs < FORECAST_GRAPH_HOLD_MS &&
                absY >= 20 && absY > absX) {
       // Strong vertical intent cancels chart panning, but the contact remains
       // owned so a controller dropout cannot turn it into a tab switch.
-      forecastGraphTouchCandidate = false;
-      forecastGraphQuickSwipeCandidate = false;
+      weatherApp.inputState().forecastGraphTouchCandidate = false;
+      weatherApp.inputState().forecastGraphQuickSwipeCandidate = false;
     }
   }
 
-  if (forecastGraphQuickSwipeCandidate && touchPresent) {
-    const int deltaX = touchX - forecastGraphTouchStartX;
-    const int deltaY = touchY - forecastGraphTouchStartY;
-    const unsigned long heldMs = millis() - forecastGraphTouchStartedMs;
-    forecastGraphQuickSwipeReady =
+  if (weatherApp.inputState().forecastGraphQuickSwipeCandidate && touchPresent) {
+    const int deltaX = touchX - weatherApp.inputState().forecastGraphTouchStartX;
+    const int deltaY = touchY - weatherApp.inputState().forecastGraphTouchStartY;
+    const unsigned long heldMs = millis() - weatherApp.inputState().forecastGraphTouchStartedMs;
+    weatherApp.inputState().forecastGraphQuickSwipeReady =
       heldMs < FORECAST_GRAPH_HOLD_MS &&
       abs(deltaX) >= FORECAST_GRAPH_TAB_SWIPE_PX &&
       abs(deltaX) > abs(deltaY);
     if (heldMs >= FORECAST_GRAPH_HOLD_MS) {
-      forecastGraphQuickSwipeCandidate = false;
-      forecastGraphQuickSwipeReady = false;
+      weatherApp.inputState().forecastGraphQuickSwipeCandidate = false;
+      weatherApp.inputState().forecastGraphQuickSwipeReady = false;
     }
   }
 
-  if (forecastGraphDragActive && touchPresent) {
+  if (weatherApp.inputState().forecastGraphDragActive && touchPresent) {
     const int nextScroll = ScrollController::elasticPosition(
       ScrollController::applyDragDelta(
-        forecastGraphDragStartScroll,
-        forecastGraphDragStartX,
+        weatherApp.inputState().forecastGraphDragStartScroll,
+        weatherApp.inputState().forecastGraphDragStartX,
         touchX),
       maxForecastGraphScrollPixels(),
       SCROLL_OVERSCROLL_MAX_PX,
       SCROLL_OVERSCROLL_RESISTANCE_DIVISOR);
 
-    if (nextScroll != forecastGraphDragCurrentScroll) {
-      forecastGraphDragMoved =
-        forecastGraphDragMoved ||
-        abs(nextScroll - forecastGraphDragStartScroll) >= 3;
-      forecastGraphDragCurrentScroll = nextScroll;
+    if (nextScroll != weatherApp.inputState().forecastGraphDragCurrentScroll) {
+      weatherApp.inputState().forecastGraphDragMoved =
+        weatherApp.inputState().forecastGraphDragMoved ||
+        abs(nextScroll - weatherApp.inputState().forecastGraphDragStartScroll) >= 3;
+      weatherApp.inputState().forecastGraphDragCurrentScroll = nextScroll;
     }
 
     const unsigned long nowMs = millis();
     const bool positionNeedsRender =
-      forecastGraphLastRenderedScroll != forecastGraphDragCurrentScroll;
+      weatherApp.inputState().forecastGraphLastRenderedScroll != weatherApp.inputState().forecastGraphDragCurrentScroll;
     const bool renderDue =
-      !forecastGraphDragHasRendered ||
-      nowMs - lastForecastGraphDragRenderMs >= FORECAST_DRAG_RENDER_INTERVAL_MS;
+      !weatherApp.inputState().forecastGraphDragHasRendered ||
+      nowMs - weatherApp.inputState().lastForecastGraphDragRenderMs >= FORECAST_DRAG_RENDER_INTERVAL_MS;
     if (positionNeedsRender && renderDue) {
-      drawForecastGraphAtScrollPosition(forecastGraphDragCurrentScroll);
-      lastForecastGraphDragRenderMs = nowMs;
-      forecastGraphDragHasRendered = true;
-      forecastGraphLastRenderedScroll = forecastGraphDragCurrentScroll;
+      drawForecastGraphAtScrollPosition(weatherApp.inputState().forecastGraphDragCurrentScroll);
+      weatherApp.inputState().lastForecastGraphDragRenderMs = nowMs;
+      weatherApp.inputState().forecastGraphDragHasRendered = true;
+      weatherApp.inputState().forecastGraphLastRenderedScroll = weatherApp.inputState().forecastGraphDragCurrentScroll;
     }
   }
 
-  if (forecastTouchDragActive && touchPresent) {
+  if (weatherApp.inputState().forecastTouchDragActive && touchPresent) {
     const int nextScroll = ScrollController::elasticPosition(
       ScrollController::applyDragDelta(
-        forecastDragStartScroll,
-        forecastDragStartY,
+        weatherApp.inputState().forecastDragStartScroll,
+        weatherApp.inputState().forecastDragStartY,
         touchY),
       maxForecastScrollPixels(),
       SCROLL_OVERSCROLL_MAX_PX,
@@ -2299,86 +2238,86 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
     // Track every changed position, but check the redraw deadline on every
     // touch sample—even when the finger has stopped moving. This ensures a
     // throttled position is eventually painted while the finger is stationary.
-    if (nextScroll != forecastDragCurrentScroll) {
-      forecastTouchDragMoved =
-        forecastTouchDragMoved ||
-        abs(nextScroll - forecastDragStartScroll) >= 3;
-      forecastDragCurrentScroll = nextScroll;
+    if (nextScroll != weatherApp.inputState().forecastDragCurrentScroll) {
+      weatherApp.inputState().forecastTouchDragMoved =
+        weatherApp.inputState().forecastTouchDragMoved ||
+        abs(nextScroll - weatherApp.inputState().forecastDragStartScroll) >= 3;
+      weatherApp.inputState().forecastDragCurrentScroll = nextScroll;
     }
 
     const unsigned long nowMs = millis();
     const bool positionNeedsRender =
-      forecastDragLastRenderedScroll != forecastDragCurrentScroll;
+      weatherApp.inputState().forecastDragLastRenderedScroll != weatherApp.inputState().forecastDragCurrentScroll;
     const bool renderDue =
-      !forecastDragHasRendered ||
-      nowMs - lastForecastDragRenderMs >= FORECAST_DRAG_RENDER_INTERVAL_MS;
+      !weatherApp.inputState().forecastDragHasRendered ||
+      nowMs - weatherApp.inputState().lastForecastDragRenderMs >= FORECAST_DRAG_RENDER_INTERVAL_MS;
     if (positionNeedsRender && renderDue) {
-      drawForecastAtScrollPosition(forecastDragCurrentScroll);
-      lastForecastDragRenderMs = nowMs;
-      forecastDragHasRendered = true;
-      forecastDragLastRenderedScroll = forecastDragCurrentScroll;
+      drawForecastAtScrollPosition(weatherApp.inputState().forecastDragCurrentScroll);
+      weatherApp.inputState().lastForecastDragRenderMs = nowMs;
+      weatherApp.inputState().forecastDragHasRendered = true;
+      weatherApp.inputState().forecastDragLastRenderedScroll = weatherApp.inputState().forecastDragCurrentScroll;
     }
   }
 
-  if (forecastTouchDragActive &&
+  if (weatherApp.inputState().forecastTouchDragActive &&
       (!touchPresent || sample.event == 1)) {
     const int targetOffset =
       ScrollController::snapToStep(
-        forecastDragCurrentScroll,
+        weatherApp.inputState().forecastDragCurrentScroll,
         FORECAST_ROW_STEP,
         maxForecastScrollPixels()) /
       FORECAST_ROW_STEP;
     DEBUG_PRINTF(
       "Forecast drag released at scroll=%d; snapping to offset=%d; moved=%d\n",
-      forecastDragCurrentScroll,
+      weatherApp.inputState().forecastDragCurrentScroll,
       targetOffset,
-      forecastTouchDragMoved ? 1 : 0);
+      weatherApp.inputState().forecastTouchDragMoved ? 1 : 0);
 
     // Animate back from elastic overscroll to the nearest valid forecast row.
-    animateForecastSnap(forecastDragCurrentScroll, targetOffset);
-    forecastTouchDragActive = false;
-    forecastGestureSuppressionStartedMs = millis();
-    suppressForecastGesture = true;
+    animateForecastSnap(weatherApp.inputState().forecastDragCurrentScroll, targetOffset);
+    weatherApp.inputState().forecastTouchDragActive = false;
+    weatherApp.inputState().forecastGestureSuppressionStartedMs = millis();
+    weatherApp.inputState().suppressForecastGesture = true;
   }
 
-  if (forecastGraphDragActive &&
+  if (weatherApp.inputState().forecastGraphDragActive &&
       (!touchPresent || sample.event == 1)) {
     const int maxScroll = maxForecastGraphScrollPixels();
     const int targetScroll = ScrollController::snapToStep(
-      forecastGraphDragCurrentScroll,
+      weatherApp.inputState().forecastGraphDragCurrentScroll,
       FORECAST_GRAPH_POINT_SPACING,
       maxScroll);
 
     DEBUG_PRINTF(
       "Graph drag released at scroll=%d; snapping to %d; moved=%d\n",
-      forecastGraphDragCurrentScroll,
+      weatherApp.inputState().forecastGraphDragCurrentScroll,
       targetScroll,
-      forecastGraphDragMoved ? 1 : 0);
+      weatherApp.inputState().forecastGraphDragMoved ? 1 : 0);
 
-    animateForecastGraphSnap(forecastGraphDragCurrentScroll, targetScroll);
-    forecastGraphDragActive = false;
-    forecastGraphTouchCandidate = false;
-    forecastGraphQuickSwipeCandidate = false;
-    forecastGraphQuickSwipeReady = false;
-    forecastGestureSuppressionStartedMs = millis();
-    suppressForecastGesture = true;
+    animateForecastGraphSnap(weatherApp.inputState().forecastGraphDragCurrentScroll, targetScroll);
+    weatherApp.inputState().forecastGraphDragActive = false;
+    weatherApp.inputState().forecastGraphTouchCandidate = false;
+    weatherApp.inputState().forecastGraphQuickSwipeCandidate = false;
+    weatherApp.inputState().forecastGraphQuickSwipeReady = false;
+    weatherApp.inputState().forecastGestureSuppressionStartedMs = millis();
+    weatherApp.inputState().suppressForecastGesture = true;
   }
 
-  if (forecastGraphTouchOwned && (!touchPresent || sample.event == 1)) {
-    const int deltaX = forecastGraphTouchLastX - forecastGraphTouchStartX;
-    const int deltaY = forecastGraphTouchLastY - forecastGraphTouchStartY;
+  if (weatherApp.inputState().forecastGraphTouchOwned && (!touchPresent || sample.event == 1)) {
+    const int deltaX = weatherApp.inputState().forecastGraphTouchLastX - weatherApp.inputState().forecastGraphTouchStartX;
+    const int deltaY = weatherApp.inputState().forecastGraphTouchLastY - weatherApp.inputState().forecastGraphTouchStartY;
     const bool confirmedQuickSwipe =
-      !forecastGraphDragMoved &&
-      !forecastGraphDragActive &&
-      forecastGraphQuickSwipeReady &&
+      !weatherApp.inputState().forecastGraphDragMoved &&
+      !weatherApp.inputState().forecastGraphDragActive &&
+      weatherApp.inputState().forecastGraphQuickSwipeReady &&
       abs(deltaX) >= FORECAST_GRAPH_TAB_SWIPE_PX &&
       abs(deltaX) > abs(deltaY) &&
-      millis() - forecastGraphTouchStartedMs < FORECAST_GRAPH_HOLD_MS;
+      millis() - weatherApp.inputState().forecastGraphTouchStartedMs < FORECAST_GRAPH_HOLD_MS;
 
-    forecastGraphTouchOwned = false;
-    forecastGraphTouchCandidate = false;
-    forecastGraphQuickSwipeCandidate = false;
-    forecastGraphQuickSwipeReady = false;
+    weatherApp.inputState().forecastGraphTouchOwned = false;
+    weatherApp.inputState().forecastGraphTouchCandidate = false;
+    weatherApp.inputState().forecastGraphQuickSwipeCandidate = false;
+    weatherApp.inputState().forecastGraphQuickSwipeReady = false;
 
     if (confirmedQuickSwipe && weatherApp.viewState().currentTab == 1 && deltaX > 0) {
       // Match the existing physical swipe mapping: a quick rightward swipe
@@ -2388,37 +2327,37 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
 
     // Keep suppressing the controller gesture until the gesture register has
     // returned to zero for a quiet interval. Tracking loss alone must not switch tabs.
-    suppressGraphControllerGestureAfterTouch = true;
-    graphGestureQuietPeriodActive = false;
-    graphGestureSuppressionStartedMs = millis();
-    graphGestureQuietStartedMs = 0;
-    forecastGestureSuppressionStartedMs = millis();
-    suppressForecastGesture = true;
+    weatherApp.inputState().suppressGraphControllerGestureAfterTouch = true;
+    weatherApp.inputState().graphGestureQuietPeriodActive = false;
+    weatherApp.inputState().graphGestureSuppressionStartedMs = millis();
+    weatherApp.inputState().graphGestureQuietStartedMs = 0;
+    weatherApp.inputState().forecastGestureSuppressionStartedMs = millis();
+    weatherApp.inputState().suppressForecastGesture = true;
   }
 
-  if (forecastGraphTouchCandidate && (!touchPresent || sample.event == 1)) {
-    forecastGraphTouchCandidate = false;
+  if (weatherApp.inputState().forecastGraphTouchCandidate && (!touchPresent || sample.event == 1)) {
+    weatherApp.inputState().forecastGraphTouchCandidate = false;
   }
 
-  if (forecastTouchCandidate && (!touchPresent || sample.event == 1)) {
-    forecastTouchCandidate = false;
+  if (weatherApp.inputState().forecastTouchCandidate && (!touchPresent || sample.event == 1)) {
+    weatherApp.inputState().forecastTouchCandidate = false;
   }
 
   // A tap that never crossed the intent threshold wasn't a drag; discard the
   // candidate but allow any final controller gesture to reach navigation.
-  if (metricsTouchCandidate && (!touchPresent || sample.event == 1)) {
-    metricsTouchCandidate = false;
+  if (weatherApp.inputState().metricsTouchCandidate && (!touchPresent || sample.event == 1)) {
+    weatherApp.inputState().metricsTouchCandidate = false;
   }
 
-  if (forecastControlTouch != 0 &&
+  if (weatherApp.inputState().forecastControlTouch != 0 &&
       (!touchPresent || sample.event == 1)) {
-    const uint8_t control = forecastControlTouch;
-    forecastControlTouch = 0;
+    const uint8_t control = weatherApp.inputState().forecastControlTouch;
+    weatherApp.inputState().forecastControlTouch = 0;
     handleForecastControlTap(control);
   }
 
   if (!touchPresent) {
-    interactionArbiter.releaseContact();
+    weatherApp.inputState().interactionArbiter.releaseContact();
   }
 }
 
@@ -3590,8 +3529,8 @@ bool weatherAppPauseWorkflow() {
 
 void handleGesture(GestureCode gesture) {
   unsigned long now = millis();
-  if (now - lastGestureTime < 250UL) return;
-  lastGestureTime = now;
+  if (now - weatherApp.inputState().lastGestureTime < 250UL) return;
+  weatherApp.inputState().lastGestureTime = now;
 
   DEBUG_PRINTF(
     "Navigation gesture accepted: raw=0x%02X; tab=%d; offset=%d\n",
@@ -3772,62 +3711,62 @@ void processWeatherTouch(const ApplicationInputEvent& input) {
   // controller's completed swipe code so the same motion is not applied twice.
   const unsigned long nowMs = millis();
   const bool metricReleaseGestureSuppressed =
-    suppressMetricGesture &&
-    (nowMs - metricsGestureSuppressionStartedMs < 300UL);
+    weatherApp.inputState().suppressMetricGesture &&
+    (nowMs - weatherApp.inputState().metricsGestureSuppressionStartedMs < 300UL);
   const bool forecastReleaseGestureSuppressed =
-    suppressForecastGesture &&
-    (nowMs - forecastGestureSuppressionStartedMs < 300UL);
+    weatherApp.inputState().suppressForecastGesture &&
+    (nowMs - weatherApp.inputState().forecastGestureSuppressionStartedMs < 300UL);
   const bool releaseGestureSuppressed =
     metricReleaseGestureSuppressed || forecastReleaseGestureSuppressed;
 
   // A graph-originated contact owns its controller gesture even if finger
   // tracking briefly disappears. Clear this latch only after a sustained zero.
   bool graphControllerGestureSuppressed = false;
-  if (suppressGraphControllerGestureAfterTouch) {
+  if (weatherApp.inputState().suppressGraphControllerGestureAfterTouch) {
     if (gesture == GestureCode::None) {
-      if (!graphGestureQuietPeriodActive) {
-        graphGestureQuietPeriodActive = true;
-        graphGestureQuietStartedMs = nowMs;
+      if (!weatherApp.inputState().graphGestureQuietPeriodActive) {
+        weatherApp.inputState().graphGestureQuietPeriodActive = true;
+        weatherApp.inputState().graphGestureQuietStartedMs = nowMs;
       }
-      if (nowMs - graphGestureSuppressionStartedMs >= 450UL &&
-          nowMs - graphGestureQuietStartedMs >= 250UL) {
-        suppressGraphControllerGestureAfterTouch = false;
-        graphGestureQuietPeriodActive = false;
+      if (nowMs - weatherApp.inputState().graphGestureSuppressionStartedMs >= 450UL &&
+          nowMs - weatherApp.inputState().graphGestureQuietStartedMs >= 250UL) {
+        weatherApp.inputState().suppressGraphControllerGestureAfterTouch = false;
+        weatherApp.inputState().graphGestureQuietPeriodActive = false;
       } else {
         graphControllerGestureSuppressed = true;
       }
     } else {
-      graphGestureQuietPeriodActive = false;
-      graphGestureQuietStartedMs = 0;
+      weatherApp.inputState().graphGestureQuietPeriodActive = false;
+      weatherApp.inputState().graphGestureQuietStartedMs = 0;
       graphControllerGestureSuppressed = true;
-      lastHandledGesture = gesture;
+      weatherApp.inputState().lastHandledGesture = gesture;
     }
   }
 
-  if (suppressMetricGesture && !metricReleaseGestureSuppressed) {
-    suppressMetricGesture = false;
+  if (weatherApp.inputState().suppressMetricGesture && !metricReleaseGestureSuppressed) {
+    weatherApp.inputState().suppressMetricGesture = false;
   }
-  if (suppressForecastGesture && !forecastReleaseGestureSuppressed) {
-    suppressForecastGesture = false;
+  if (weatherApp.inputState().suppressForecastGesture && !forecastReleaseGestureSuppressed) {
+    weatherApp.inputState().suppressForecastGesture = false;
   }
 
-  if (interactionArbiter.suppressesControllerGesture() ||
+  if (weatherApp.inputState().interactionArbiter.suppressesControllerGesture() ||
       graphControllerGestureSuppressed ||
       releaseGestureSuppressed) {
-    if (gesture != GestureCode::None) lastHandledGesture = gesture;
-    else lastHandledGesture = GestureCode::None;
+    if (gesture != GestureCode::None) weatherApp.inputState().lastHandledGesture = gesture;
+    else weatherApp.inputState().lastHandledGesture = GestureCode::None;
     return;
   }
 
   if (gesture == GestureCode::None) {
-    lastHandledGesture = GestureCode::None;
+    weatherApp.inputState().lastHandledGesture = GestureCode::None;
     return;
   }
 
   if (gesture == GestureCode::Unknown) return;
-  if (gesture == lastHandledGesture) return;
+  if (gesture == weatherApp.inputState().lastHandledGesture) return;
 
-  lastHandledGesture = gesture;
+  weatherApp.inputState().lastHandledGesture = gesture;
   DEBUG_PRINTF(
     "Touch raw gesture: 0x%02X\n",
     static_cast<uint8_t>(gesture));
@@ -3837,10 +3776,10 @@ void processWeatherTouch(const ApplicationInputEvent& input) {
   // when the buffered canvas is unavailable. Horizontal tab swipes are intact.
   if (weatherApp.viewState().currentTab == 0 &&
       (gesture == GestureCode::ScreenUp || gesture == GestureCode::ScreenDown) &&
-      !metricsGestureStartedInsidePanel) {
+      !weatherApp.inputState().metricsGestureStartedInsidePanel) {
     DEBUG_PRINTLN(
       "Ignoring vertical gesture: touch started outside the metrics panel");
-    metricsGestureStartedInsidePanel = false;
+    weatherApp.inputState().metricsGestureStartedInsidePanel = false;
     return;
   }
 
@@ -3849,24 +3788,24 @@ void processWeatherTouch(const ApplicationInputEvent& input) {
       weatherApp.viewState().forecastGraphView) {
     DEBUG_PRINTLN(
       "Ignoring vertical gesture in graph mode; use a held horizontal drag");
-    forecastGestureStartedInsideViewport = false;
-    metricsGestureStartedInsidePanel = false;
+    weatherApp.inputState().forecastGestureStartedInsideViewport = false;
+    weatherApp.inputState().metricsGestureStartedInsidePanel = false;
     return;
   }
 
   if (weatherApp.viewState().currentTab == 1 &&
       (gesture == GestureCode::ScreenUp || gesture == GestureCode::ScreenDown) &&
-      !forecastGestureStartedInsideViewport) {
+      !weatherApp.inputState().forecastGestureStartedInsideViewport) {
     DEBUG_PRINTLN(
       "Ignoring vertical forecast gesture started outside the list viewport");
-    forecastGestureStartedInsideViewport = false;
-    metricsGestureStartedInsidePanel = false;
+    weatherApp.inputState().forecastGestureStartedInsideViewport = false;
+    weatherApp.inputState().metricsGestureStartedInsidePanel = false;
     return;
   }
 
   handleGesture(gesture);
-  forecastGestureStartedInsideViewport = false;
-  metricsGestureStartedInsidePanel = false;
+  weatherApp.inputState().forecastGestureStartedInsideViewport = false;
+  weatherApp.inputState().metricsGestureStartedInsidePanel = false;
 }
 
 void pollTouch() {
