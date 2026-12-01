@@ -17,6 +17,9 @@ static LocationSnapshotStore locationSnapshot;
 static int applicationInputCalls = 0;
 static int lastApplicationInputX = 0;
 static int lastApplicationInputY = 0;
+static WeatherApp* inputControllerTestApp = nullptr;
+static int controllerDragUpdateCalls = 0;
+static int controllerTabTransitionCalls = 0;
 
 static void record(char event) {
   if (eventCount < sizeof(events) - 1) {
@@ -49,6 +52,40 @@ static void handleApplicationInput(const ApplicationInputEvent& event) {
   lastApplicationInputY = event.y;
 }
 static uint32_t millisNow() { return clockMs; }
+
+static void controllerUpdateTouchDrag(
+    void*, const TouchSample&, const GestureObservation&) {
+  ++controllerDragUpdateCalls;
+}
+
+static uint32_t controllerMillisNow(void*) {
+  return clockMs;
+}
+
+static void controllerTransitionTab(void*, int targetTab, int) {
+  ++controllerTabTransitionCalls;
+  if (inputControllerTestApp != nullptr) {
+    inputControllerTestApp->viewState().currentTab = targetTab;
+  }
+}
+
+static void controllerAnimateMetricScroll(void*, int) {}
+static void controllerAnimateForecastScroll(void*, int) {}
+static int controllerForecastItemCount(void*) { return 7; }
+
+static WeatherInputController::Hooks makeInputControllerHooks() {
+  WeatherInputController::Hooks hooks;
+  hooks.updateTouchDrag = controllerUpdateTouchDrag;
+  hooks.millisNow = controllerMillisNow;
+  hooks.transitionTab = controllerTransitionTab;
+  hooks.animateMetricScroll = controllerAnimateMetricScroll;
+  hooks.animateForecastScroll = controllerAnimateForecastScroll;
+  hooks.forecastItemCount = controllerForecastItemCount;
+  hooks.metricsItemCount = 6;
+  hooks.metricsVisibleCount = 3;
+  hooks.forecastVisibleCount = 3;
+  return hooks;
+}
 
 static bool isConnectionPending() { return connectionPending; }
 static bool isConnected() { return connected; }
@@ -433,6 +470,53 @@ static bool testInputEventsAreForwardedOnlyWhileWeatherIsActive() {
   return true;
 }
 
+
+static bool testWeatherDispatchesThroughItsOwnedInputController() {
+  resetEnvironment();
+  applicationInputCalls = 0;
+  controllerDragUpdateCalls = 0;
+  controllerTabTransitionCalls = 0;
+
+  WeatherApp app;
+  inputControllerTestApp = &app;
+  if (!app.configureInputController(makeInputControllerHooks())) {
+    fprintf(stderr, "FAIL: Weather input-controller configuration\\n");
+    inputControllerTestApp = nullptr;
+    return false;
+  }
+  if (!app.configure(makeHooks()) || !app.begin()) {
+    fprintf(stderr, "FAIL: Weather app startup with owned input controller\\n");
+    inputControllerTestApp = nullptr;
+    return false;
+  }
+
+  clockMs = 1000;
+  ApplicationInputEvent event;
+  event.rawGesture = static_cast<uint8_t>(GestureCode::ScreenRight);
+  event.gestureCode = static_cast<uint8_t>(GestureCode::ScreenRight);
+  app.handleInput(event);
+
+  if (controllerDragUpdateCalls != 1 ||
+      controllerTabTransitionCalls != 1 ||
+      app.viewState().currentTab != 1) {
+    fprintf(stderr, "FAIL: Weather did not route the event through its owned controller\\n");
+    inputControllerTestApp = nullptr;
+    return false;
+  }
+  if (applicationInputCalls != 0) {
+    fprintf(stderr, "FAIL: legacy sketch input callback ran despite the owned controller\\n");
+    inputControllerTestApp = nullptr;
+    return false;
+  }
+
+  app.suspend();
+  app.handleInput(event);
+  inputControllerTestApp = nullptr;
+  return expectEvents("", "controller dispatch does not alter app workflow events") &&
+         expect(controllerDragUpdateCalls == 1,
+                "suspended Weather app ignores input-controller events");
+}
+
 static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
   resetEnvironment();
 
@@ -525,6 +609,7 @@ static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
 
 int main() {
   if (!testInputEventsAreForwardedOnlyWhileWeatherIsActive()) return EXIT_FAILURE;
+  if (!testWeatherDispatchesThroughItsOwnedInputController()) return EXIT_FAILURE;
   if (!testWeatherOwnsViewAndAssetStateAcrossSuspendResume()) return EXIT_FAILURE;
   if (!testStartupAdvancesWithoutWaitingForConnection()) return EXIT_FAILURE;
   if (!testUnavailableNetworkFallsBackWithoutWaiting()) return EXIT_FAILURE;
