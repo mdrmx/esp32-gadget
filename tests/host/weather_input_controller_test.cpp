@@ -258,6 +258,8 @@ static bool testReleaseGraceAndGestureDebounceRemainEffective() {
 
   fixture.nowMs += 400;
   fixture.state.suppressMetricGesture = false;
+  ApplicationInputEvent none = inputFor(GestureCode::None);
+  controller.handleInput(none, fixture.view, fixture.state);
   fixture.state.metricsGestureStartedInsidePanel = true;
   fixture.state.lastGestureTime = fixture.nowMs - 100;
   controller.handleInput(up, fixture.view, fixture.state);
