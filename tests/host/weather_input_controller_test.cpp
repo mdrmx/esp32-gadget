@@ -169,6 +169,8 @@ static bool testMetricGestureRequiresPanelOriginAndHonoursBounds() {
               "metric gesture outside panel is ignored")) return false;
 
   fixture.nowMs += 300;
+  ApplicationInputEvent neutral = inputFor(GestureCode::None);
+  controller.handleInput(neutral, fixture.view, fixture.state);
   fixture.state.metricsGestureStartedInsidePanel = true;
   controller.handleInput(up, fixture.view, fixture.state);
   if (!expect(fixture.metricScrollCalls == 1 &&
