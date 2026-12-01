@@ -1,6 +1,6 @@
 # Phase 4 — Application Manager and lifecycle
 
-**Status (2026-12-01):** Phase 4 lifecycle/launcher foundations (PRs #62/#63/#66), P1 global location coordination (PR #67), Remote Control as the second managed application (PR #68) and active-app input/lifecycle ownership (PR #69) are merged into `main`. PR #69's five strict C++11 host suites passed in [GitHub Actions run 46678291919](https://github.com/mdrmx/esp32-gadget/actions/runs/46678291919). Arduino build/image generation and firmware upload passed on the Waveshare ESP32-S3 target; the application flash hash verified and the board hard-reset via RTS. The user confirms the full Waveshare physical regression passed, including the Wi-Fi modal redraw-race scenario. The next Phase 4 slice is moving detailed Weather hit-testing, drag calculations and gesture/action policy from sketch adapters into an app-owned `WeatherInputController`.
+**Status (2026-12-01):** Phase 4 lifecycle/launcher foundations (PRs #62/#63/#66), P1 global location coordination (PR #67), Remote Control (PR #68), active-app input/lifecycle ownership (PR #69) and the Weather input ownership boundary (PR #70) are merged into `main`. PR #70 passed all six strict C++11 host suites in [GitHub Actions run 46743436876](https://github.com/mdrmx/esp32-gadget/actions/runs/46743436876). The supplied Waveshare ESP32-S3 Arduino build/upload log records successful flash hash verification and board reset; the user confirms the physical regression passed. The log does not embed a source SHA, so the uploaded image cannot independently be tied to the exact PR head. The next Phase 4 slice is explicit suspend/resume specialisation for Weather and Remote Control, followed by the prioritised Remote presets/editor/learning workflow.
 **Base:** PR #62 merge `bf4e0120d3be330f5b4113aa5e80bb3ff3eb9f14`; launcher PR #63 merge `0af82bf94d2419f8d59be9aecb1d13f67e5d10c`.  
 **Goal:** Give the platform one bounded, transport- and hardware-neutral way to register, start, update, switch and stop applications.
 
@@ -10,7 +10,7 @@
 - `ApplicationManager` (`src/apps/ApplicationManager.h`) stores non-owning application pointers in a fixed-capacity array of four entries and records whether each app has completed its first start. It performs no heap allocation and does not own or initialise display, touch, connectivity, location, time or storage services.
 - The sketch remains the composition root. It constructs platform services and application instances, configures each application's borrowed callbacks, registers applications and starts the initial app.
 - `ApplicationLauncherController` coordinates launcher open/select/return lifecycle through the manager; it owns no application instances or platform services. The visible launcher has no BACK control; the previously active app is resumed by selecting its icon again. `ApplicationLauncherRenderer` owns a fixed visual catalogue that is independent of manager registration, while touch selection is limited to catalogue IDs that are actually registered.
-- `WeatherApp` implements `Application`. Its state machine owns Weather startup/refresh sequencing, `WeatherViewState`, `WeatherAssetCache` and `WeatherInputState`. The firmware's `Esp32WeatherApp` adapter derives from that host-testable base and owns the Arduino-backed `WeatherDataService`; it exposes current/forecast models through app accessors. The sketch no longer declares the service, model references, field aliases or transient touch-state globals. Detailed Weather hit-testing, drag/gesture calculations and rendering/action policy still run in sketch adapters and are the next app-boundary extraction.
+- `WeatherApp` implements `Application`. Its state machine owns Weather startup/refresh sequencing, `WeatherViewState`, `WeatherAssetCache`, `WeatherInputState` and `WeatherInputController`. The firmware's `Esp32WeatherApp` adapter derives from that host-testable base and owns the Arduino-backed `WeatherDataService`; it exposes current/forecast models through app accessors. The sketch no longer declares the service, model references, field aliases or transient touch-state globals. Detailed Weather hit-testing, drag/gesture policy and interaction state are app-owned; physical display drawing and animation remain composition-root adapters.
 
 ## Lifecycle semantics
 
@@ -41,7 +41,7 @@ This was the presentation/catalogue preparation step. The later PR #68 adds and 
 - The device loop continues to update platform connectivity, Wi-Fi settings, location and the shared clock independently of app lifecycle. It calls `ApplicationManager::update()` only while the Wi-Fi settings modal is closed, so foreground-app redraws cannot overwrite that platform-owned screen.
 - Touch sampling now runs at platform-loop level. Bottom-edge launcher gestures and Wi-Fi settings/launcher touch remain platform-owned and take priority. Remaining samples are packaged as `ApplicationInputEvent` and dispatched by `ApplicationManager::handleInput()` only to the foreground app.
 - Weather retains connection/current-weather/forecast/asset/render sequencing. Its hooks receive a `const LocationSnapshotStore*` pointing to the platform-owned shared snapshot, and `sharedLocationSnapshot()` exposes that read-only interface. The `locationAcquisitionComplete` hook only gates Weather's data HTTP stage until the first provider workflow completes; Weather never triggers a scan or geolocation HTTP request. The configured fallback remains in the snapshot during acquisition and is used if providers fail.
-- Weather receives foreground input through its optional `handleInput` hook; the current adapter still calls the existing sketch-owned Weather gesture code. On suspension, Weather becomes inactive and no longer processes Weather input or refresh work. It retains its current state-machine stage, last-refresh timestamp, fetched data and platform hook bindings, so re-entry resumes the same instance without rebuilding shared services. Time synchronisation and shared-header clock redraw are platform-loop responsibilities and continue while no app is active.
+- Weather receives foreground input through `WeatherApp::handleInput()` and its owned `WeatherInputController`. The controller handles Weather-specific hit-testing, drag/gesture arbitration, scrolling, snapping and selector behaviour. Platform touch sampling, coarse gesture recognition, launcher/Wi-Fi priority and physical rendering adapters remain platform-owned. On suspension, Weather becomes inactive and no longer processes Weather input or refresh work. It retains its current state-machine stage, last-refresh timestamp, fetched data and platform hook bindings, so re-entry resumes the same instance without rebuilding shared services. Time synchronisation and shared-header clock redraw are platform-loop responsibilities and continue while no app is active.
 - Weather observes the platform-owned connection state; it does not start Wi-Fi association. The launcher starts the saved preferred profile at boot and `ConnectivityManager` advances/retries it from the platform loop, independently of which app is selected. Weather waits for the shared connection when starting and keeps cached data visible during offline resume/refresh paths. `Esp32WeatherApp` owns `WeatherDataService` and its current/forecast models; `WeatherApp` owns `WeatherViewState`, `WeatherAssetCache` and transient `WeatherInputState`. These app-owned objects survive ordinary app suspension because the application instances remain alive.
 
 ## Weather app identity and Current Conditions layout refinement — merged PR #65
@@ -100,6 +100,20 @@ The strict C++11 host runner is `sh scripts/test-remote-control-app.sh`; the use
 
 **Host validation passed:** all five strict C++11 runners passed on the final PR #69 head in GitHub Actions run [46678291919](https://github.com/mdrmx/esp32-gadget/actions/runs/46678291919), including the new manager/Weather/Remote assertions and the Wi-Fi modal regression guard. **Firmware and hardware validation passed:** the Arduino build generated the ESP32-S3 image; upload hash verification succeeded and the board hard-reset via RTS. The user confirms the Waveshare physical regression passed.
 
+## Weather input ownership — merged PR #70
+
+**Merge:** [PR #70 — Extract Weather input and drag ownership into app controller](https://github.com/mdrmx/esp32-gadget/pull/70), merged into `main` on 2026-12-01 at `67902e675f7c23a6b7715679dc37391d043e7ee8`.
+
+- Added the Arduino-independent `WeatherInputController` as an owned member of `WeatherApp`.
+- Moved Weather-specific hit-testing and interaction policy for the metrics panel, Forecast List, Forecast Graph and List/Graph selector out of `weatherDashboard.ino`.
+- Moved drag intent, interaction ownership, graph hold/quick-swipe handling, vertical-intent cancellation, snapping, redraw throttling and duplicate-gesture suppression into the controller.
+- Kept CST816 sampling, raw-to-logical coordinate conversion, coarse platform gesture recognition, launcher/Wi-Fi modal priority and physical drawing/animation adapters platform-owned.
+- Added 13 focused strict C++11 controller tests and the WeatherApp integration assertion proving input dispatch uses the owned controller.
+- All six strict C++11 Phase 4 host suites passed in [GitHub Actions run 46743436876](https://github.com/mdrmx/esp32-gadget/actions/runs/46743436876), including the Remote Control/Wi-Fi-modal redraw guard.
+- The supplied Arduino build/upload log records successful flash hash verification and board reset. The user confirms physical regression passed. The log has no source SHA, so the exact source revision used for the uploaded binary cannot be independently verified.
+
+PR #70 completes the Weather-specific input ownership boundary: the platform supplies normalised foreground input and Weather owns the interpretation and interaction policy.
+
 ## Shared platform location — revised Phase 4 priority
 
 On the pre-P1 baseline, `weatherAppResolveLocation()` called synchronous `LocationService::resolve()` from WeatherApp's `ResolvingLocation` state. That path was removed by merged PR #67; the platform worker now owns acquisition and the platform loop publishes the shared snapshot.
@@ -129,39 +143,39 @@ Merged PR #67 replaces the old Weather-triggered synchronous resolver with a pla
 
 The P1 implementation and acceptance record are in [PHASE4_LOCATION_COORDINATION.md](PHASE4_LOCATION_COORDINATION.md). P2 request/tracking sessions, P3 GNSS and P4 Maps are not currently being developed; they are paused pending GNSS hardware.
 
-## Scope deliberately deferred
+## Active Phase 4 follow-ups
 
-- User-defined remote presets, persistent editing, raw-code learning and configurable repeat/hold behaviour are now a prioritised follow-up design, but are not implemented by the current transmit-only slice.
-- Move detailed Weather hit-testing, drag calculations and gesture/action policy from sketch adapters into an app-owned Weather input controller.
-- Specialise suspend/resume behaviour for each longer-lived app beyond the manager's new backward-compatible default hooks.
+- Specialise suspend/resume behaviour for Weather and Remote Control beyond the manager's backward-compatible base hooks. This is the next implementation slice: make first-time activation, foreground re-entry and leaving the foreground explicit app policies, with separate regression tests for state retention and transient interaction cleanup.
+- Implement the prioritised Remote presets/editor/detector workflow: named saved presets, persistent button mappings, NEC code capture and editing, save-current/save-as-new/discard, and common/custom button labels. Keep capture behind an explicit user-enabled mode; do not re-enable the periodic IR receiver sampler without resolving its touch conflict.
+- After the decoded NEC preset workflow is stable, consider raw timing learning, additional protocols, combined receive/transmit operation and configurable repeat/hold behaviour.
 - Location P2 tracking sessions, P3 GNSS and P4 Maps remain paused until the GNSS module is available. The completed P1 boot-time snapshot and lookup service is retained as-is.
 - The application manager remains synchronous and single-active-app. Shared services remain platform-owned; apps do not create hardware worker tasks or parallelise HTTP requests.
 
 ## Host validation
 
-Run the five strict C++11 host suites:
+Run the six strict C++11 Phase 4 host suites:
 
 ```sh
 sh scripts/test-application-manager.sh
 sh scripts/test-application-launcher-renderer.sh
 sh scripts/test-bottom-edge-swipe-gesture.sh
 sh scripts/test-weather-app-asset-preparation.sh
+sh scripts/test-weather-input-controller.sh
 sh scripts/test-remote-control-app.sh
 ```
 
-**Current branch result: PASS (5/5).** GitHub Actions [run 46677335673](https://github.com/mdrmx/esp32-gadget/actions/runs/46677335673) executed all five commands above with strict C++11 warnings on PR #69's current head. This includes the new active-input dispatch, lifecycle, Weather view/cache/input reset assertions and Remote Wi-Fi-modal update guard. Earlier user-confirmed passing results on `refinement/phase4-cleanup` remain historical baseline evidence, superseded for this PR by the current-branch Actions run.
+**PR #70 result: PASS (6/6).** GitHub Actions [run 46743436876](https://github.com/mdrmx/esp32-gadget/actions/runs/46743436876) executed all six commands with strict C++11 warnings on the final PR #70 head. This covers manager lifecycle/dispatch, launcher and platform gestures, Weather lifecycle/state/assets and controller dispatch, the 13 focused controller cases, and Remote Control including the Wi-Fi-modal redraw guard.
 
 
 
 ## Remaining Phase 4 development
 
-PR #69 is merged and its host, firmware and physical validation gates are closed. The next code slice is `phase4/07-weather-input-controller`: move Weather-specific event interpretation, hit-testing and gesture/action arbitration from `weatherDashboard.ino` into `src/apps/weather/WeatherInputController.h`. Keep raw CST816 sampling, the coarse platform `GestureRecognizer`, launcher/Wi-Fi overlay priority and drawing/rendering callbacks platform-owned. Extract incrementally and preserve existing timings, hitboxes, scroll thresholds and graph/list behaviour.
+PRs #69 and #70 are merged; foreground application input dispatch, Weather state/data/cache ownership and the Weather-specific input controller are complete. The next code slice is `phase4/08-app-lifecycle-specialisation`: give Weather and Remote Control explicit `begin()`, `resume()` and `suspend()` policies rather than relying on the base class's backward-compatible defaults.
 
-- The Remote Control host suite, firmware upload and physical validation for its fixed-catalogue integration are complete on merged `main` through PR #68.
-- Merged PR #69 implements active-application input dispatch, manager-level begin/resume/suspend policy, Weather view/cache/transient input ownership, ESP32 Weather data-service ownership and the Wi-Fi-modal redraw exclusion.
-- All five strict C++11 host suites pass on PR #69 (GitHub Actions run [46678291919](https://github.com/mdrmx/esp32-gadget/actions/runs/46678291919)). This rerun supersedes the older optional baseline results for this branch.
-- Arduino build and upload/flash-hash verification passed. The user confirms the complete Waveshare physical regression passed, including the Wi-Fi overlay redraw-race scenario.
-- Move detailed Weather hit-testing/drag/gesture action policy into an app-owned controller, and specialise suspend/resume for longer-lived Weather and Remote workflows as follow-up architecture work.
+- Weather currently embeds first-start and resume recovery in `begin()`. Split first-time startup from explicit resume while preserving its in-flight state-machine stage, refresh cadence, cached data/view and platform services. Suspension must stop Weather updates/input and clear transient `WeatherInputState` without discarding retained state.
+- Remote Control should make first entry and re-entry explicit. Suspension must cancel any incomplete touch and temporary highlight without sending a command; re-entry should clear transient interaction state and perform a full screen redraw while retaining last-command/result history.
+- Add strict C++11 tests for first begin versus resume, state retention, transient-state cleanup, input rejection while suspended, and safe launcher/switch transitions. Preserve the manager's default hooks for other and future applications.
+- After lifecycle specialisation, continue with the prioritised Remote presets/editor/detector workflow (named saved remotes, persistent mappings, NEC capture, editing and save/discard flows). Capture must remain explicitly enabled and must not restart the known-conflicting periodic IR receiver sampler.
 - Keep location tracking sessions, GNSS integration and Maps paused until the GNSS module is available.
 
 ## Firmware and device validation
