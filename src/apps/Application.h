@@ -13,8 +13,20 @@ class Application {
   // Stable, non-empty identifier used by ApplicationManager.
   virtual const char* id() const = 0;
 
-  // Starts or resumes the application. A failed begin must leave it inactive.
+  // Performs first-time initialisation. A failed begin must leave the app inactive.
   virtual bool begin() = 0;
+
+  // Re-enters an application that has previously begun and was suspended.
+  // The default preserves compatibility with apps whose begin() is resumable.
+  virtual bool resume() {
+    return begin();
+  }
+
+  // Temporarily removes the app from the foreground while retaining state.
+  // The default maps to the legacy end() behaviour.
+  virtual void suspend() {
+    end();
+  }
 
   // Delivers one normalised input sample to the foreground application.
   // Platform-owned gestures and overlays are dispatched before this point.
@@ -23,7 +35,8 @@ class Application {
   // Advances only the active application's work.
   virtual void update() = 0;
 
-  // Stops app-owned work without releasing platform-owned resources.
+  // Legacy/final app stop hook. The manager uses suspend() for ordinary
+  // launcher and app-switch transitions; no current app is destroyed at runtime.
   virtual void end() = 0;
 };
 
