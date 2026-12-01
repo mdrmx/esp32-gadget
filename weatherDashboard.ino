@@ -50,8 +50,6 @@
 #include "src/apps/ApplicationLauncherController.h"
 #include "src/apps/weather/WeatherApp.h"
 #include "src/apps/weather/WeatherMetricCatalog.h"
-#include "src/apps/weather/WeatherViewState.h"
-#include "src/apps/weather/WeatherAssetCache.h"
 #include "src/apps/remote/RemoteControlApp.h"
 #include "src/ui/RemoteControlRenderer.h"
 
@@ -69,21 +67,6 @@ ApplicationLauncherController applicationLauncherController(applicationManager);
 // renderers remain owned by the platform composition root below.
 WeatherApp weatherApp;
 RemoteControlApp remoteControlApp;
-
-// Owns the single cached provider icon buffer and its identity.
-WeatherAssetCache weatherAssetCache;
-
-// Owns persistent Weather view selection and scroll/display state.
-WeatherViewState weatherViewState;
-
-// Temporary sketch-facing references preserve the existing renderer and input
-// code while ownership of these values moves into WeatherViewState.
-int& currentTab = weatherViewState.currentTab;
-int& weatherMetricOffset = weatherViewState.scroll.weatherMetricOffset;
-int& forecastOffset = weatherViewState.scroll.forecastOffset;
-int& forecastGraphOffset = weatherViewState.scroll.forecastGraphOffset;
-int& forecastGraphScrollPixels = weatherViewState.scroll.forecastGraphScrollPixels;
-bool& forecastGraphView = weatherViewState.forecastGraphView;
 
 // =====================================================
 // CONFIGURATION
@@ -618,7 +601,7 @@ void drawHeader() {
 void drawTabIndicator() {
   int y = displayManager.height() - 8;
   displayManager.target()->fillRoundRect(displayManager.width() / 2 - 24, y, 48, 4, 2, BG);
-  displayManager.target()->fillRoundRect(displayManager.width() / 2 - 24 + (currentTab * 24), y, 24, 4, 2, UI_ORANGE);
+  displayManager.target()->fillRoundRect(displayManager.width() / 2 - 24 + (weatherApp.viewState().currentTab * 24), y, 24, 4, 2, UI_ORANGE);
 }
 
 // =====================================================
@@ -1131,7 +1114,7 @@ bool prepareWeatherIconAsset() {
     return false;
   }
 
-  if (weatherAssetCache.contains(weatherIcon.c_str())) {
+  if (weatherApp.assetCache().contains(weatherIcon.c_str())) {
     return true;
   }
 
@@ -1148,7 +1131,7 @@ bool prepareWeatherIconAsset() {
     return false;
   }
 
-  if (!weatherAssetCache.store(
+  if (!weatherApp.assetCache().store(
         weatherIcon.c_str(), downloadedData, downloadedLength)) {
     DEBUG_PRINTLN("OpenWeather icon response was not a valid PNG asset");
     free(downloadedData);
@@ -1166,7 +1149,7 @@ bool prepareWeatherIconAsset() {
 // allocates a download buffer or changes cache ownership.
 int drawOpenWeatherIcon(int x, int y, int displaySize) {
   size_t iconLength = 0;
-  uint8_t* iconData = weatherAssetCache.get(
+  uint8_t* iconData = weatherApp.assetCache().get(
     weatherIcon.c_str(), &iconLength);
   if (iconData == nullptr || iconLength == 0) {
     return 0;
@@ -1428,11 +1411,11 @@ void animateWeatherMetricsSnap(int startPixels, int targetOffset) {
     drawWeatherMetricsAtScrollPosition(targetPixels);
   }
 
-  weatherMetricOffset = targetOffset;
+  weatherApp.viewState().scroll.weatherMetricOffset = targetOffset;
 }
 
 void animateWeatherMetricsScroll(int direction) {
-  int targetOffset = weatherMetricOffset + direction;
+  int targetOffset = weatherApp.viewState().scroll.weatherMetricOffset + direction;
   int maxOffset = WeatherScrollState::maximumOffset(WEATHER_METRIC_COUNT, WEATHER_METRICS_VISIBLE);
 
   if (targetOffset < 0 || targetOffset > maxOffset) return;
@@ -1440,14 +1423,14 @@ void animateWeatherMetricsScroll(int direction) {
   // If memory is too constrained for the buffer, update the page in one
   // redraw rather than using a multi-frame direct-render animation.
   if (displayManager.weatherMetricsCanvas() == nullptr) {
-    weatherMetricOffset = targetOffset;
-    drawWeatherMetricsPanel(weatherMetricOffset, 0);
+    weatherApp.viewState().scroll.weatherMetricOffset = targetOffset;
+    drawWeatherMetricsPanel(weatherApp.viewState().scroll.weatherMetricOffset, 0);
     return;
   }
 
   const int animationFrames = 7;
   const int animationDelayMs = 8;
-  int startOffset = weatherMetricOffset;
+  int startOffset = weatherApp.viewState().scroll.weatherMetricOffset;
 
   for (int frame = 1; frame <= animationFrames; frame++) {
     float progress = (float)frame / animationFrames;
@@ -1458,11 +1441,11 @@ void animateWeatherMetricsScroll(int direction) {
     delay(animationDelayMs);
   }
 
-  weatherMetricOffset = targetOffset;
+  weatherApp.viewState().scroll.weatherMetricOffset = targetOffset;
 }
 
 void drawWeather() {
-  currentTab = 0;
+  weatherApp.viewState().currentTab = 0;
   displayManager.target()->fillScreen(BG);
   drawHeader();
 
@@ -1480,7 +1463,7 @@ void drawWeather() {
     "Feels: " + String(feelsLike, 1) + " C",
     WEATHER_CONDITIONS_COLOURS);
 
-  drawWeatherMetricsPanel(weatherMetricOffset, 0);
+  drawWeatherMetricsPanel(weatherApp.viewState().scroll.weatherMetricOffset, 0);
   drawTabIndicator();
 }
 
@@ -1518,7 +1501,7 @@ bool readForecastListItem(
 
 void drawForecastModeSelector() {
   forecastModeSelectorRenderer.draw(
-    forecastGraphView
+    weatherApp.viewState().forecastGraphView
       ? ForecastModeSelectorRenderer::Mode::Graph
       : ForecastModeSelectorRenderer::Mode::List);
 }
@@ -1533,7 +1516,7 @@ void drawForecastControls() {
     FORECAST_CONTROL_BOTTOM - (FORECAST_CONTROL_TOP - 1),
     BG);
 
-  if (!forecastGraphView) {
+  if (!weatherApp.viewState().forecastGraphView) {
     textRenderer.drawText("HOURLY", 8, 50, 1, UI_INK);
   }
 
@@ -1548,9 +1531,9 @@ int maxForecastGraphScrollPixels() {
 }
 
 void syncForecastGraphOffsetFromScroll() {
-  forecastGraphOffset =
+  weatherApp.viewState().scroll.forecastGraphOffset =
     WeatherScrollState::forecastGraphOffsetForPixels(
-      forecastGraphScrollPixels,
+      weatherApp.viewState().scroll.forecastGraphScrollPixels,
       forecastCount,
       FORECAST_GRAPH_POINTS,
       FORECAST_GRAPH_POINT_SPACING);
@@ -1584,7 +1567,7 @@ void drawForecastGraph(Arduino_GFX* target, int originY) {
   // renderer receives the resulting position and owns only chart composition.
   const int maxScroll = maxForecastGraphScrollPixels();
   const int scroll = ScrollController::clampElasticPosition(
-    forecastGraphScrollPixels,
+    weatherApp.viewState().scroll.forecastGraphScrollPixels,
     maxScroll,
     SCROLL_OVERSCROLL_MAX_PX);
 
@@ -1622,7 +1605,7 @@ bool flushForecastGraphCanvasBody() {
 // Render graph motion off-screen and copy one cropped bitmap to the LCD. This
 // avoids flicker from dozens of direct draw calls and avoids repainting controls.
 void redrawForecastGraphAtCurrentScroll() {
-  if (!forecastGraphView) return;
+  if (!weatherApp.viewState().forecastGraphView) return;
 
   if (displayManager.forecastCanvas() != nullptr && !displayManager.renderingTabTransition()) {
     displayManager.forecastCanvas()->fillScreen(BG);
@@ -1652,7 +1635,7 @@ void redrawForecastGraphAtCurrentScroll() {
 
 void drawForecastGraphAtScrollPosition(int pixels) {
   const int maxScroll = maxForecastGraphScrollPixels();
-  forecastGraphScrollPixels = ScrollController::clampElasticPosition(
+  weatherApp.viewState().scroll.forecastGraphScrollPixels = ScrollController::clampElasticPosition(
     pixels, maxScroll, SCROLL_OVERSCROLL_MAX_PX);
   syncForecastGraphOffsetFromScroll();
   redrawForecastGraphAtCurrentScroll();
@@ -1676,7 +1659,7 @@ void animateForecastGraphSnap(int startPixels, int targetPixels) {
     }
   }
 
-  forecastGraphScrollPixels = targetPixels;
+  weatherApp.viewState().scroll.forecastGraphScrollPixels = targetPixels;
   syncForecastGraphOffsetFromScroll();
   redrawForecastGraphAtCurrentScroll();
 }
@@ -1687,7 +1670,7 @@ void handleForecastControlTap(uint8_t control) {
   // List and Graph are separate views of the hourly forecast. Switching
   // between them always starts at the first hour rather than carrying across
   // the other view's scroll position.
-  weatherViewState.selectForecastMode(control == 4);
+  weatherApp.viewState().selectForecastMode(control == 4);
   forecastGraphDragCurrentScroll = 0;
 
   drawForecast();
@@ -1718,7 +1701,7 @@ void drawForecastViewport(int baseOffset, int scrollPixels) {
 
   if (displayManager.forecastCanvas() != nullptr && !displayManager.renderingTabTransition()) {
     displayManager.forecastCanvas()->fillScreen(BG);
-    if (forecastGraphView) {
+    if (weatherApp.viewState().forecastGraphView) {
       drawForecastGraph(
         displayManager.forecastCanvas(),
         FORECAST_GRAPH_CANVAS_ORIGIN_Y);
@@ -1757,7 +1740,7 @@ void drawForecastViewport(int baseOffset, int scrollPixels) {
     FORECAST_VIEWPORT_HEIGHT,
     BG);
 
-  if (forecastGraphView) {
+  if (weatherApp.viewState().forecastGraphView) {
     drawForecastGraph(
       displayManager.target(),
       FORECAST_GRAPH_DISPLAY_ORIGIN_Y);
@@ -1781,7 +1764,7 @@ void drawForecastViewport(int baseOffset, int scrollPixels) {
 }
 
 void drawForecast() {
-  currentTab = 1;
+  weatherApp.viewState().currentTab = 1;
   displayManager.target()->fillScreen(BG);
   drawHeader();
 
@@ -1800,7 +1783,7 @@ void drawForecast() {
     displayManager.width(),
     FORECAST_VIEWPORT_HEIGHT,
     BG);
-  drawForecastViewport(forecastOffset, 0);
+  drawForecastViewport(weatherApp.viewState().scroll.forecastOffset, 0);
   drawForecastControls();
   drawForecastFooter();
 }
@@ -1809,7 +1792,7 @@ void drawForecast() {
 // This keeps each screen predictable when revisiting it, rather than restoring
 // the previous scroll position from the last visit.
 void resetScrollableViewPositions() {
-  weatherViewState.resetScrollablePositions();
+  weatherApp.viewState().resetScrollablePositions();
 
   // Keep the transient pixel positions in sync with their canonical offsets.
   metricsDragCurrentScroll = 0;
@@ -1821,7 +1804,7 @@ void resetScrollableViewPositions() {
 // The viewport renderers bypass their own canvases during composition so they
 // cannot flush partial content to the physical display mid-transition.
 void animateTabTransition(int targetTab, int direction) {
-  if (targetTab == currentTab) return;
+  if (targetTab == weatherApp.viewState().currentTab) return;
 
   // Reset outgoing and incoming content before composing the destination frame.
   resetScrollableViewPositions();
@@ -1891,11 +1874,11 @@ void animateTabTransition(int targetTab, int direction) {
 // caused by clearing the LCD and painting each card in separate operations.
 void animateForecastScroll(int direction) {
   const int maxOffset = WeatherScrollState::maximumOffset(forecastCount, ITEMS_PER_PAGE);
-  const int targetOffset = forecastOffset + direction;
+  const int targetOffset = weatherApp.viewState().scroll.forecastOffset + direction;
   if (targetOffset < 0 || targetOffset > maxOffset) return;
 
-  forecastOffset = targetOffset;
-  drawForecastViewport(forecastOffset, 0);
+  weatherApp.viewState().scroll.forecastOffset = targetOffset;
+  drawForecastViewport(weatherApp.viewState().scroll.forecastOffset, 0);
   drawForecastFooter();
 }
 
@@ -1920,7 +1903,7 @@ void drawForecastAtScrollPosition(int pixels) {
       FORECAST_ROW_STEP,
       SCROLL_OVERSCROLL_MAX_PX);
 
-  forecastOffset = position.baseOffset;
+  weatherApp.viewState().scroll.forecastOffset = position.baseOffset;
   drawForecastViewport(position.baseOffset, position.scrollPixels);
 }
 
@@ -1945,8 +1928,8 @@ void animateForecastSnap(int startPixels, int targetOffset) {
     drawForecastAtScrollPosition(targetPixels);
   }
 
-  forecastOffset = targetOffset;
-  drawForecastViewport(forecastOffset, 0);
+  weatherApp.viewState().scroll.forecastOffset = targetOffset;
+  drawForecastViewport(weatherApp.viewState().scroll.forecastOffset, 0);
   drawForecastFooter();
 }
 
@@ -1985,7 +1968,7 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
       (unsigned)sample.rawY,
       touchX,
       touchY,
-      currentTab);
+      weatherApp.viewState().currentTab);
   }
 
   // Don't claim a touch on the metric cards until its intent is clear. This
@@ -2003,14 +1986,14 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
     // tracked dragging never activated. Remember where this contact began so
     // the legacy gesture fallback cannot scroll cards from other screen areas.
     metricsGestureStartedInsidePanel =
-      currentTab == 0 &&
+      weatherApp.viewState().currentTab == 0 &&
       touchX >= weatherMetricsPanelX() &&
       touchX < displayManager.width() &&
       touchY >= WEATHER_METRIC_PANEL_TOP &&
       touchY < WEATHER_METRIC_PANEL_BOTTOM;
     forecastGestureStartedInsideViewport =
-      currentTab == 1 &&
-      !forecastGraphView &&
+      weatherApp.viewState().currentTab == 1 &&
+      !weatherApp.viewState().forecastGraphView &&
       touchX >= 8 &&
       touchX < displayManager.width() - 8 &&
       touchY >= FORECAST_VIEWPORT_TOP &&
@@ -2036,7 +2019,7 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
 
     // Only the List/Graph selector remains in the control strip.
     forecastControlTouch = 0;
-    if (currentTab == 1 &&
+    if (weatherApp.viewState().currentTab == 1 &&
         touchY >= FORECAST_CONTROL_HIT_TOP &&
         touchY < FORECAST_CONTROL_HIT_BOTTOM) {
       if (touchX >= 176 && touchX < 247) {
@@ -2054,8 +2037,8 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
     // A touch beginning in the graph body belongs to the graph until release.
     // This blocks the controller's coarse swipe event if coordinate tracking drops.
     forecastGraphTouchOwned =
-      currentTab == 1 &&
-      forecastGraphView &&
+      weatherApp.viewState().currentTab == 1 &&
+      weatherApp.viewState().forecastGraphView &&
       touchX >= 0 &&
       touchX < displayManager.width() &&
       touchY >= FORECAST_CONTROL_BOTTOM + 2 &&
@@ -2071,20 +2054,20 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
     forecastGraphTouchStartY = touchY;
     forecastGraphTouchLastX = touchX;
     forecastGraphTouchLastY = touchY;
-    forecastGraphTouchStartScroll = forecastGraphScrollPixels;
+    forecastGraphTouchStartScroll = weatherApp.viewState().scroll.forecastGraphScrollPixels;
     forecastGraphDragActive = false;
     forecastGraphDragMoved = false;
     forecastGraphDragHasRendered = false;
     forecastGraphLastRenderedScroll = -1;
     forecastGraphDragStartX = touchX;
-    forecastGraphDragStartScroll = forecastGraphScrollPixels;
-    forecastGraphDragCurrentScroll = forecastGraphScrollPixels;
+    forecastGraphDragStartScroll = weatherApp.viewState().scroll.forecastGraphScrollPixels;
+    forecastGraphDragCurrentScroll = weatherApp.viewState().scroll.forecastGraphScrollPixels;
   }
 
   if (!metricsTouchDragActive &&
       !metricsTouchCandidate &&
       touchJustStarted &&
-      currentTab == 0 &&
+      weatherApp.viewState().currentTab == 0 &&
       displayManager.weatherMetricsCanvas() != nullptr) {
     bool insideMetricsPanel =
       touchX >= weatherMetricsPanelX() &&
@@ -2097,7 +2080,7 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
       metricsDragStartX = touchX;
       metricsDragStartY = touchY;
       metricsDragStartScroll =
-        weatherMetricOffset * WEATHER_METRIC_ROW_STEP;
+        weatherApp.viewState().scroll.weatherMetricOffset * WEATHER_METRIC_ROW_STEP;
       metricsDragCurrentScroll = metricsDragStartScroll;
       DEBUG_PRINTF(
         "Metric touch candidate at screen (%d,%d), scroll=%d\n",
@@ -2118,12 +2101,12 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
 
   // Forecast list dragging starts only in List mode and inside the list
   // viewport. Graph paging uses explicit buttons, not horizontal drag gestures.
-  if (!forecastGraphView &&
+  if (!weatherApp.viewState().forecastGraphView &&
       !forecastTouchDragActive &&
       !forecastTouchCandidate &&
       forecastControlTouch == 0 &&
       touchJustStarted &&
-      currentTab == 1 &&
+      weatherApp.viewState().currentTab == 1 &&
       displayManager.forecastCanvas() != nullptr &&
       forecastAvailable &&
       forecastCount > ITEMS_PER_PAGE &&
@@ -2138,7 +2121,7 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
     forecastDragLastRenderedScroll = -1;
     forecastDragStartX = touchX;
     forecastDragStartY = touchY;
-    forecastDragStartScroll = forecastOffset * FORECAST_ROW_STEP;
+    forecastDragStartScroll = weatherApp.viewState().scroll.forecastOffset * FORECAST_ROW_STEP;
     forecastDragCurrentScroll = forecastDragStartScroll;
     DEBUG_PRINTF(
       "Forecast touch candidate at screen (%d,%d), scroll=%d\n",
@@ -2430,7 +2413,7 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
     forecastGraphQuickSwipeCandidate = false;
     forecastGraphQuickSwipeReady = false;
 
-    if (confirmedQuickSwipe && currentTab == 1 && deltaX > 0) {
+    if (confirmedQuickSwipe && weatherApp.viewState().currentTab == 1 && deltaX > 0) {
       // Match the existing physical swipe mapping: a quick rightward swipe
       // returns from Forecast to Weather.
       animateTabTransition(0, -1);
@@ -2778,7 +2761,7 @@ void restoreActiveApplicationScreenAfterWiFiSettings() {
 
   switch (weatherApp.state()) {
     case WeatherApp::State::Ready:
-      if (currentTab == 1) drawForecast();
+      if (weatherApp.viewState().currentTab == 1) drawForecast();
       else drawWeather();
       break;
     case WeatherApp::State::Connecting:
@@ -3645,13 +3628,13 @@ void handleGesture(GestureCode gesture) {
 
   DEBUG_PRINTF(
     "Navigation gesture accepted: raw=0x%02X; tab=%d; offset=%d\n",
-    static_cast<uint8_t>(gesture), currentTab, forecastOffset);
+    static_cast<uint8_t>(gesture), weatherApp.viewState().currentTab, weatherApp.viewState().scroll.forecastOffset);
 
   // These are provisional mappings. Use the raw transition logs to verify
   // physical directions on this particular panel before changing the codes.
   if (gesture == GestureCode::ScreenRight) {
-    if (currentTab == 0) {
-      forecastOffset = 0;
+    if (weatherApp.viewState().currentTab == 0) {
+      weatherApp.viewState().scroll.forecastOffset = 0;
       animateTabTransition(1, 1);
       if (forecastAvailable && forecastCount > 0) {
         DEBUG_PRINTLN("Action: mapped horizontal-left gesture opened forecast");
@@ -3667,7 +3650,7 @@ void handleGesture(GestureCode gesture) {
   }
 
   if (gesture == GestureCode::ScreenLeft) {
-    if (currentTab == 1) {
+    if (weatherApp.viewState().currentTab == 1) {
       animateTabTransition(0, -1);
       DEBUG_PRINTLN("Action: mapped horizontal-right gesture returned to weather");
     } else {
@@ -3676,23 +3659,23 @@ void handleGesture(GestureCode gesture) {
     return;
   }
 
-  if (currentTab == 0) {
+  if (weatherApp.viewState().currentTab == 0) {
     if (gesture == GestureCode::ScreenUp) {
       int maxOffset = WeatherScrollState::maximumOffset(WEATHER_METRIC_COUNT, WEATHER_METRICS_VISIBLE);
-      if (weatherMetricOffset < maxOffset) {
+      if (weatherApp.viewState().scroll.weatherMetricOffset < maxOffset) {
         animateWeatherMetricsScroll(1);
         DEBUG_PRINTF(
           "Action: scrolled current-weather metrics forward; offset=%d\n",
-          weatherMetricOffset);
+          weatherApp.viewState().scroll.weatherMetricOffset);
       } else {
         DEBUG_PRINTLN("Action: already at last current-weather metric");
       }
     } else if (gesture == GestureCode::ScreenDown) {
-      if (weatherMetricOffset > 0) {
+      if (weatherApp.viewState().scroll.weatherMetricOffset > 0) {
         animateWeatherMetricsScroll(-1);
         DEBUG_PRINTF(
           "Action: scrolled current-weather metrics backward; offset=%d\n",
-          weatherMetricOffset);
+          weatherApp.viewState().scroll.weatherMetricOffset);
       } else {
         DEBUG_PRINTLN("Action: already at first current-weather metric");
       }
@@ -3702,7 +3685,7 @@ void handleGesture(GestureCode gesture) {
     return;
   }
 
-  if (currentTab == 1 && forecastGraphView) {
+  if (weatherApp.viewState().currentTab == 1 && weatherApp.viewState().forecastGraphView) {
     // Graph movement is handled by coordinate-tracked hold-and-drag. Vertical
     // controller gestures are ignored here; horizontal gestures above still switch tabs.
     DEBUG_PRINTLN("Ignoring legacy vertical gesture in graph mode");
@@ -3711,9 +3694,9 @@ void handleGesture(GestureCode gesture) {
 
   if (gesture == GestureCode::ScreenUp) {
     int maxOffset = WeatherScrollState::maximumOffset(forecastCount, ITEMS_PER_PAGE);
-    if (forecastOffset < maxOffset) {
+    if (weatherApp.viewState().scroll.forecastOffset < maxOffset) {
       animateForecastScroll(1);
-      DEBUG_PRINTF("Action: mapped vertical-up gesture advanced one entry; offset=%d\n", forecastOffset);
+      DEBUG_PRINTF("Action: mapped vertical-up gesture advanced one entry; offset=%d\n", weatherApp.viewState().scroll.forecastOffset);
     } else {
       DEBUG_PRINTLN("Action: already at end of forecast");
     }
@@ -3721,9 +3704,9 @@ void handleGesture(GestureCode gesture) {
   }
 
   if (gesture == GestureCode::ScreenDown) {
-    if (forecastOffset > 0) {
+    if (weatherApp.viewState().scroll.forecastOffset > 0) {
       animateForecastScroll(-1);
-      DEBUG_PRINTF("Action: mapped vertical-down gesture moved back one entry; offset=%d\n", forecastOffset);
+      DEBUG_PRINTF("Action: mapped vertical-down gesture moved back one entry; offset=%d\n", weatherApp.viewState().scroll.forecastOffset);
     } else {
       DEBUG_PRINTLN("Action: already at beginning of forecast");
     }
@@ -3885,7 +3868,7 @@ void processWeatherTouch(const ApplicationInputEvent& input) {
   // On the current-weather screen, vertical scrolling must originate inside
   // the metric-card panel. This also gates the old gesture-only fallback used
   // when the buffered canvas is unavailable. Horizontal tab swipes are intact.
-  if (currentTab == 0 &&
+  if (weatherApp.viewState().currentTab == 0 &&
       (gesture == GestureCode::ScreenUp || gesture == GestureCode::ScreenDown) &&
       !metricsGestureStartedInsidePanel) {
     DEBUG_PRINTLN(
@@ -3894,9 +3877,9 @@ void processWeatherTouch(const ApplicationInputEvent& input) {
     return;
   }
 
-  if (currentTab == 1 &&
+  if (weatherApp.viewState().currentTab == 1 &&
       (gesture == GestureCode::ScreenUp || gesture == GestureCode::ScreenDown) &&
-      forecastGraphView) {
+      weatherApp.viewState().forecastGraphView) {
     DEBUG_PRINTLN(
       "Ignoring vertical gesture in graph mode; use a held horizontal drag");
     forecastGestureStartedInsideViewport = false;
@@ -3904,7 +3887,7 @@ void processWeatherTouch(const ApplicationInputEvent& input) {
     return;
   }
 
-  if (currentTab == 1 &&
+  if (weatherApp.viewState().currentTab == 1 &&
       (gesture == GestureCode::ScreenUp || gesture == GestureCode::ScreenDown) &&
       !forecastGestureStartedInsideViewport) {
     DEBUG_PRINTLN(
@@ -4175,14 +4158,14 @@ bool loadDemoWeatherData() {
 
   locationLat = 53.4808f;
   locationLon = -2.2426f;
-  forecastOffset = (std::min)(
-    forecastOffset,
+  weatherApp.viewState().scroll.forecastOffset = (std::min)(
+    weatherApp.viewState().scroll.forecastOffset,
     WeatherScrollState::maximumOffset(forecastCount, ITEMS_PER_PAGE));
-  forecastGraphOffset = (std::min)(
-    (std::max)(forecastGraphOffset, 0),
+  weatherApp.viewState().scroll.forecastGraphOffset = (std::min)(
+    (std::max)(weatherApp.viewState().scroll.forecastGraphOffset, 0),
     WeatherScrollState::maximumOffset(forecastCount, FORECAST_GRAPH_POINTS));
-  forecastGraphScrollPixels =
-    forecastGraphOffset * FORECAST_GRAPH_POINT_SPACING;
+  weatherApp.viewState().scroll.forecastGraphScrollPixels =
+    weatherApp.viewState().scroll.forecastGraphOffset * FORECAST_GRAPH_POINT_SPACING;
   return true;
 }
 
@@ -4212,13 +4195,13 @@ bool fetchForecast() {
   // service state. Clamp them only after a response has produced usable data,
   // matching the original early-failure behaviour.
   if (result.success || result.pagesFetched > 0) {
-    forecastGraphOffset = (std::min)(
-      (std::max)(forecastGraphOffset, 0),
+    weatherApp.viewState().scroll.forecastGraphOffset = (std::min)(
+      (std::max)(weatherApp.viewState().scroll.forecastGraphOffset, 0),
       WeatherScrollState::maximumOffset(forecastCount, FORECAST_GRAPH_POINTS));
-    forecastGraphScrollPixels =
-      forecastGraphOffset * FORECAST_GRAPH_POINT_SPACING;
-    forecastOffset = (std::min)(
-      (std::max)(forecastOffset, 0),
+    weatherApp.viewState().scroll.forecastGraphScrollPixels =
+      weatherApp.viewState().scroll.forecastGraphOffset * FORECAST_GRAPH_POINT_SPACING;
+    weatherApp.viewState().scroll.forecastOffset = (std::min)(
+      (std::max)(weatherApp.viewState().scroll.forecastOffset, 0),
       WeatherScrollState::maximumOffset(forecastCount, ITEMS_PER_PAGE));
   }
 
@@ -4446,7 +4429,7 @@ bool weatherAppWeatherAvailable() {
 }
 
 WeatherApp::View weatherAppActiveView() {
-  return currentTab == 1
+  return weatherApp.viewState().currentTab == 1
     ? WeatherApp::View::Forecast
     : WeatherApp::View::Weather;
 }
