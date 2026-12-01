@@ -16,6 +16,7 @@ class RemotePresetRuntime {
   typedef typename Store::Status Status;
   typedef typename Store::Preset Preset;
   typedef typename Store::Command StoredCommand;
+  typedef typename Store::Protocol Protocol;
 
   explicit RemotePresetRuntime(Store& store)
       : store_(store),
@@ -73,7 +74,7 @@ class RemotePresetRuntime {
     }
 
     const StoredCommand& stored = activePreset_.commands[index];
-    if (stored.protocol != Store::Protocol::NEC) {
+    if (stored.protocol != Protocol::NEC) {
       return false;
     }
 
