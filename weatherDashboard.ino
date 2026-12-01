@@ -4493,17 +4493,31 @@ void drawRemoteControlScreen(
     uint8_t lastCommandIndex,
     bool hasLastCommand,
     bool lastSendSucceeded,
-    bool serviceReady) {
+    bool serviceReady,
+    bool fullRedraw,
+    uint8_t previousCommandIndex,
+    bool hadPreviousCommand) {
   Arduino_GFX* target = displayManager.target();
   if (target == nullptr) {
     return;
   }
 
-  target->fillScreen(BG);
-  const String clockText = timeService.headerClockText();
-  headerRenderer.draw("Remote", clockText, BG, UI_INK, UI_INK);
-  lastHeaderClock = clockText;
-  remoteControlRenderer.draw(
+  if (fullRedraw) {
+    target->fillScreen(BG);
+    const String clockText = timeService.headerClockText();
+    headerRenderer.draw("Remote", clockText, BG, UI_INK, UI_INK);
+    lastHeaderClock = clockText;
+    remoteControlRenderer.draw(
+        lastCommandIndex,
+        hasLastCommand,
+        lastSendSucceeded,
+        serviceReady);
+    return;
+  }
+
+  remoteControlRenderer.updateSelection(
+      previousCommandIndex,
+      hadPreviousCommand,
       lastCommandIndex,
       hasLastCommand,
       lastSendSucceeded,
