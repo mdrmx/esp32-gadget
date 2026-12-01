@@ -261,6 +261,18 @@ static bool testControllerConfigurationIsValidated() {
   if (!expect(!controller.configure(incomplete),
               "reject missing input/action adapters")) return false;
 
+  WeatherInputController::Hooks zeroMetricsVisible = makeHooks(fixture);
+  zeroMetricsVisible.metricsVisibleCount = 0;
+  WeatherInputController rejectsZeroMetricsVisible;
+  if (!expect(!rejectsZeroMetricsVisible.configure(zeroMetricsVisible),
+              "reject zero metrics visible count")) return false;
+
+  WeatherInputController::Hooks zeroForecastVisible = makeHooks(fixture);
+  zeroForecastVisible.forecastVisibleCount = 0;
+  WeatherInputController rejectsZeroForecastVisible;
+  if (!expect(!rejectsZeroForecastVisible.configure(zeroForecastVisible),
+              "reject zero forecast visible count")) return false;
+
   WeatherInputController::Hooks hooks = makeHooks(fixture);
   if (!expect(controller.configure(hooks), "accept complete adapter set")) {
     return false;
