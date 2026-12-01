@@ -143,37 +143,45 @@ class WeatherApp : public Application {
     return true;
   }
 
-  // Starts Weather or resumes its previous in-memory state after the
-  // platform launcher has temporarily stopped app updates. A live platform
-  // connection is reused; begin() never restarts an already-established link.
-  // No association wait, location lookup or HTTP request runs here.
+  // First activation starts a new Weather workflow. Re-entry is handled by
+  // resume() so first-start initialisation and retained-state recovery cannot
+  // accidentally be mixed together.
   bool begin() override {
-    if (active_ || !hasRequiredHooks(hooks_)) {
+    if (active_ || state_ != State::Inactive || !hasRequiredHooks(hooks_)) {
       return false;
     }
 
-    const bool resuming = state_ != State::Inactive;
-    const State previousState = state_;
-    const uint32_t now = hooks_.millisNow();
     const bool connected = hooks_.isConnected();
 
+    inputState_.reset();
     active_ = true;
+    currentWeatherSucceeded_ = false;
+    lastRefreshMs_ = hooks_.millisNow();
 
-    if (!resuming) {
-      currentWeatherSucceeded_ = false;
-      lastRefreshMs_ = now;
-
-      if (connected) {
-        state_ = State::WaitingForLocation;
-        drawCachedViewOrLoading("Waiting for location...");
-      } else {
-        // The platform launcher starts the shared boot-time association.
-        // Weather waits for that service and never initiates Wi-Fi itself.
-        state_ = State::Connecting;
-        hooks_.drawLoading("Waiting for Wi-Fi...");
-      }
-      return true;
+    if (connected) {
+      state_ = State::WaitingForLocation;
+      drawCachedViewOrLoading("Waiting for location...");
+    } else {
+      // The platform launcher starts the shared boot-time association.
+      // Weather waits for that service and never initiates Wi-Fi itself.
+      state_ = State::Connecting;
+      hooks_.drawLoading("Waiting for Wi-Fi...");
     }
+    return true;
+  }
+
+  // Re-enter the existing workflow without restarting its data service,
+  // refresh cadence, cached view or platform-owned connectivity.
+  bool resume() override {
+    if (active_ || state_ == State::Inactive || !hasRequiredHooks(hooks_)) {
+      return false;
+    }
+
+    const State previousState = state_;
+    const bool connected = hooks_.isConnected();
+
+    inputState_.reset();
+    active_ = true;
 
     // A ready app always restores its cached view, even if the shared link
     // dropped while it was suspended in the launcher. The platform connectivity
@@ -358,12 +366,18 @@ class WeatherApp : public Application {
     }
   }
 
-  // Suspends app updates without releasing shared platform resources or
-  // discarding Weather's current stage, cached data or refresh schedule.
-  // Re-entering begin() resumes this state against the live platform services.
-  void end() override {
+  // Weather suspension stops foreground work and clears only transient touch
+  // ownership. The state-machine stage, view, data, asset cache, refresh
+  // cadence and borrowed platform hooks remain available for resume().
+  void suspend() override {
     active_ = false;
     inputState_.reset();
+  }
+
+  // Retain the legacy/final stop entry point; this app has no separate
+  // platform resource to release, so its final stop uses the same cleanup.
+  void end() override {
+    suspend();
   }
 
   bool isActive() const {
