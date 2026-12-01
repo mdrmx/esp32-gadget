@@ -90,12 +90,33 @@ static bool testCapturedCommandCatalog() {
 }
 
 static bool testEveryLayoutCellMapsToExactlyOneCommand() {
+  static const uint8_t expectedGridPosition[
+      RemoteCommandCatalog::Count] = {
+    0, 3, 4, 1, 6, 2, 5, 7, 13, 9, 11, 10, 8, 14, 12
+  };
+  const int usableWidth =
+      320 - RemoteControlLayout::SideMargin * 2 -
+      RemoteControlLayout::ColumnGap *
+          (RemoteControlLayout::ColumnCount - 1);
+  const int buttonWidth =
+      usableWidth / RemoteControlLayout::ColumnCount;
   bool seen[RemoteCommandCatalog::Count] = {};
   for (uint8_t i = 0; i < RemoteCommandCatalog::Count; ++i) {
     RemoteControlLayout::Rect bounds;
     CHECK(RemoteControlLayout::buttonBounds(i, 320, 240, bounds));
     CHECK(bounds.width > 0);
     CHECK(bounds.height > 0);
+
+    const uint8_t expectedPosition = expectedGridPosition[i];
+    const int expectedRow =
+        expectedPosition / RemoteControlLayout::ColumnCount;
+    const int expectedColumn =
+        expectedPosition % RemoteControlLayout::ColumnCount;
+    CHECK(bounds.x == RemoteControlLayout::SideMargin +
+        expectedColumn * (buttonWidth + RemoteControlLayout::ColumnGap));
+    CHECK(bounds.y == RemoteControlLayout::GridTop +
+        expectedRow * (RemoteControlLayout::ButtonHeight +
+                       RemoteControlLayout::RowGap));
 
     uint8_t hitIndex = RemoteControlApp::NoCommand;
     const int centreX = bounds.x + bounds.width / 2;
@@ -115,6 +136,23 @@ static bool testEveryLayoutCellMapsToExactlyOneCommand() {
   uint8_t ignoredIndex = RemoteControlApp::NoCommand;
   CHECK(!RemoteControlLayout::commandAt(109, 50, 320, 240, ignoredIndex));
   CHECK(!RemoteControlLayout::commandAt(10, 230, 320, 240, ignoredIndex));
+  return true;
+}
+
+static bool testCenteredTextCursorUsesBoundsOffsets() {
+  RemoteControlLayout::Rect bounds = {10, 20, 60, 30};
+  int cursorX = 0;
+  int cursorY = 0;
+
+  RemoteControlLayout::centeredTextCursor(
+      bounds, 18, 8, 1, -7, cursorX, cursorY);
+  CHECK(cursorX == 30);
+  CHECK(cursorY == 38);
+
+  RemoteControlLayout::centeredTextCursor(
+      bounds, 18, 8, 0, 0, cursorX, cursorY);
+  CHECK(cursorX == 31);
+  CHECK(cursorY == 31);
   return true;
 }
 
@@ -374,6 +412,7 @@ static bool testUnavailableServiceStillGivesTemporaryPressFeedback() {
 int main() {
   if (!testCapturedCommandCatalog()) return EXIT_FAILURE;
   if (!testEveryLayoutCellMapsToExactlyOneCommand()) return EXIT_FAILURE;
+  if (!testCenteredTextCursorUsesBoundsOffsets()) return EXIT_FAILURE;
   if (!testTemporaryReleaseHighlightAndCommandDispatch()) return EXIT_FAILURE;
   if (!testHighlightDeadlineAcrossMillisRollover()) return EXIT_FAILURE;
   if (!testLauncherSwitchesBetweenWeatherAndRemote()) return EXIT_FAILURE;
