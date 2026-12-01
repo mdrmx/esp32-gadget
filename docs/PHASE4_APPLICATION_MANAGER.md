@@ -168,7 +168,7 @@ PR #69 is merged and its host, firmware and physical validation gates are closed
 
 ### PR #69 active-application input and lifecycle — validation complete
 
-- All five strict C++11 host suites passed in GitHub Actions run [46677335673](https://github.com/mdrmx/esp32-gadget/actions/runs/46677335673).
+- All five strict C++11 host suites passed in GitHub Actions run [46678291919](https://github.com/mdrmx/esp32-gadget/actions/runs/46678291919).
 - Arduino ESP32 target: Waveshare ESP32-S3 Touch LCD 2, FQBN `esp32:esp32:esp32s3:CDCOnBoot=cdc,UploadMode=cdc,FlashSize=16M,PartitionScheme=app3M_fat9M_16MB,PSRAM=opi`; ESP32 core 3.3.12 and esptool 5.3.1.
 - Compile/image generation passed. Build footprint: 1,239,198 bytes program storage (39% of 3,145,728 bytes) and 101,996 bytes global dynamic memory (31% of 327,680 bytes), leaving 225,684 bytes for local variables.
 - Upload completed over `/dev/cu.usbmodem101`; esptool reports `Hash of data verified` for the application image and ends with `Hard resetting via RTS pin...`.
