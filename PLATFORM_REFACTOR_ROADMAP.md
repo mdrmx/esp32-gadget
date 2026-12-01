@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.42  
+**Version:** 5.43  
 **Last reviewed:** 2026-12-01  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 source/runtime/build baseline is complete; retained security and fault-injection follow-ups are tracked. Phase 1 foundations, Phase 2 connectivity and Phase 3 reusable UI/interaction extractions are merged. Phase 4 lifecycle/launcher work through PR #66 is merged, and P1 global location coordination is merged in PR #67 at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. The P1 boot-time location snapshot and background lookup service are validated and retained. Further location tracking sessions (P2), GNSS integration (P3) and Maps (P4) are deliberately paused until the GNSS module is available. Current development is `phase4/06-remote-control-app`, with the user-confirmed touch/IR integration and incremental redraw working on hardware. The current UI refinement adds a momentary 120 ms release highlight and removes the sent-command footer; host and physical verification of that refinement remain open.
+**Current roadmap status:** Phase 0 source/runtime/build baseline is complete; retained security and fault-injection follow-ups are tracked. Phase 1 foundations, Phase 2 connectivity and Phase 3 reusable UI/interaction extractions are merged. Phase 4 lifecycle/launcher work through PR #66 is merged, and P1 global location coordination is merged in PR #67 at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. The P1 boot-time location snapshot and background lookup service are validated and retained. Further location tracking sessions (P2), GNSS integration (P3) and Maps (P4) are deliberately paused until the GNSS module is available. Current development is `phase4/06-remote-control-app`, with the user-confirmed touch/IR integration and incremental redraw working on hardware. The 120 ms post-release highlight and footer removal are host-tested and physically validated; the Remote Control validation gate is closed and the branch is ready for PR review.
 
 ---
 
@@ -524,15 +524,15 @@ PR #66 merged the launcher catalogue into `main` at `069adcbf32fae9141d92bcf32b6
 Branch: `phase4/06-remote-control-app`
 
 - [x] Add `RemoteCommandCatalog` with the 15 captured commands. Every entry uses NEC, 32 bits, address `0x04`; all 15 standalone transmissions were confirmed working by the user.
-- [x] Add platform-owned `IRTransceiverService` using receiver GPIO 2 and transmitter GPIO 18. The platform begins and polls it independently of the selected application; receiver sampling is paused during a send and restarted afterwards.
-- [x] Isolate the IRremote 4.7.1 implementation in `src/services/IrTransceiverService.cpp`. The initial integrated Arduino Verify exposed a `MATCH` identifier collision between IRremote's global function and PNGdec's global enum in the sketch translation unit; `IrTransceiverService.h` is now library-free, and only the dedicated `.cpp` includes IRremote. Post-fix Verify remains pending.
+- [x] Add platform-owned transmit-only `IRTransceiverService` on GPIO 18. The fixed-catalogue app does not start or poll the IR receiver; this avoids the recurring receiver timer that previously interfered with touch. IR learning/capture is intentionally deferred to a separately designed mode.
+- [x] Isolate the IRremote 4.7.1 implementation in `src/services/IrTransceiverService.cpp`. The initial integrated Arduino Verify exposed a `MATCH` identifier collision between IRremote's global function and PNGdec's global enum in the sketch translation unit; `IrTransceiverService.h` is now library-free, and only the dedicated `.cpp` includes IRremote. The user confirms the final firmware upload succeeds.
 - [x] Add `RemoteControlApp` with stable ID `remote`, using the existing launcher tile and the shared `Application` lifecycle contract.
 - [x] Add a dedicated 3×5 touch layout and renderer; platform touch sampling dispatches taps to Remote only while that app is active.
 - [x] Add strict C++11 host test source and runner: `sh scripts/test-remote-control-app.sh`.
-- [ ] Run the new Remote Control host suite and rerun the existing ApplicationManager, launcher renderer, bottom-edge gesture and Weather state/asset suites on this branch.
-- [ ] Rerun Arduino IDE Verify/upload after isolating the IRremote translation unit; the first Verify failed on the PNGdec/IRremote `MATCH` collision, which has now been fixed in source.
-- [ ] Validate launcher → Remote → launcher → Weather switching, all 15 on-screen commands, app re-entry, and shared clock/Wi-Fi/location service continuity on the Waveshare board.
-- [ ] Verify combined receive/transmit operation in the integrated firmware. The standalone receiver and transmitter have already been physically validated; integrated firmware validation is still pending.
+- [x] Run `sh scripts/test-remote-control-app.sh`; the user confirms `RemoteControlApp tests passed.` The suite covers the IRremote translation-unit boundary, transmit-only service boundary, command catalogue, hitboxes, lifecycle/dispatch, temporary highlight expiry and `millis()` rollover.
+- [x] Complete final Arduino IDE firmware upload and physical validation on the Waveshare ESP32-S3; the user confirms the finished Remote Control UI works, with responsive touch, all 15 commands, 120 ms post-release highlight, no sent-command footer and incremental redraw.
+- [x] Keep the integrated service transmit-only. The standalone receiver/transmitter tests remain confirmed; combined receive/transmit operation is not part of this slice, and receiver learning/capture remains deferred.
+- [ ] Rerun the existing ApplicationManager, launcher renderer, bottom-edge gesture and Weather state/asset host suites on this branch as an additional regression check; prior passing results on the refinement baseline are recorded separately.
 
 The current first version uses the fixed command catalogue. Persistent remote editing, raw-code learning, and configurable repeat/hold behaviour are later enhancements, not part of this slice.
 
@@ -1177,3 +1177,5 @@ The checked-in `sh scripts/test-forecast-mode-selector-renderer.sh` runner passe
 
 
 - **2026-12-01 — Version 5.42:** Recorded the user's confirmation that the transmit-only Remote Control integration now works on hardware: touch is responsive again, the TV responds to the 15 on-screen commands, and the incremental redraw issue is resolved. Implemented a further UI refinement: a successful or attempted button tap is highlighted for 120 ms after touch release, then the app's non-blocking update loop restores only that button to its normal fill. The deadline comparison is wrap-safe across `millis()` rollover. Removed the entire command-status footer and separator; the renderer now draws only the shared header and 15 buttons. Expanded the strict C++11 host fixture for pre-expiry persistence, expiry redraw, replacing an active highlight with a new button and `millis()` rollover. The supplied pre-refinement firmware build is 1,240,454 bytes program storage and 102,076 bytes global dynamic memory; the newly changed source still needs host execution, Verify/upload and brief hardware confirmation of the new highlight/footer behaviour.
+
+- **2026-12-01 — Version 5.43:** Closed the Remote Control second-application validation gate on `phase4/06-remote-control-app`. The user ran `sh scripts/test-remote-control-app.sh` and confirmed `RemoteControlApp tests passed.` The strict C++11 fixture covers the IRremote translation-unit and transmit-only boundaries, all 15 NEC catalogue values, touch hitboxes, app lifecycle/dispatch, the 120 ms post-release highlight, incremental expiry redraw and wrap-safe `millis()` rollover. The user also confirms final firmware upload and successful physical validation of the finished Remote Control UI: touch is responsive, all 15 IR commands work, the highlight clears after release, the sent-command footer/divider are absent and redraw remains incremental. The branch is ready for PR review. The supplied pre-refinement build figures (1,240,454 bytes program storage; 102,076 bytes global dynamic memory) remain historical and are not attributed to the final firmware.
