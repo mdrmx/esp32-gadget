@@ -39,8 +39,8 @@ class ApplicationManager {
     return true;
   }
 
-  // Starts the first app. Re-requesting the active id is idempotent; starting
-  // another id while one is active requires switchTo().
+  // Starts an app for the first time or resumes a previously suspended one.
+  // Re-requesting the active id is idempotent.
   bool start(const char* applicationId) {
     Application* target = find(applicationId);
     if (target == nullptr) {
@@ -57,9 +57,9 @@ class ApplicationManager {
     return true;
   }
 
-  // Ends the current app before beginning the target. If target startup fails,
-  // the manager attempts to restart the previous app and reports failure.
-  // A failed restart leaves the manager with no active application.
+  // Suspends the current app before starting or resuming the target. If target
+  // activation fails, the manager attempts to resume the previous app.
+  // A failed restoration leaves the manager with no active application.
   bool switchTo(const char* applicationId) {
     Application* target = find(applicationId);
     if (target == nullptr) {
@@ -86,7 +86,7 @@ class ApplicationManager {
     return false;
   }
 
-  // Stops active app-owned work. Shared display, touch, connectivity, location,
+  // Suspends the active app. Shared display, touch, connectivity, location,
   // time and storage services remain alive in the platform composition root.
   bool stopActive() {
     if (active_ == nullptr) {
