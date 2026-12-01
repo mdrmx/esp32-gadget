@@ -5,6 +5,8 @@
 
 #include "../Application.h"
 #include "../../services/LocationSnapshot.h"
+#include "WeatherViewState.h"
+#include "WeatherAssetCache.h"
 
 // Coordinates the Weather application's startup, update cadence and recurring
 // work. Connectivity is platform-owned; Weather observes shared link state but
@@ -92,6 +94,24 @@ class WeatherApp : public Application {
 
   const char* id() const override {
     return "weather";
+  }
+
+  // Persistent, Weather-owned presentation state and decoded icon cache.
+  // Platform adapters may borrow these through the app while it is registered.
+  WeatherViewState& viewState() {
+    return viewState_;
+  }
+
+  const WeatherViewState& viewState() const {
+    return viewState_;
+  }
+
+  WeatherAssetCache& assetCache() {
+    return assetCache_;
+  }
+
+  const WeatherAssetCache& assetCache() const {
+    return assetCache_;
   }
 
   // Bind long-lived platform adapters before registering the application.
@@ -390,6 +410,8 @@ class WeatherApp : public Application {
   }
 
   Hooks hooks_;
+  WeatherViewState viewState_;
+  WeatherAssetCache assetCache_;
   uint32_t refreshIntervalMs_;
   uint32_t lastRefreshMs_;
   State state_;
