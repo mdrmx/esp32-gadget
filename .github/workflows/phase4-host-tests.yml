@@ -14,6 +14,7 @@ on:
     branches:
       - "phase4/06-active-application-input-dispatch"
       - "phase4/07-weather-input-controller"
+      - "phase4/08-app-lifecycle-specialisation"
 
 permissions:
   contents: read

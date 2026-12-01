@@ -367,9 +367,17 @@ static bool testWeatherAppResumesWithoutReconnectingWhenOnline() {
   CHECK(weather.state() == WeatherApp::State::FetchingCurrentWeather);
 
   const uint32_t lastRefreshBeforeStop = weather.lastRefreshMs();
+  weather.viewState().currentTab = 1;
+  weather.viewState().scroll.forecastOffset = 2;
+  weather.inputState().metricsTouchCandidate = true;
+  weather.inputState().suppressMetricGesture = true;
   CHECK(manager.stopActive());
   CHECK(!weather.isActive());
   CHECK(weather.state() == WeatherApp::State::FetchingCurrentWeather);
+  CHECK(!weather.inputState().metricsTouchCandidate);
+  CHECK(!weather.inputState().suppressMetricGesture);
+  CHECK(weather.viewState().currentTab == 1);
+  CHECK(weather.viewState().scroll.forecastOffset == 2);
   const int inputCallsAtStop = weatherInputCalls;
   manager.update();
   CHECK(weatherInputCalls == inputCallsAtStop);
@@ -383,6 +391,8 @@ static bool testWeatherAppResumesWithoutReconnectingWhenOnline() {
   CHECK(weatherDrawLoadingCalls == 0);
   CHECK(weatherDrawWeatherCalls == 2);
   CHECK(weather.lastRefreshMs() == lastRefreshBeforeStop);
+  CHECK(weather.viewState().currentTab == 1);
+  CHECK(weather.viewState().scroll.forecastOffset == 2);
 
   manager.update();
   CHECK(weather.state() == WeatherApp::State::FetchingForecast);

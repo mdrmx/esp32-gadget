@@ -40,6 +40,7 @@ class RemoteControlApp : public Application {
   RemoteControlApp()
       : hooks_(),
         configured_(false),
+        hasStarted_(false),
         active_(false),
         hasLastCommand_(false),
         lastCommandIndex_(NoCommand),
@@ -67,17 +68,26 @@ class RemoteControlApp : public Application {
     return true;
   }
 
+  // First activation marks the application as initialised. Later foreground
+  // entries must use resume(), not begin().
   bool begin() override {
-    if (active_ || !configured_) {
+    if (active_ || hasStarted_ || !configured_) {
       return false;
     }
 
-    active_ = true;
-    touchActive_ = false;
-    touchMoved_ = false;
-    highlightActive_ = false;
-    highlightedCommandIndex_ = NoCommand;
-    redraw(true);
+    hasStarted_ = true;
+    enterForeground();
+    return true;
+  }
+
+  // Re-entry restores the fixed remote layout while retaining command history.
+  // Any contact/highlight from before suspension is intentionally discarded.
+  bool resume() override {
+    if (active_ || !hasStarted_ || !configured_) {
+      return false;
+    }
+
+    enterForeground();
     return true;
   }
 
@@ -136,12 +146,15 @@ class RemoteControlApp : public Application {
     redraw(false, expiredCommandIndex, true);
   }
 
-  void end() override {
+  // Suspending Remote must never complete a partial tap or transmit a command.
+  // Last-command/result history is retained for the next foreground visit.
+  void suspend() override {
     active_ = false;
-    touchActive_ = false;
-    touchMoved_ = false;
-    highlightActive_ = false;
-    highlightedCommandIndex_ = NoCommand;
+    resetTransientInteraction();
+  }
+
+  void end() override {
+    suspend();
   }
 
   // Executes a validated logical tap and starts the temporary visual press
@@ -214,6 +227,7 @@ class RemoteControlApp : public Application {
  private:
   Hooks hooks_;
   bool configured_;
+  bool hasStarted_;
   bool active_;
   bool hasLastCommand_;
   uint8_t lastCommandIndex_;
@@ -225,6 +239,22 @@ class RemoteControlApp : public Application {
   bool touchMoved_;
   int16_t touchStartX_;
   int16_t touchStartY_;
+
+  void resetTransientInteraction() {
+    touchActive_ = false;
+    touchMoved_ = false;
+    touchStartX_ = 0;
+    touchStartY_ = 0;
+    highlightActive_ = false;
+    highlightedCommandIndex_ = NoCommand;
+    highlightUntilMs_ = 0;
+  }
+
+  void enterForeground() {
+    active_ = true;
+    resetTransientInteraction();
+    redraw(true);
+  }
 
   static int absoluteDifference(int left, int right) {
     const int difference = left - right;

@@ -169,6 +169,7 @@ static bool testTemporaryReleaseHighlightAndCommandDispatch() {
   CHECK(app.id() != nullptr);
   CHECK(strcmp(app.id(), "remote") == 0);
   CHECK(app.configure(makeHooks()));
+  CHECK(!app.resume());
   CHECK(app.begin());
   CHECK(app.isActive());
   CHECK(platformState.drawCalls == 1);
@@ -242,7 +243,21 @@ static bool testTemporaryReleaseHighlightAndCommandDispatch() {
   CHECK(!app.handleTap(109, 50, 320, 240));
   CHECK(platformState.sendCalls == 3);
 
-  app.end();
+  // A contact held when the launcher takes ownership must be discarded.
+  RemoteControlLayout::Rect inFlightBounds;
+  CHECK(RemoteControlLayout::buttonBounds(2, 320, 240, inFlightBounds));
+  ApplicationInputEvent held;
+  held.displayWidth = 320;
+  held.displayHeight = 240;
+  held.hasPosition = true;
+  held.touchStarted = true;
+  held.touchPresent = true;
+  held.x = static_cast<int16_t>(inFlightBounds.x + inFlightBounds.width / 2);
+  held.y = static_cast<int16_t>(inFlightBounds.y + inFlightBounds.height / 2);
+  app.handleInput(held);
+  CHECK(platformState.sendCalls == 3);
+
+  app.suspend();
   CHECK(!app.isActive());
   CHECK(!app.isHighlightActive());
   CHECK(!app.handleTap(
@@ -250,14 +265,23 @@ static bool testTemporaryReleaseHighlightAndCommandDispatch() {
       bounds.y + bounds.height / 2,
       320, 240));
   CHECK(platformState.sendCalls == 3);
+  CHECK(!app.begin());
 
-  CHECK(app.begin());
+  CHECK(app.resume());
   CHECK(app.isActive());
   CHECK(platformState.drawCalls == 6);
   CHECK(platformState.lastDrawFullRedraw);
   CHECK(!platformState.lastDrawHighlightActive);
   CHECK(app.hasLastCommand());
   CHECK(app.lastCommandIndex() == 11);
+  CHECK(app.lastSendSucceeded());
+
+  // The old contact's release after resume is ignored; it cannot send.
+  held.touchStarted = false;
+  held.touchPresent = false;
+  held.touchReleased = true;
+  app.handleInput(held);
+  CHECK(platformState.sendCalls == 3);
   return true;
 }
 
