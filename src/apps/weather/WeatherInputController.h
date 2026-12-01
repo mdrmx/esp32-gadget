@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-#include "../../input/ScrollController.h"
+#include "../../ui/ScrollController.h"
 #include "../ApplicationInputEvent.h"
 #include "WeatherInputState.h"
 #include "WeatherViewState.h"
