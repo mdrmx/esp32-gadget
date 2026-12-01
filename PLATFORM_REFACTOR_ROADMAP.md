@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.55  
+**Version:** 5.56  
 **Last reviewed:** 2026-12-01  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 audit/build baseline is complete, with follow-up measurements and fault-path checks retained. Phase 1 foundations and renderer extractions are substantially delivered but broader structural cleanup remains in progress. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, P1 global location coordination, Remote Control, PR #69 foreground input/lifecycle ownership and PR #70 Weather input ownership are merged into `main`. PR #70 passed all six strict C++11 host suites (GitHub Actions [run 46743436876](https://github.com/mdrmx/esp32-gadget/actions/runs/46743436876)); the supplied Arduino build/upload log records successful flash hash verification and reset, and the user confirms physical regression passed. The next Phase 4 slice is explicit suspend/resume specialisation for Weather and Remote Control, followed by the prioritised Remote presets/editor/learning workflow. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending GNSS hardware. Phase 5 cellular awaits hardware and network/power decisions; Phase 6 Maps is not started.
+**Current roadmap status:** Phase 0 audit/build baseline is complete, with follow-up measurements and fault-path checks retained. Phase 1 foundations and renderer extractions are substantially delivered but broader structural cleanup remains in progress. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, P1 global location coordination, Remote Control, PR #69 foreground input/lifecycle ownership, PR #70 Weather input ownership and PR #71 Weather/Remote lifecycle specialisation are merged into `main`. PR #71 passed all six strict C++11 host suites (GitHub Actions [run 46754956230](https://github.com/mdrmx/esp32-gadget/actions/runs/46754956230)); the supplied Arduino build/upload log records successful flash hash verification and reset, and the user confirms all physical regressions passed. The next Phase 4 slice is the Remote presets foundation: bounded named profiles, persistent NEC command mappings and custom labels. Interactive editing and explicit NEC learning/capture follow as separately validated slices; continuous background receiver sampling remains disabled because of its known touch conflict. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending GNSS hardware. Phase 5 cellular awaits hardware and network/power decisions; Phase 6 Maps is not started.
 
 ---
 
@@ -506,7 +506,7 @@ The user confirmed host runner, Arduino Verify, upload/hash verification and ful
 
 ### Phase 4 — Application Manager, launcher and shared platform services
 
-**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Remote Control, PR #69 foreground input dispatch/lifecycle ownership and PR #70 Weather input ownership are merged into `main`. Weather and Remote Control are the two registered applications. The next Phase 4 slice is explicit suspend/resume specialisation for Weather and Remote Control, followed by the prioritised Remote presets/editor/learning workflow. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending the GNSS module.**
+**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Remote Control, PR #69 foreground input dispatch/lifecycle ownership, PR #70 Weather input ownership and PR #71 explicit Weather/Remote suspend/resume specialisation are merged into `main`. PR #71 passed all six strict C++11 host suites (GitHub Actions [run 46754956230](https://github.com/mdrmx/esp32-gadget/actions/runs/46754956230)); the user confirms the supplied Waveshare ESP32-S3 firmware build/upload and all physical regressions passed. The next active slice is the bounded Remote presets model and persistent NEC mappings, followed by the editor and explicit learning/capture flow. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending the GNSS module.
 
 #### Completed platform/application foundations
 
@@ -549,6 +549,20 @@ The merged first version uses the fixed command catalogue and a transmit-only IR
 
 This completes the Weather input ownership boundary. The platform delivers normalised input and owns hardware sampling/rendering; Weather owns the meaning and policy of its own interactions.
 
+#### Completed Weather and Remote lifecycle specialisation — merged PR #71
+
+**Merge:** [PR #71 — Specialise Weather and Remote application lifecycle](https://github.com/mdrmx/esp32-gadget/pull/71), merged into `main` on 2026-12-01 at `1f100c4ba5dab398269b1ed15b3ccd4320d08267`.
+
+- [x] Make Weather `begin()` first-activation-only and move retained-state recovery into explicit `resume()`.
+- [x] Preserve Weather's workflow stage, refresh cadence, selected view, fetched data, data service, asset cache and platform hooks across suspension; clear only transient input state.
+- [x] Make Remote Control first activation and re-entry explicit; suspension cancels partial touch and temporary highlighting without transmitting.
+- [x] Redraw Remote on resume while preserving last-command/send-result history.
+- [x] Add regression assertions for lifecycle preconditions, state retention and transient-state cleanup.
+- [x] Pass all six strict C++11 Phase 4 host suites on the merged PR branch in [GitHub Actions run 46754956230](https://github.com/mdrmx/esp32-gadget/actions/runs/46754956230).
+- [x] The supplied Arduino log records a successful ESP32-S3 build/upload, flash hash verification and RTS reset. The user confirms all physical regressions pass. The log does not contain a source SHA, so the uploaded binary cannot independently be tied to the exact PR head.
+
+This completes the explicit Weather/Remote lifecycle specialisation. The next work is the Remote presets foundation and its user-facing editor/learning workflow.
+
 #### Location work — retained and paused
 
 - [x] P1 global snapshot and background one-shot lookup from boot; Weather is a read-only snapshot consumer.
@@ -565,9 +579,9 @@ See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md) for th
 - [x] Move Weather metrics/list/graph transient gesture and drag state, control-touch state, gesture suppression/debounce state and interaction arbiter into app-owned `WeatherInputState`; reset this state on app suspension while retaining view/data/cache.
 - [x] Move detailed Weather hit-testing, drag calculations and gesture/action policy into the app-owned `WeatherInputController` (merged PR #70).
 - [x] Complete foreground application input dispatch and explicit lifecycle work in merged PR #69; all five strict C++11 host suites, Arduino build/upload and Waveshare physical regression passed.
-- [ ] Specialise suspend/resume behaviour for long-lived Weather and Remote workflows beyond the manager's backward-compatible default hooks.
-- [ ] Implement the prioritised Remote presets/editor/detector workflow: named saved presets, NEC code capture and editing, save-current/save-as-new/discard, and common/custom button labels. Keep this behind an explicit capture mode; do not re-enable the current periodic IR receiver sampler without resolving its touch conflict.
-- [ ] Consider raw timing learning, additional protocols, combined receive/transmit operation and repeat/hold behaviour after the decoded NEC preset workflow is stable.
+- [x] Specialise suspend/resume behaviour for Weather and Remote Control in merged PR #71; both apps now define explicit first-start, resume and suspend policies.
+- [ ] Implement the Remote presets foundation: bounded named presets, persistent NEC command mappings, custom labels and versioned/checksummed storage. Keep the model and storage platform-neutral and testable without Arduino dependencies.
+- [ ] Add the user-facing preset editor and save-current/save-as-new/discard flows after the storage/model foundation is validated. Add NEC learning only behind an explicit user-enabled capture mode; do not re-enable periodic receiver sampling without resolving its touch conflict. Raw timing learning, extra protocols, combined receive/transmit and repeat/hold remain later work.
 
 ### Phase 5 — Cellular integration
 
