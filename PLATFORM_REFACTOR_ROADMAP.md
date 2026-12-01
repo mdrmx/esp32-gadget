@@ -894,6 +894,9 @@ The roadmap document itself is a planning and handover artefact. Its creation do
 
 ## 12. Change history
 
+- **2026-12-01 — Version 5.49:** Fixed the strict C++11 Weather host build on `phase4/06-active-application-input-dispatch`. The Weather state/input extraction caused `GestureCode.h` to be included by the `WeatherApp` host fixture; its switch-based `decodeGestureCode()` was declared `constexpr`, which is not valid C++11 with multiple return statements. Changed it to an ordinary `inline` function. The decoder is only called at runtime by `GestureRecognizer`; all raw gesture mappings and the `Unknown` fallback are unchanged. An isolated Clang C++11 strict-warning compile passed; the full Weather runner must be rerun on the user's checkout.
+
+
 - **2026-12-01 — Version 5.51:** Extended `phase4/06-active-application-input-dispatch` with `WeatherInputState`, transferring all Weather-specific metrics/list/graph transient contact, drag, gesture suppression/debounce and arbitration state from sketch globals into the `WeatherApp` instance. Weather suspension resets transient input state but preserves view, fetched data and icon-cache state. Added host assertions for those reset/preserve semantics; execution remains pending. Detailed Weather hit-testing and action policy still runs in the sketch and remains the next app-boundary extraction.
 
 - **2026-12-01 — Version 5.50:** Extended `phase4/06-active-application-input-dispatch` with `Esp32WeatherApp`, an ESP32-specific subclass of the Arduino-free `WeatherApp` that owns `WeatherDataService` and exposes current/forecast models. Removed the global WeatherDataService object, its current/forecast model reference aliases and the Weather current/forecast field aliases from `weatherDashboard.ino`; sketch rendering/data adapters now access models through the app. Remaining Weather input-controller/transient gesture extraction and all host/device validation remain pending.
