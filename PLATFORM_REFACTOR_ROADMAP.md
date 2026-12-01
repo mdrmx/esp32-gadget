@@ -417,7 +417,7 @@ The Arduino `src/` layout has passed a compile/link spike using the recorded boa
 - [ ] Separate platform / hardware responsibilities from Weather application logic.
 - [ ] Establish clear ownership of shared state and resources.
 - [ ] Introduce common data structures and service boundaries where justified.
-- [ ] Keep the existing weather application as the first and only app during this phase.
+- [x] Keep Weather as the first and only registered application through the Phase 1 extraction sequence; Remote Control was added separately in Phase 4 by merged PR #68.
 
 **Acceptance criteria:**
 
