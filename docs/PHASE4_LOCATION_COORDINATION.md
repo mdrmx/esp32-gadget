@@ -1,8 +1,8 @@
 # Phase 4 — Platform location coordination
 
-**Status:** P1 implementation and current-stage validation are complete. All 13 reported host suites, Arduino Verify, the physical hardware regression and successful-path runtime memory/stack profiling are user-confirmed. Deliberate provider-failure injection and a pre/post worker-allocation heap comparison are deferred, non-blocking follow-ups.  
+**Status:** P1 global snapshot and boot-time background one-shot are merged into `main` in PR #67 and fully validated. All 13 reported host suites, Arduino Verify, the physical hardware regression and successful-path runtime memory/stack profiling are user-confirmed. Deliberate provider-failure injection and a pre/post worker-allocation heap comparison are deferred, non-blocking follow-ups. P2 tracking sessions, P3 GNSS and P4 Maps are explicitly paused while Phase 4 app-lifecycle work proceeds with Remote Control as the second app; the GNSS module is not yet available.  
 **Reviewed:** 2026-11-30  
-**Branch:** `phase4/05-platform-location-coordinator`  
+**Merged baseline:** `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`  
 **Canonical roadmap:** [`PLATFORM_REFACTOR_ROADMAP.md`](../PLATFORM_REFACTOR_ROADMAP.md)
 
 ## 1. Purpose

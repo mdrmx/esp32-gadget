@@ -44,6 +44,7 @@
 #include "src/services/LocationSnapshot.h"
 #include "src/services/LocationAcquisitionPolicy.h"
 #include "src/services/Esp32LocationLookupWorker.h"
+#include "src/services/IrTransceiverService.h"
 #include "src/services/WeatherDataService.h"
 #include "src/apps/ApplicationManager.h"
 #include "src/apps/ApplicationLauncherController.h"
@@ -51,6 +52,8 @@
 #include "src/apps/weather/WeatherMetricCatalog.h"
 #include "src/apps/weather/WeatherViewState.h"
 #include "src/apps/weather/WeatherAssetCache.h"
+#include "src/apps/remote/RemoteControlApp.h"
+#include "src/ui/RemoteControlRenderer.h"
 
 // The service owns these models. Temporary references keep the existing
 // Weather renderers readable while data ownership moves out of the sketch.
@@ -65,6 +68,7 @@ ApplicationLauncherController applicationLauncherController(applicationManager);
 // Weather is the first registered application. Its shared services and
 // renderers remain owned by the platform composition root below.
 WeatherApp weatherApp;
+RemoteControlApp remoteControlApp;
 
 // Owns the single cached provider icon buffer and its identity.
 WeatherAssetCache weatherAssetCache;
@@ -142,6 +146,7 @@ LocationService locationService(wifiGeolocationScanner);
 LocationSnapshotStore locationSnapshotStore;
 Esp32LocationLookupWorker locationLookupWorker;
 LocationAcquisitionPolicy locationAcquisitionPolicy;
+IRTransceiverService irTransceiverService;
 bool locationLookupInProgress = false;
 uint32_t appliedLocationSnapshotRevision = 0;
 
@@ -256,6 +261,12 @@ const ApplicationLauncherRenderer::Colours APPLICATION_LAUNCHER_COLOURS = {
 ApplicationLauncherRenderer applicationLauncherRenderer(
   displayManager, textRenderer, APPLICATION_LAUNCHER_COLOURS);
 
+const RemoteControlRenderer::Colours REMOTE_CONTROL_COLOURS = {
+  BG, BG, UI_INK, BURNT_ORANGE_LIGHT
+};
+RemoteControlRenderer remoteControlRenderer(
+  displayManager, REMOTE_CONTROL_COLOURS);
+
 const WiFiSettingsRenderer::Colours WIFI_SETTINGS_COLOURS = {
   BG, BG, UI_INK, UI_INK, ACCENT, BURNT_ORANGE_LIGHT, ACCENT
 };
@@ -328,6 +339,11 @@ bool applicationLauncherTouchMoved = false;
 int applicationLauncherTouchStartX = 0;
 int applicationLauncherTouchStartY = 0;
 String applicationLauncherMessage = "";
+
+bool remoteControlTouchActive = false;
+bool remoteControlTouchMoved = false;
+int remoteControlTouchStartX = 0;
+int remoteControlTouchStartY = 0;
 
 bool wifiPendingWeatherRefresh = false;
 
@@ -507,7 +523,15 @@ void reportHeapSummary(const char* stage) {
 }
 
 String getHeaderTitleText() {
-  // The shared header identifies the active app, not the current location.
+  // Platform overlays retain the identity of the foreground app. The launcher
+  // is also a platform screen and has no active application behind it.
+  if (applicationLauncherController.isOpen()) {
+    return "APPLICATIONS";
+  }
+  const char* activeId = applicationManager.activeId();
+  if (activeId != nullptr && strcmp(activeId, "remote") == 0) {
+    return "Remote";
+  }
   return "Weather";
 }
 
@@ -2726,11 +2750,25 @@ void openWiFiSettings() {
 
 void drawApplicationLauncherScreen();
 
-void restoreWeatherScreenAfterWiFiSettings() {
+void restoreActiveApplicationScreenAfterWiFiSettings() {
   if (applicationLauncherController.isOpen()) {
-    // The launcher remains the foreground screen while the platform Wi-Fi
-    // manager is open. Do not reveal or refresh Weather behind it.
-    wifiPendingWeatherRefresh = false;
+    // Keep the launcher in the foreground. If Wi-Fi changed, leave the pending
+    // Weather refresh queued until Weather is selected again.
+    drawApplicationLauncherScreen();
+    return;
+  }
+
+  const char* activeId = applicationManager.activeId();
+  if (activeId != nullptr && strcmp(activeId, "remote") == 0) {
+    // Wi-Fi settings are a platform overlay. Restore the active Remote view,
+    // including its last-command feedback, rather than drawing Weather.
+    remoteControlApp.refreshDisplay();
+    return;
+  }
+
+  // The restoration path below is Weather-specific. Unknown app IDs
+  // must not inherit Weather drawing if another application is added later.
+  if (activeId == nullptr || strcmp(activeId, "weather") != 0) {
     drawApplicationLauncherScreen();
     return;
   }
@@ -2774,6 +2812,22 @@ void restoreWeatherScreenAfterWiFiSettings() {
   }
 }
 
+// A platform Wi-Fi change can happen while Remote or the launcher is visible.
+// Consume its pending Weather refresh when the same Weather instance resumes.
+void consumePendingWeatherRefreshOnWeatherResume() {
+  const char* activeId = applicationManager.activeId();
+  if (activeId == nullptr || strcmp(activeId, "weather") != 0 ||
+      !wifiPendingWeatherRefresh) {
+    return;
+  }
+
+  wifiPendingWeatherRefresh = false;
+  if (weatherApp.isReady()) {
+    weatherApp.requestRefresh();
+    drawLoading("Refreshing weather...");
+  }
+}
+
 void closeWiFiSettings() {
   // ESP32 scan cancellation is not exposed by the Arduino API. Let an in-flight
   // scan finish in the background; updateWiFiSettings() will copy/release its
@@ -2788,7 +2842,7 @@ void closeWiFiSettings() {
   wifiKeyFeedbackHeld = false;
   wifiHighlightedKeyRow = -1;
   wifiHighlightedKeyColumn = -1;
-  restoreWeatherScreenAfterWiFiSettings();
+  restoreActiveApplicationScreenAfterWiFiSettings();
 }
 
 void drawApplicationLauncherScreen() {
@@ -2810,6 +2864,8 @@ bool openApplicationLauncher() {
   applicationLauncherMessage = "";
   applicationLauncherTouchActive = false;
   applicationLauncherTouchMoved = false;
+  remoteControlTouchActive = false;
+  remoteControlTouchMoved = false;
   drawApplicationLauncherScreen();
   return true;
 }
@@ -3723,6 +3779,7 @@ bool processApplicationLauncherTouch(
           redrawLauncher = true;
         } else {
           applicationLauncherMessage = "";
+          consumePendingWeatherRefreshOnWeatherResume();
         }
       }
     }
@@ -3734,6 +3791,54 @@ bool processApplicationLauncherTouch(
     if (applicationLauncherController.isOpen() && redrawLauncher) {
       drawApplicationLauncherScreen();
     }
+  }
+
+  return true;
+}
+
+
+bool processRemoteControlTouch(
+    const TouchSample& sample,
+    const GestureObservation& observation) {
+  const char* activeApplicationId = applicationManager.activeId();
+  if (activeApplicationId == nullptr ||
+      strcmp(activeApplicationId, "remote") != 0) {
+    remoteControlTouchActive = false;
+    remoteControlTouchMoved = false;
+    return false;
+  }
+
+  int x = 0;
+  int y = 0;
+  if (observation.touchPresent) {
+    touchCoordinatesToScreen(sample, x, y);
+  }
+
+  if (observation.touchStarted) {
+    remoteControlTouchActive = true;
+    remoteControlTouchMoved = false;
+    remoteControlTouchStartX = x;
+    remoteControlTouchStartY = y;
+  }
+
+  // Require a stable tap. A swipe or long drag across the remote must not
+  // accidentally trigger a command when the contact is released.
+  if (remoteControlTouchActive && observation.touchPresent &&
+      (abs(x - remoteControlTouchStartX) > 12 ||
+       abs(y - remoteControlTouchStartY) > 12)) {
+    remoteControlTouchMoved = true;
+  }
+
+  if (remoteControlTouchActive && observation.touchReleased) {
+    if (!remoteControlTouchMoved) {
+      remoteControlApp.handleTap(
+          remoteControlTouchStartX,
+          remoteControlTouchStartY,
+          displayManager.width(),
+          displayManager.height());
+    }
+    remoteControlTouchActive = false;
+    remoteControlTouchMoved = false;
   }
 
   return true;
@@ -3800,6 +3905,12 @@ void pollTouch() {
   // The launcher is platform-level input: it remains usable while the active
   // application is stopped and the manager has no app receiving updates.
   if (processApplicationLauncherTouch(sample, observation)) {
+    return;
+  }
+
+  // Remote Control owns only its button taps; all platform gestures above
+  // remain available regardless of the selected application.
+  if (processRemoteControlTouch(sample, observation)) {
     return;
   }
 
@@ -4371,6 +4482,48 @@ void weatherAppDrawError(const char* message) {
   drawError(message != nullptr ? String(message) : String("Unknown error"));
 }
 
+
+bool remoteControlServiceReady() {
+  return irTransceiverService.isReady();
+}
+
+bool remoteControlSendCommand(uint8_t commandIndex) {
+  return irTransceiverService.sendCommand(commandIndex);
+}
+
+uint32_t remoteControlMillisNow() {
+  return static_cast<uint32_t>(millis());
+}
+
+void drawRemoteControlScreen(
+    uint8_t highlightedCommandIndex,
+    bool highlightActive,
+    bool fullRedraw,
+    uint8_t previousCommandIndex,
+    bool hadPreviousHighlight) {
+  Arduino_GFX* target = displayManager.target();
+  if (target == nullptr) {
+    return;
+  }
+
+  if (fullRedraw) {
+    target->fillScreen(BG);
+    const String clockText = timeService.headerClockText();
+    headerRenderer.draw("Remote", clockText, BG, UI_INK, UI_INK);
+    lastHeaderClock = clockText;
+    remoteControlRenderer.draw(
+        highlightedCommandIndex,
+        highlightActive);
+    return;
+  }
+
+  remoteControlRenderer.updateSelection(
+      previousCommandIndex,
+      hadPreviousHighlight,
+      highlightedCommandIndex,
+      highlightActive);
+}
+
 void weatherAppRefreshStarted() {
   DEBUG_PRINTLN("Refreshing weather and forecast...");
 }
@@ -4458,6 +4611,18 @@ void setup() {
       ? "CST816 detected at 0x15"
       : "Touch controller not detected");
 
+  // The first Remote Control slice only sends the captured command set.
+  // Keep receive sampling disabled so the app does not start IRremote's
+  // continuously running timer interrupt in the shared touch/application loop.
+  if (irTransceiverService.begin()) {
+    Serial.printf(
+        "[IR] Transmitter ready (TX GPIO %u; %u commands).\n",
+        (unsigned)IRTransceiverService::TransmitterPin,
+        (unsigned)RemoteCommandCatalog::Count);
+  } else {
+    Serial.println("[IR] Transmitter initialisation failed.");
+  }
+
   timeService.begin();
   locationSnapshotStore.initialiseFallback(
     locationLat, locationLon, millis());
@@ -4497,6 +4662,23 @@ void setup() {
     Serial.println("Weather application registration failed.");
     while (true) delay(1000);
   }
+
+  RemoteControlApp::Hooks remoteHooks;
+  remoteHooks.serviceReady = remoteControlServiceReady;
+  remoteHooks.sendCommand = remoteControlSendCommand;
+  remoteHooks.millisNow = remoteControlMillisNow;
+  remoteHooks.draw = drawRemoteControlScreen;
+  if (!remoteControlApp.configure(remoteHooks)) {
+    Serial.println("Remote Control application failed to configure.");
+    while (true) delay(1000);
+  }
+
+  if (!applicationManager.registerApplication(remoteControlApp)) {
+    Serial.println("Remote Control application registration failed.");
+    while (true) delay(1000);
+  }
+
+  Serial.println("[APP] Registered Weather and Remote Control.");
 
   // Boot into the platform launcher with no application active. Draw the
   // launcher first, then start the preferred Wi-Fi association asynchronously
