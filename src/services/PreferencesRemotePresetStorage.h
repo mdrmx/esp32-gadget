@@ -11,7 +11,10 @@ class PreferencesRemotePresetStorage {
  public:
   bool read(uint8_t* destination, size_t capacity, size_t& outputLength) {
     outputLength = 0;
-    if (destination == nullptr || !preferences_.begin(kNamespace(), true)) {
+    // A read-only open fails when the namespace has not yet been created.
+    // Open read/write so first boot can observe a missing key as an empty store;
+    // no bytes are written until RemotePresetStore commits its factory record.
+    if (destination == nullptr || !preferences_.begin(kNamespace(), false)) {
       return false;
     }
 

@@ -12,6 +12,8 @@
 // The renderer owns no command data, touch state or IR hardware.
 class RemoteControlRenderer {
  public:
+  typedef const char* (*CommandLabelProvider)(uint8_t commandIndex);
+
   struct Colours {
     uint16_t background;
     uint16_t buttonFill;
@@ -27,7 +29,8 @@ class RemoteControlRenderer {
 
   void draw(
       uint8_t highlightedCommandIndex,
-      bool highlightActive) const {
+      bool highlightActive,
+      CommandLabelProvider labelProvider = nullptr) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) {
       return;
@@ -43,7 +46,7 @@ class RemoteControlRenderer {
          ++index) {
       const bool highlighted =
           highlightActive && index == highlightedCommandIndex;
-      drawButton(target, index, highlighted);
+      drawButton(target, index, highlighted, labelProvider);
     }
   }
 
@@ -53,18 +56,19 @@ class RemoteControlRenderer {
       uint8_t previousCommandIndex,
       bool hadPreviousHighlight,
       uint8_t highlightedCommandIndex,
-      bool highlightActive) const {
+      bool highlightActive,
+      CommandLabelProvider labelProvider = nullptr) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) {
       return;
     }
 
     if (hadPreviousHighlight) {
-      drawButton(target, previousCommandIndex, false);
+      drawButton(target, previousCommandIndex, false, labelProvider);
     }
 
     if (highlightActive) {
-      drawButton(target, highlightedCommandIndex, true);
+      drawButton(target, highlightedCommandIndex, true, labelProvider);
     }
   }
 
@@ -80,7 +84,8 @@ class RemoteControlRenderer {
   void drawButton(
       Arduino_GFX* target,
       uint8_t index,
-      bool highlighted) const {
+      bool highlighted,
+      CommandLabelProvider labelProvider) const {
     if (target == nullptr) {
       return;
     }
@@ -104,8 +109,14 @@ class RemoteControlRenderer {
         ButtonRadius, colours_.ink);
 
     const RemoteCommand* command = RemoteCommandCatalog::get(index);
-    if (command != nullptr) {
-      drawCenteredLabel(target, command->label, bounds, colours_.ink);
+    const char* label = labelProvider != nullptr
+        ? labelProvider(index)
+        : nullptr;
+    if (label == nullptr && command != nullptr) {
+      label = command->label;
+    }
+    if (label != nullptr) {
+      drawCenteredLabel(target, label, bounds, colours_.ink);
     }
   }
 

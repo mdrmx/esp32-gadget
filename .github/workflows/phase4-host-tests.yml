@@ -16,6 +16,7 @@ on:
       - "phase4/07-weather-input-controller"
       - "phase4/08-app-lifecycle-specialisation"
       - "phase4/09-remote-presets-foundation"
+      - "phase4/10-remote-preset-integration"
 
 permissions:
   contents: read

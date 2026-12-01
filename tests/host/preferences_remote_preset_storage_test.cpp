@@ -10,6 +10,7 @@
 uint8_t Preferences::storedBytes[1024] = {};
 size_t Preferences::storedLength = 0;
 bool Preferences::failBegin = false;
+bool Preferences::namespaceExists = false;
 bool Preferences::failRead = false;
 bool Preferences::failWrite = false;
 bool Preferences::lastBeginReadOnly = false;
@@ -21,6 +22,12 @@ char Preferences::lastKey[16] = {};
 bool Preferences::begin(const char* name, bool readOnly) {
   if (failBegin || name == nullptr || strlen(name) >= sizeof(lastNamespace)) {
     return false;
+  }
+  if (readOnly && !namespaceExists) {
+    return false;
+  }
+  if (!readOnly) {
+    namespaceExists = true;
   }
   active_ = true;
   readOnly_ = readOnly;
@@ -82,6 +89,7 @@ void Preferences::reset() {
   memset(storedBytes, 0, sizeof(storedBytes));
   storedLength = 0;
   failBegin = false;
+  namespaceExists = false;
   failRead = false;
   failWrite = false;
   lastBeginReadOnly = false;
@@ -105,8 +113,11 @@ void adapterUsesAnIsolatedPreferencesNamespace() {
   PreferencesRemotePresetStorage backend;
   typedef RemotePresetStore<PreferencesRemotePresetStorage> Store;
   Store store(backend);
+  // The namespace is absent on first boot, so storage must create/open it
+  // writable before an empty key can be reported as NotFound.
   CHECK(store.begin() == Store::Status::NotFound);
-  CHECK(Preferences::lastBeginReadOnly);
+  CHECK(!Preferences::lastBeginReadOnly);
+  CHECK(Preferences::namespaceExists);
   CHECK(strcmp(Preferences::lastNamespace, "remote_presets") == 0);
   CHECK(strcmp(Preferences::lastKey, "presets") == 0);
 
@@ -122,7 +133,7 @@ void adapterUsesAnIsolatedPreferencesNamespace() {
   Store::Preset active = {};
   CHECK(reloaded.getActive(active));
   CHECK(strcmp(active.name, "Living Room") == 0);
-  CHECK(Preferences::lastBeginReadOnly);
+  CHECK(!Preferences::lastBeginReadOnly);
   CHECK(strcmp(Preferences::lastNamespace, "remote_presets") == 0);
 }
 
