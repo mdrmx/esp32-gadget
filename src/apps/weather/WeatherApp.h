@@ -32,6 +32,7 @@ class WeatherApp : public Application {
 
   struct Hooks {
     void (*processInput)();
+    void (*handleInput)(const ApplicationInputEvent&);
     uint32_t (*millisNow)();
 
     // ConnectivityManager remains owned and advanced by the platform.
@@ -59,6 +60,7 @@ class WeatherApp : public Application {
 
     Hooks()
         : processInput(nullptr),
+          handleInput(nullptr),
           millisNow(nullptr),
           connectionPending(nullptr),
           isConnected(nullptr),
@@ -189,7 +191,16 @@ class WeatherApp : public Application {
     return configure(hooks) && begin();
   }
 
-  // Receives normalised samples only while Weather is the foreground app.\n  // The sketch adapter currently owns the legacy detailed Weather gesture\n  // policy; this boundary lets that policy move behind Weather incrementally.\n  void handleInput(const ApplicationInputEvent& event) override {\n    if (active_ && hooks_.handleInput != nullptr) {\n      hooks_.handleInput(event);\n    }\n  }\n\n  // Called from the device loop while Weather is active. Platform connectivity,
+  // Receives normalised samples only while Weather is the foreground app.
+  // The sketch adapter currently owns the legacy detailed Weather gesture
+  // policy; this boundary lets that policy move behind Weather incrementally.
+  void handleInput(const ApplicationInputEvent& event) override {
+    if (active_ && hooks_.handleInput != nullptr) {
+      hooks_.handleInput(event);
+    }
+  }
+
+  // Called from the device loop while Weather is active. Platform connectivity,
   // time synchronisation, shared-header refresh and touch sampling are advanced
   // independently by loop(), regardless of the active application. Each
   // Weather startup/refresh stage advances separately without waiting here.
