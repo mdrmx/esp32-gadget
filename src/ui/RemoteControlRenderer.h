@@ -127,11 +127,17 @@ class RemoteControlRenderer {
     target->getTextBounds(
         label, 0, 0, &x1, &y1, &textWidth, &textHeight);
 
-    const int x =
-        bounds.x + (bounds.width - static_cast<int>(textWidth)) / 2;
-    const int y =
-        bounds.y + (bounds.height - static_cast<int>(textHeight)) / 2;
-    target->setCursor(x, y);
+    int cursorX = 0;
+    int cursorY = 0;
+    RemoteControlLayout::centeredTextCursor(
+        bounds,
+        static_cast<int>(textWidth),
+        static_cast<int>(textHeight),
+        x1,
+        y1,
+        cursorX,
+        cursorY);
+    target->setCursor(cursorX, cursorY);
     target->print(label);
   }
 };
