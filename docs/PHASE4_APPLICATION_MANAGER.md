@@ -114,7 +114,6 @@ The P1 implementation and acceptance record are in [PHASE4_LOCATION_COORDINATION
 - Add user-defined remotes, persistent command editing, raw timing capture/learning and configurable repeat/hold behaviour only if those features are prioritised for a later slice.
 - Move remaining sketch-owned Weather aliases, presentation state and Weather-specific input fully behind the Weather boundary.
 - Define more detailed state preservation and suspend/resume policy for longer-lived apps.
-- Add user-defined remotes, persistent command editing, raw timing capture/learning and configurable repeat/hold behaviour after the fixed command set is proven in the app.
 - Location P2 tracking sessions, P3 GNSS and P4 Maps remain paused until the GNSS module is available. The completed P1 boot-time snapshot and lookup service is retained as-is.
 - The application manager remains synchronous and single-active-app. Shared services remain platform-owned; apps do not create hardware worker tasks or parallelise HTTP requests.
 
