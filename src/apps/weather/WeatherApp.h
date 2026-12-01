@@ -230,9 +230,9 @@ class WeatherApp : public Application {
   }
 
   // Receives normalised samples only while Weather is the foreground app.
-  // The app-owned controller interprets gestures/actions; the current
-  // composition-root hooks still supply coordinate-based drag hit-testing and
-  // rendering/animation callbacks for this first extraction slice.
+  // The app-owned controller owns hit-testing, drag/gesture policy and
+  // interaction state. Composition-root hooks are limited to rendering and
+  // animation operations that require the physical display.
   void handleInput(const ApplicationInputEvent& event) override {
     if (!active_) {
       return;
