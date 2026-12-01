@@ -2766,7 +2766,9 @@ void restoreActiveApplicationScreenAfterWiFiSettings() {
     return;
   }
 
-  if (activeId == nullptr) {
+  // The restoration path below is Weather-specific. Unknown app IDs
+  // must not inherit Weather drawing if another application is added later.
+  if (activeId == nullptr || strcmp(activeId, "weather") != 0) {
     drawApplicationLauncherScreen();
     return;
   }
