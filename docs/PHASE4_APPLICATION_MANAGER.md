@@ -1,6 +1,6 @@
 # Phase 4 — Application Manager and lifecycle
 
-**Status (2026-12-01):** Phase 4 lifecycle/launcher foundations (PRs #62/#63/#66), P1 global location coordination (PR #67), Remote Control (PR #68), active-app input/lifecycle ownership (PR #69), Weather input ownership (PR #70) and explicit Weather/Remote lifecycle specialisation (PR #71) are merged into `main`. PR #71 passed all six strict C++11 host suites in [GitHub Actions run 46754956230](https://github.com/mdrmx/esp32-gadget/actions/runs/46754956230). The supplied Waveshare ESP32-S3 Arduino build/upload log records successful flash hash verification and board reset; the user confirms all physical regressions passed. The log does not embed a source SHA, so the uploaded image cannot independently be tied to the exact PR head. The next active slice is the Remote presets model/storage foundation, then the editor and explicit NEC learning/capture flow.
+**Status (2026-12-01):** Phase 4 lifecycle/launcher foundations (PRs #62/#63/#66), P1 global location coordination (PR #67), Remote Control (PR #68), foreground input/lifecycle ownership (PR #69), Weather input ownership (PR #70), explicit Weather/Remote lifecycle specialisation (PR #71), Remote preset storage (PR #72) and runtime integration (PR #73) are merged into `main`. PR #73 merged at `a80d73def53663e87255045c94700e169cdc45a1`. Both final strict C++11 PR/push workflows passed all six host runners on head `81efe6c699c12e5761ed27c06cc23de42da262c4`: [run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793) and [run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798). The user confirms the `Default` preset survives reboot and all 15 Remote commands operate the TV. The serial log does not embed a source SHA, so the exact uploaded binary cannot independently be tied to the merge commit. The next active slice is the user-facing preset editor and save-current/save-as-new/discard workflow; decoded NEC learning/capture remains a separate explicit mode.
 **Base:** PR #62 merge `bf4e0120d3be330f5b4113aa5e80bb3ff3eb9f14`; launcher PR #63 merge `0af82bf94d2419f8d59be9aecb1d13f67e5d10c`.  
 **Goal:** Give the platform one bounded, transport- and hardware-neutral way to register, start, update, switch and stop applications.
 
@@ -11,6 +11,14 @@
 - The sketch remains the composition root. It constructs platform services and application instances, configures each application's borrowed callbacks, registers applications and starts the initial app.
 - `ApplicationLauncherController` coordinates launcher open/select/return lifecycle through the manager; it owns no application instances or platform services. The visible launcher has no BACK control; the previously active app is resumed by selecting its icon again. `ApplicationLauncherRenderer` owns a fixed visual catalogue that is independent of manager registration, while touch selection is limited to catalogue IDs that are actually registered.
 - `WeatherApp` implements `Application`. Its state machine owns Weather startup/refresh sequencing, `WeatherViewState`, `WeatherAssetCache`, `WeatherInputState` and `WeatherInputController`. The firmware's `Esp32WeatherApp` adapter derives from that host-testable base and owns the Arduino-backed `WeatherDataService`; it exposes current/forecast models through app accessors. The sketch no longer declares the service, model references, field aliases or transient touch-state globals. Detailed Weather hit-testing, drag/gesture policy and interaction state are app-owned; physical display drawing and animation remain composition-root adapters.
+
+## Remote preset storage and runtime
+
+- `RemotePresetStore` is Arduino-independent and uses injected storage. It supports up to four named presets, with 15 logical command slots per preset. Each slot stores an NEC address/value mapping and an optional label; an empty label falls back to the corresponding `RemoteCommandCatalog` label.
+- `PreferencesRemotePresetStorage` stores the fixed-size, versioned and CRC32-checked record as one NVS blob under namespace `remote_presets`, key `presets`. Corrupt or unsupported records are rejected; they are not silently reset.
+- `RemotePresetRuntime` owns first-boot factory initialisation and the active-preset snapshot. An empty store is populated with a persisted `Default` preset built from the existing 15-command catalogue; later boots load the persisted active preset.
+- The sketch composition root owns the storage, store and runtime instances. The Remote app resolves logical button indices through the runtime and sends the resulting NEC address/value through the platform-owned `IRTransceiverService`. The runtime also supplies custom labels to both complete and incremental renderer paths.
+- A preset-storage/runtime failure disables Remote transmission rather than falling back to unpersisted command values or overwriting existing data. The IR service remains transmit-only; no periodic receiver sampling is started.
 
 ## Lifecycle semantics
 
@@ -145,9 +153,11 @@ The P1 implementation and acceptance record are in [PHASE4_LOCATION_COORDINATION
 
 ## Active Phase 4 follow-ups
 
-- [x] Specialise suspend/resume behaviour for Weather and Remote Control in merged PR #71. First activation, resume and suspension are now explicit app policies; Weather retained workflow/view/data/cache state and Remote retained command history while both clear transient input state.
-- Implement the Remote presets foundation: a platform-neutral, bounded preset model with named profiles, persistent NEC address/command mappings, custom labels and versioned/checksummed storage. Reuse the existing Preferences/NVS storage pattern, but give Remote its own namespace/key and independent tests.
-- Follow with the Remote preset editor and save-current/save-as-new/discard flows. NEC learning/capture must be a deliberate user-enabled mode with bounded session semantics; do not re-enable the known-conflicting periodic IR receiver sampler.
+- [x] Specialise suspend/resume behaviour for Weather and Remote Control in merged PR #71. First activation, resume and suspension are explicit app policies; Weather retains workflow/view/data/cache state and Remote retains command history while both clear transient input state.
+- [x] Add the platform-neutral Remote preset model and persistent NVS adapter in merged PR #72: up to four named presets, 15 NEC command mappings per preset, optional labels and a versioned/CRC32-checked storage record.
+- [x] Integrate persisted presets into the running app in merged PR #73: first-boot `Default` creation, active-preset reload, mapped NEC transmissions, dynamic button labels and fail-closed handling of storage errors. User-confirmed reboot persistence and all 15 command transmissions.
+- [ ] Implement the user-facing preset list/editor and save-current/save-as-new/discard flows.
+- [ ] Add decoded NEC learning/capture only as a deliberate, user-enabled mode with bounded session semantics. Do not re-enable the known-conflicting periodic IR receiver sampler.
 - After decoded NEC preset editing/capture is stable, consider raw timing learning, extra protocols, combined receive/transmit operation and configurable repeat/hold behaviour.
 - Location P2 tracking sessions, P3 GNSS and P4 Maps remain paused until the GNSS module is available. The completed P1 boot-time snapshot and lookup service is retained as-is.
 - The application manager remains synchronous and single-active-app. Shared services remain platform-owned; apps do not create hardware worker tasks or parallelise HTTP requests.
@@ -163,22 +173,28 @@ sh scripts/test-bottom-edge-swipe-gesture.sh
 sh scripts/test-weather-app-asset-preparation.sh
 sh scripts/test-weather-input-controller.sh
 sh scripts/test-remote-control-app.sh
+sh scripts/test-remote-preset-store.sh
 ```
 
 **PR #70 result: PASS (6/6).** GitHub Actions [run 46743436876](https://github.com/mdrmx/esp32-gadget/actions/runs/46743436876) executed all six commands with strict C++11 warnings on the final PR #70 head. This covers manager lifecycle/dispatch, launcher and platform gestures, Weather lifecycle/state/assets and controller dispatch, the 13 focused controller cases, and Remote Control including the Wi-Fi-modal redraw guard.
 
 **PR #71 result: PASS (6/6).** GitHub Actions [run 46754956230](https://github.com/mdrmx/esp32-gadget/actions/runs/46754956230) completed all six strict C++11 Phase 4 host suites on the lifecycle-specialisation branch: ApplicationManager, launcher renderer, bottom-edge gesture, Weather state/assets, Weather input controller and Remote Control application.
 
+**PR #72 result: PASS.** The strict C++11 Remote preset runner passed the platform-neutral store and Preferences/NVS adapter tests in [run 46757801525](https://github.com/mdrmx/esp32-gadget/actions/runs/46757801525).
+
+**PR #73 result: PASS (6/6).** Both final-head workflows passed all six strict C++11 Phase 4 runners: [PR workflow run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793) and [push workflow run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798). The Remote preset runner executes three binaries: `RemotePresetStore tests passed.`, `PreferencesRemotePresetStorage tests passed.` and `RemotePresetRuntime tests passed.`. The three inline PR review threads concerning template-dependent `Preset` initialisation were addressed and resolved.
+
 
 
 ## Remaining Phase 4 development
 
-PRs #69, #70 and #71 are merged. Foreground application input dispatch, Weather state/data/cache/input ownership and explicit Weather/Remote lifecycle policies are complete.
+PRs #69–#73 are merged. Foreground application input dispatch, Weather state/data/cache/input ownership, explicit Weather/Remote lifecycle policies, and persisted Remote preset storage/runtime are complete.
 
-- PR #71 is merged at `1f100c4ba5dab398269b1ed15b3ccd4320d08267`. Weather and Remote now separate first activation from resume and suspension. Weather retains its workflow stage, refresh cadence, view/data/cache and platform hooks; Remote retains command/send-result history. Both clear transient interaction state on suspension/re-entry.
-- All six strict C++11 Phase 4 host suites passed on the PR #71 branch in [GitHub Actions run 46754956230](https://github.com/mdrmx/esp32-gadget/actions/runs/46754956230). The user confirms the firmware upload and all physical regressions passed; the supplied build log has no source SHA.
-- The next code slice is the Remote preset model and storage foundation: bounded named profiles, persistent NEC address/command mappings, custom button labels and a versioned/checksummed blob store. Keep it independent of Arduino/IRremote and follow the existing Wi-Fi profile store's injected-storage/test pattern.
-- The user-facing preset editor (save-current/save-as-new/discard) and explicit NEC capture/learning mode follow in separate slices. Never turn the receiver into a periodic background sampler; capture must be explicitly enabled and must not interfere with touch sampling.
+- PR #73 merged into `main` at `a80d73def53663e87255045c94700e169cdc45a1`; final PR head `81efe6c699c12e5761ed27c06cc23de42da262c4`.
+- Both final strict C++11 workflows passed all six host runners in [run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793) and [run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798).
+- The user confirms `Default` is loaded again after reboot and all 15 IR commands successfully operate the TV. The provided device serial log does not contain a source SHA.
+- Next code slice: user-facing preset list/editor, including command-label/mapping edits and save-current, save-as-new and discard flows.
+- Decoded NEC capture/learning is a later separate slice. Keep capture explicitly user-enabled and bounded; never start the periodic receiver sampler in normal operation because it previously interfered with touch.
 - Keep location tracking sessions, GNSS integration and Maps paused until the GNSS module is available.
 
 ## Firmware and device validation
@@ -191,6 +207,14 @@ PRs #69, #70 and #71 are merged. Foreground application input dispatch, Weather 
 - Upload completed over `/dev/cu.usbmodem101`; esptool reports `Hash of data verified` for the application image and ends with `Hard resetting via RTS pin...`.
 - The user confirms the complete physical regression tests pass on the Waveshare device, including the Wi-Fi overlay/Remote highlight redraw fix.
 - The user confirms all physical regression tests pass; the Wi-Fi modal remains intact when opened immediately after a Remote tap and left open beyond the 120 ms highlight timeout.
+
+### Remote preset runtime — merged PR #73 device validation
+
+- Startup serial output reports `[IR] Transmitter ready (TX GPIO 18; 15 commands).` and `[IR] Active preset 'Default' ready (15 commands).`
+- A subsequent reboot again reports the active `Default` preset with all 15 commands, confirming that NVS persistence and reload work across a power cycle.
+- The user tested all 15 Remote commands; each successfully triggered the TV.
+- The startup log also shows Weather and Remote Control registering and the platform background location worker starting. Location acquisition is separate from the Remote preset path.
+- The user-supplied serial log contains no firmware source SHA; record the behavioural validation without claiming exact binary provenance.
 
 ### PR #62 lifecycle baseline (2026-11-26)
 
@@ -219,7 +243,7 @@ PRs #69, #70 and #71 are merged. Foreground application input dispatch, Weather 
 - The user confirmed the physical regression passed: cold boot with the launcher left open, cold boot without Wi-Fi followed by online time recovery, repeated launcher/Weather switching, and opening/closing Wi-Fi settings while checking that the clock remains visible and updates.
 - The device has no RTC; after a fresh offline boot it cannot display accurate time until TimeAPI synchronisation succeeds. This is the documented design limitation, not a regression.
 
-The lifecycle manager now supports Weather and Remote as registered applications, with one foreground app active at a time. More applications and richer app-state preservation/suspend-resume policy remain future work. Runtime heap/largest-block/PSRAM profiling beyond the successful P1 location-path measurements remains outstanding.
+The lifecycle manager now supports Weather and Remote as registered applications, with one foreground app active at a time. Weather/Remote lifecycle policies and the persisted Remote preset runtime are implemented; further apps and richer Remote workflows remain future work. Runtime heap/largest-block/PSRAM profiling beyond the successful P1 location-path measurements remains outstanding.
 
 
 ## Shared visual treatment (2026-11-27)
