@@ -68,6 +68,10 @@ class RemotePresetEditorRenderer {
       default:
         break;
     }
+
+    if (editor.deleteConfirmationOpen()) {
+      drawDeleteConfirmation(target, editor);
+    }
   }
 
  private:
@@ -232,17 +236,55 @@ class RemotePresetEditorRenderer {
     }
 
     drawButton(
-        target,
-        editor.isNewDraft() ? "NAME" : "SAVE",
-        8, Editor::CommandActionTop, 98,
-        Editor::CommandActionHeight,
-        false, false);
+        target, "SAVE",
+        Editor::CommandSaveLeft, Editor::CommandActionTop,
+        Editor::CommandSaveWidth, Editor::CommandActionHeight);
     drawButton(
-        target, "SAVE AS", 111, Editor::CommandActionTop, 98,
-        Editor::CommandActionHeight);
+        target, "SAVE AS",
+        Editor::CommandSaveAsLeft, Editor::CommandActionTop,
+        Editor::CommandSaveAsWidth, Editor::CommandActionHeight);
     drawButton(
-        target, "DISCARD", 214, Editor::CommandActionTop, 98,
-        Editor::CommandActionHeight);
+        target, "DISCARD",
+        Editor::CommandDiscardLeft, Editor::CommandActionTop,
+        Editor::CommandDiscardWidth, Editor::CommandActionHeight);
+    drawButton(
+        target, "DELETE",
+        Editor::CommandDeleteLeft, Editor::CommandActionTop,
+        Editor::CommandDeleteWidth, Editor::CommandActionHeight,
+        false, !editor.canDeleteWorkingPreset());
+  }
+
+  template <typename Editor>
+  void drawDeleteConfirmation(Arduino_GFX* target, Editor& editor) const {
+    const int left = Editor::DeleteDialogLeft;
+    const int top = Editor::DeleteDialogTop;
+    target->fillRoundRect(
+        left, top, Editor::DeleteDialogWidth, Editor::DeleteDialogHeight,
+        8, colours_.buttonFill);
+    target->drawRoundRect(
+        left, top, Editor::DeleteDialogWidth, Editor::DeleteDialogHeight,
+        8, colours_.selected);
+
+    drawCentered(
+        target, "DELETE PRESET?",
+        RemoteControlLayout::Rect{left + 8, top + 8,
+                                  Editor::DeleteDialogWidth - 16, 16},
+        1, colours_.ink);
+    drawCentered(
+        target, editor.workingPreset().name,
+        RemoteControlLayout::Rect{left + 8, top + 28,
+                                  Editor::DeleteDialogWidth - 16, 16},
+        1, colours_.muted);
+
+    drawButton(
+        target, "CANCEL",
+        Editor::DeleteDialogCancelLeft, Editor::DeleteDialogButtonTop,
+        Editor::DeleteDialogButtonWidth, Editor::DeleteDialogButtonHeight);
+    drawButton(
+        target, "DELETE",
+        Editor::DeleteDialogConfirmLeft, Editor::DeleteDialogButtonTop,
+        Editor::DeleteDialogButtonWidth, Editor::DeleteDialogButtonHeight,
+        true);
   }
 
   template <typename Editor>

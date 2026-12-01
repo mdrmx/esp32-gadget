@@ -91,13 +91,13 @@ class RemoteControlRenderer {
         footerHeight,
         4,
         colours_.ink);
-    RemoteControlLayout::Rect editBounds = {
+    RemoteControlLayout::Rect settingsBounds = {
       RemoteControlLayout::PresetEditorLeft + 2,
       footerTop + 1,
       RemoteControlLayout::PresetEditorWidth - 4,
       footerHeight - 2
     };
-    drawCenteredLabel(target, "EDIT", editBounds, colours_.ink);
+    drawCenteredLabel(target, "SETTINGS", settingsBounds, colours_.ink);
   }
 
   // Update only the previous and current button states. The shared header and

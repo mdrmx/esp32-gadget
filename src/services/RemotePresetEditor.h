@@ -44,6 +44,23 @@ class RemotePresetEditor {
     PresetListActionHeight = 29,
     CommandActionTop = 213,
     CommandActionHeight = 25,
+    CommandSaveLeft = 8,
+    CommandSaveWidth = 72,
+    CommandSaveAsLeft = 86,
+    CommandSaveAsWidth = 72,
+    CommandDiscardLeft = 164,
+    CommandDiscardWidth = 72,
+    CommandDeleteLeft = 242,
+    CommandDeleteWidth = 70,
+    DeleteDialogLeft = 24,
+    DeleteDialogTop = 83,
+    DeleteDialogWidth = 272,
+    DeleteDialogHeight = 94,
+    DeleteDialogCancelLeft = 40,
+    DeleteDialogConfirmLeft = 168,
+    DeleteDialogButtonTop = 137,
+    DeleteDialogButtonWidth = 112,
+    DeleteDialogButtonHeight = 25,
     FieldLabelTop = 55,
     FieldLabelHeight = 34,
     FieldAddressTop = 99,
@@ -81,6 +98,7 @@ class RemotePresetEditor {
         selectedCommandIndex_(0),
         isNewDraft_(false),
         shifted_(false),
+        deleteConfirmationOpen_(false),
         workingPreset_{},
         inputBuffer_{},
         inputLength_(0),
@@ -101,6 +119,7 @@ class RemotePresetEditor {
     field_ = Field::None;
     isNewDraft_ = false;
     shifted_ = false;
+    deleteConfirmationOpen_ = false;
     clearInput();
     lastStatus_ = Status::Success;
     return true;
@@ -113,6 +132,7 @@ class RemotePresetEditor {
     field_ = Field::None;
     isNewDraft_ = false;
     shifted_ = false;
+    deleteConfirmationOpen_ = false;
     clearInput();
     workingPreset_ = Preset();
     lastStatus_ = Status::Success;
@@ -170,6 +190,15 @@ class RemotePresetEditor {
     return isNewDraft_;
   }
 
+  bool deleteConfirmationOpen() const {
+    return deleteConfirmationOpen_;
+  }
+
+  bool canDeleteWorkingPreset() const {
+    return !isNewDraft_ && page_ == Page::Commands &&
+        workingPreset_.name[0] != '\0' && store_.count() > 1;
+  }
+
   bool getPresetAt(uint8_t index, Preset& output) const {
     return store_.getAt(index, output);
   }
@@ -198,6 +227,11 @@ class RemotePresetEditor {
     (void)displayHeight;
     if (!isOpen()) {
       return false;
+    }
+
+    if (deleteConfirmationOpen_) {
+      handleDeleteConfirmationTap(x, y);
+      return true;
     }
 
     switch (page_) {
@@ -232,6 +266,7 @@ class RemotePresetEditor {
   uint8_t selectedCommandIndex_;
   bool isNewDraft_;
   bool shifted_;
+  bool deleteConfirmationOpen_;
   Preset workingPreset_;
   char inputBuffer_[Store::NameBufferSize];
   size_t inputLength_;
@@ -337,17 +372,64 @@ class RemotePresetEditor {
       return;
     }
 
-    if (x >= 8 && x < 106) {
+    if (x >= CommandSaveLeft &&
+        x < CommandSaveLeft + CommandSaveWidth) {
       if (isNewDraft_) {
         beginInput(Field::PresetName, "", Page::Commands);
       } else {
         saveCurrent();
       }
-    } else if (x >= 111 && x < 209) {
+    } else if (x >= CommandSaveAsLeft &&
+               x < CommandSaveAsLeft + CommandSaveAsWidth) {
       beginInput(Field::PresetName, "", Page::Commands);
-    } else if (x >= 214 && x < 312) {
+    } else if (x >= CommandDiscardLeft &&
+               x < CommandDiscardLeft + CommandDiscardWidth) {
       discardAndClose();
+    } else if (x >= CommandDeleteLeft &&
+               x < CommandDeleteLeft + CommandDeleteWidth) {
+      if (canDeleteWorkingPreset()) {
+        deleteConfirmationOpen_ = true;
+        lastStatus_ = Status::Success;
+      } else {
+        lastStatus_ = Status::InvalidArgument;
+      }
     }
+  }
+
+  void handleDeleteConfirmationTap(int x, int y) {
+    if (y < DeleteDialogButtonTop ||
+        y >= DeleteDialogButtonTop + DeleteDialogButtonHeight) {
+      return;
+    }
+
+    if (x >= DeleteDialogCancelLeft &&
+        x < DeleteDialogCancelLeft + DeleteDialogButtonWidth) {
+      deleteConfirmationOpen_ = false;
+      lastStatus_ = Status::Success;
+    } else if (x >= DeleteDialogConfirmLeft &&
+               x < DeleteDialogConfirmLeft + DeleteDialogButtonWidth) {
+      deleteConfirmationOpen_ = false;
+      deleteWorkingPreset();
+    }
+  }
+
+  void deleteWorkingPreset() {
+    if (!canDeleteWorkingPreset()) {
+      lastStatus_ = Status::InvalidArgument;
+      return;
+    }
+
+    lastStatus_ = store_.remove(workingPreset_.name);
+    if (lastStatus_ != Status::Success) {
+      return;
+    }
+
+    selectedPresetIndex_ = store_.activeIndex();
+    if (!runtime_.refreshActivePreset()) {
+      lastStatus_ = Status::NotReady;
+      return;
+    }
+    discardAndClose();
   }
 
   void saveCurrent() {

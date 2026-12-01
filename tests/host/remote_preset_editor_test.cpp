@@ -351,6 +351,132 @@ static void nameAndLabelLimitsAreEnforced() {
   CHECK(store.count() == 2);
 }
 
+
+static void deleteRequiresConfirmationAndPersistsRemoval() {
+  MemoryStorage storage;
+  TestStore store(storage);
+  TestRuntime runtime(store);
+  createFactoryRuntime(store, runtime);
+
+  TestStore::Preset second = {};
+  CHECK(TestStore::makeFactoryPreset("Bedroom", second));
+  CHECK(store.saveAsNew(second, false) == TestStore::Status::Success);
+
+  TestEditor editor(store, runtime);
+  CHECK(editor.open());
+  tap(editor, 120, TestEditor::PresetListTop +
+                   TestEditor::PresetListRowHeight + 10);
+  CHECK(editor.selectedPresetIndex() == 1);
+  tap(editor, 120, TestEditor::PresetListActionTop + 10);
+  CHECK(editor.page() == TestEditor::Page::Commands);
+  CHECK(strcmp(editor.workingPreset().name, "Bedroom") == 0);
+  CHECK(editor.canDeleteWorkingPreset());
+
+  tap(editor, TestEditor::CommandDeleteLeft + 10,
+      TestEditor::CommandActionTop + 8);
+  CHECK(editor.deleteConfirmationOpen());
+  CHECK(store.count() == 2);
+  CHECK(store.getByName("Bedroom", second));
+
+  tap(editor, TestEditor::DeleteDialogCancelLeft + 10,
+      TestEditor::DeleteDialogButtonTop + 5);
+  CHECK(!editor.deleteConfirmationOpen());
+  CHECK(editor.isOpen());
+  CHECK(editor.page() == TestEditor::Page::Commands);
+  CHECK(store.count() == 2);
+  CHECK(store.getByName("Bedroom", second));
+
+  tap(editor, TestEditor::CommandDeleteLeft + 10,
+      TestEditor::CommandActionTop + 8);
+  CHECK(editor.deleteConfirmationOpen());
+  tap(editor, TestEditor::DeleteDialogConfirmLeft + 10,
+      TestEditor::DeleteDialogButtonTop + 5);
+  CHECK(!editor.isOpen());
+  CHECK(store.count() == 1);
+  CHECK(!store.getByName("Bedroom", second));
+  CHECK(strcmp(runtime.activeName(), "Default") == 0);
+
+  TestStore reloadedStore(storage);
+  TestRuntime reloadedRuntime(reloadedStore);
+  CHECK(reloadedRuntime.begin() == TestStore::Status::Success);
+  CHECK(reloadedStore.count() == 1);
+  CHECK(!reloadedStore.getByName("Bedroom", second));
+  CHECK(strcmp(reloadedRuntime.activeName(), "Default") == 0);
+}
+
+static void deletingActivePresetActivatesRemainingPreset() {
+  MemoryStorage storage;
+  TestStore store(storage);
+  TestRuntime runtime(store);
+  createFactoryRuntime(store, runtime);
+
+  TestStore::Preset second = {};
+  CHECK(TestStore::makeFactoryPreset("Bedroom", second));
+  CHECK(store.saveAsNew(second, true) == TestStore::Status::Success);
+  CHECK(runtime.refreshActivePreset());
+  CHECK(strcmp(runtime.activeName(), "Bedroom") == 0);
+
+  TestEditor editor(store, runtime);
+  CHECK(editor.open());
+  CHECK(editor.selectedPresetIndex() == 1);
+  tap(editor, 120, TestEditor::PresetListActionTop + 10);
+  CHECK(strcmp(editor.workingPreset().name, "Bedroom") == 0);
+
+  tap(editor, TestEditor::CommandDeleteLeft + 10,
+      TestEditor::CommandActionTop + 8);
+  CHECK(editor.deleteConfirmationOpen());
+  tap(editor, TestEditor::DeleteDialogConfirmLeft + 10,
+      TestEditor::DeleteDialogButtonTop + 5);
+
+  CHECK(!editor.isOpen());
+  CHECK(store.count() == 1);
+  CHECK(strcmp(runtime.activeName(), "Default") == 0);
+  RemoteCommand active = {};
+  CHECK(runtime.getCommand(0, active));
+  CHECK(active.address == 0x04);
+  CHECK(active.command == 0x08);
+}
+
+static void finalPresetCannotBeDeletedAndFailedRemovalIsSafe() {
+  MemoryStorage storage;
+  TestStore store(storage);
+  TestRuntime runtime(store);
+  createFactoryRuntime(store, runtime);
+  TestEditor editor(store, runtime);
+
+  CHECK(editor.open());
+  tap(editor, 120, TestEditor::PresetListActionTop + 10);
+  CHECK(!editor.canDeleteWorkingPreset());
+  tap(editor, TestEditor::CommandDeleteLeft + 10,
+      TestEditor::CommandActionTop + 8);
+  CHECK(!editor.deleteConfirmationOpen());
+  CHECK(store.count() == 1);
+  CHECK(editor.lastStatus() == TestStore::Status::InvalidArgument);
+
+  TestStore::Preset second = {};
+  CHECK(TestStore::makeFactoryPreset("Bedroom", second));
+  CHECK(store.saveAsNew(second, false) == TestStore::Status::Success);
+  CHECK(editor.open());
+  tap(editor, 120, TestEditor::PresetListActionTop + 10);
+  CHECK(editor.canDeleteWorkingPreset());
+
+  storage.failWrite = true;
+  tap(editor, TestEditor::CommandDeleteLeft + 10,
+      TestEditor::CommandActionTop + 8);
+  CHECK(editor.deleteConfirmationOpen());
+  tap(editor, TestEditor::DeleteDialogConfirmLeft + 10,
+      TestEditor::DeleteDialogButtonTop + 5);
+
+  CHECK(editor.isOpen());
+  CHECK(!editor.deleteConfirmationOpen());
+  CHECK(editor.page() == TestEditor::Page::Commands);
+  CHECK(editor.lastStatus() == TestStore::Status::StorageError);
+  CHECK(store.count() == 2);
+  CHECK(strcmp(runtime.activeName(), "Default") == 0);
+  RemoteCommand active = {};
+  CHECK(runtime.getCommand(0, active));
+  CHECK(active.address == 0x04);
+}
 int main() {
   editLabelAndNecMappingThenSaveCurrent();
   saveAsNewCreatesAndActivatesDistinctPreset();
@@ -358,6 +484,9 @@ int main() {
   selectSavedPresetAndKeepSelectionAfterReload();
   failedSaveRetainsWorkingCopyAndDoesNotPublishIt();
   nameAndLabelLimitsAreEnforced();
+  deleteRequiresConfirmationAndPersistsRemoval();
+  deletingActivePresetActivatesRemainingPreset();
+  finalPresetCannotBeDeletedAndFailedRemovalIsSafe();
   printf("RemotePresetEditor tests passed.\n");
   return EXIT_SUCCESS;
 }
