@@ -50,6 +50,56 @@ class RemoteControlRenderer {
     }
   }
 
+  // The preset editor affordance sits below the 3x5 command grid. It is
+  // deliberately outside every command hit target.
+  void drawPresetFooter(const char* presetName) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr) {
+      return;
+    }
+
+    const int footerTop = RemoteControlLayout::PresetEditorTop;
+    const int footerHeight = RemoteControlLayout::PresetEditorHeight;
+    target->fillRect(
+        0, footerTop, displayManager_.width(),
+        displayManager_.height() - footerTop, colours_.background);
+
+    target->fillRoundRect(8, footerTop, 214, footerHeight, 4,
+                          colours_.buttonFill);
+    target->drawRoundRect(8, footerTop, 214, footerHeight, 4,
+                          colours_.ink);
+    RemoteControlLayout::Rect presetBounds = {
+      12, footerTop + 1, 206, footerHeight - 2
+    };
+    drawCenteredLabel(
+        target,
+        presetName != nullptr ? presetName : "Unavailable",
+        presetBounds,
+        colours_.ink);
+
+    target->fillRoundRect(
+        RemoteControlLayout::PresetEditorLeft,
+        footerTop,
+        RemoteControlLayout::PresetEditorWidth,
+        footerHeight,
+        4,
+        colours_.selected);
+    target->drawRoundRect(
+        RemoteControlLayout::PresetEditorLeft,
+        footerTop,
+        RemoteControlLayout::PresetEditorWidth,
+        footerHeight,
+        4,
+        colours_.ink);
+    RemoteControlLayout::Rect editBounds = {
+      RemoteControlLayout::PresetEditorLeft + 2,
+      footerTop + 1,
+      RemoteControlLayout::PresetEditorWidth - 4,
+      footerHeight - 2
+    };
+    drawCenteredLabel(target, "EDIT", editBounds, colours_.ink);
+  }
+
   // Update only the previous and current button states. The shared header and
   // every unrelated button remain untouched; there is no command-status footer.
   void updateSelection(

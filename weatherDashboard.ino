@@ -48,12 +48,14 @@
 #include "src/services/PreferencesRemotePresetStorage.h"
 #include "src/services/RemotePresetStore.h"
 #include "src/services/RemotePresetRuntime.h"
+#include "src/services/RemotePresetEditor.h"
 #include "src/apps/ApplicationManager.h"
 #include "src/apps/ApplicationLauncherController.h"
 #include "src/apps/weather/Esp32WeatherApp.h"
 #include "src/apps/weather/WeatherMetricCatalog.h"
 #include "src/apps/remote/RemoteControlApp.h"
 #include "src/ui/RemoteControlRenderer.h"
+#include "src/ui/RemotePresetEditorRenderer.h"
 
 // Owns registered application lifecycles; the sketch remains the composition root.
 ApplicationManager applicationManager;
@@ -130,6 +132,10 @@ PreferencesRemotePresetStorage remotePresetStorage;
 typedef RemotePresetStore<PreferencesRemotePresetStorage> PersistentRemotePresetStore;
 PersistentRemotePresetStore remotePresetStore(remotePresetStorage);
 RemotePresetRuntime<PersistentRemotePresetStore> remotePresetRuntime(remotePresetStore);
+RemotePresetEditor<
+    PersistentRemotePresetStore,
+    RemotePresetRuntime<PersistentRemotePresetStore> >
+    remotePresetEditor(remotePresetStore, remotePresetRuntime);
 bool locationLookupInProgress = false;
 uint32_t appliedLocationSnapshotRevision = 0;
 
@@ -192,6 +198,12 @@ const RemoteControlRenderer::Colours REMOTE_CONTROL_COLOURS = {
 };
 RemoteControlRenderer remoteControlRenderer(
   displayManager, REMOTE_CONTROL_COLOURS);
+
+const RemotePresetEditorRenderer::Colours REMOTE_PRESET_EDITOR_COLOURS = {
+  BG, BG, UI_INK, BURNT_ORANGE_LIGHT, MUTED
+};
+RemotePresetEditorRenderer remotePresetEditorRenderer(
+  displayManager, headerRenderer, REMOTE_PRESET_EDITOR_COLOURS);
 
 const WiFiSettingsRenderer::Colours WIFI_SETTINGS_COLOURS = {
   BG, BG, UI_INK, UI_INK, ACCENT, BURNT_ORANGE_LIGHT, ACCENT
@@ -3692,6 +3704,30 @@ uint32_t remoteControlMillisNow() {
   return static_cast<uint32_t>(millis());
 }
 
+bool remotePresetEditorIsOpen() {
+  return remotePresetEditor.isOpen();
+}
+
+bool remotePresetEditorOpen() {
+  return remotePresetEditor.open();
+}
+
+bool remotePresetEditorHandleTap(
+    int x, int y, int displayWidth, int displayHeight) {
+  return remotePresetEditor.handleTap(
+      x, y, displayWidth, displayHeight);
+}
+
+void remotePresetEditorDraw() {
+  remotePresetEditorRenderer.draw(
+      remotePresetEditor, timeService.headerClockText());
+  lastHeaderClock = timeService.headerClockText();
+}
+
+void remotePresetEditorDiscard() {
+  remotePresetEditor.discardAndClose();
+}
+
 void drawRemoteControlScreen(
     uint8_t highlightedCommandIndex,
     bool highlightActive,
@@ -3712,6 +3748,7 @@ void drawRemoteControlScreen(
         highlightedCommandIndex,
         highlightActive,
         remoteControlCommandLabel);
+    remoteControlRenderer.drawPresetFooter(remotePresetRuntime.activeName());
     return;
   }
 
@@ -3943,6 +3980,11 @@ void setup() {
   remoteHooks.sendCommand = remoteControlSendCommand;
   remoteHooks.millisNow = remoteControlMillisNow;
   remoteHooks.draw = drawRemoteControlScreen;
+  remoteHooks.editorIsOpen = remotePresetEditorIsOpen;
+  remoteHooks.openEditor = remotePresetEditorOpen;
+  remoteHooks.handleEditorTap = remotePresetEditorHandleTap;
+  remoteHooks.drawEditor = remotePresetEditorDraw;
+  remoteHooks.discardEditor = remotePresetEditorDiscard;
   if (!remoteControlApp.configure(remoteHooks)) {
     Serial.println("Remote Control application failed to configure.");
     while (true) delay(1000);
