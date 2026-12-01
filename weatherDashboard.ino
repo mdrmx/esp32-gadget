@@ -4602,7 +4602,7 @@ void setup() {
   // continuously running timer interrupt in the shared touch/application loop.
   if (irTransceiverService.begin()) {
     Serial.printf(
-        "[IR] Transmitter ready (TX GPIO %u; %u commands).\\n",
+        "[IR] Transmitter ready (TX GPIO %u; %u commands).\n",
         (unsigned)IRTransceiverService::TransmitterPin,
         (unsigned)RemoteCommandCatalog::Count);
   } else {
