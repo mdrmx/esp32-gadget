@@ -18,7 +18,6 @@ static int applicationInputCalls = 0;
 static int lastApplicationInputX = 0;
 static int lastApplicationInputY = 0;
 static WeatherApp* inputControllerTestApp = nullptr;
-static int controllerDragUpdateCalls = 0;
 static int controllerTabTransitionCalls = 0;
 
 static void record(char event) {
@@ -53,14 +52,21 @@ static void handleApplicationInput(const ApplicationInputEvent& event) {
 }
 static uint32_t millisNow() { return clockMs; }
 
-static void controllerUpdateTouchDrag(
-    void*, const TouchSample&, const GestureObservation&) {
-  ++controllerDragUpdateCalls;
-}
-
 static uint32_t controllerMillisNow(void*) {
   return clockMs;
 }
+
+static bool controllerForecastAvailable(void*) { return true; }
+static int controllerForecastItemCount(void*) { return 7; }
+static void controllerAnimateMetricScroll(void*, int) {}
+static void controllerAnimateForecastScroll(void*, int) {}
+static void controllerDrawMetrics(void*, int) {}
+static void controllerSnapMetrics(void*, int, int) {}
+static void controllerDrawForecastList(void*, int) {}
+static void controllerSnapForecastList(void*, int, int) {}
+static void controllerDrawForecastGraph(void*, int) {}
+static void controllerSnapForecastGraph(void*, int, int) {}
+static void controllerDrawForecast(void*) {}
 
 static void controllerTransitionTab(void*, int targetTab, int) {
   ++controllerTabTransitionCalls;
@@ -75,15 +81,52 @@ static int controllerForecastItemCount(void*) { return 7; }
 
 static WeatherInputController::Hooks makeInputControllerHooks() {
   WeatherInputController::Hooks hooks;
-  hooks.updateTouchDrag = controllerUpdateTouchDrag;
   hooks.millisNow = controllerMillisNow;
+  hooks.forecastAvailable = controllerForecastAvailable;
+  hooks.forecastItemCount = controllerForecastItemCount;
   hooks.transitionTab = controllerTransitionTab;
   hooks.animateMetricScroll = controllerAnimateMetricScroll;
   hooks.animateForecastScroll = controllerAnimateForecastScroll;
-  hooks.forecastItemCount = controllerForecastItemCount;
+  hooks.drawMetricsAtScrollPosition = controllerDrawMetrics;
+  hooks.animateMetricsSnap = controllerSnapMetrics;
+  hooks.drawForecastAtScrollPosition = controllerDrawForecastList;
+  hooks.animateForecastSnap = controllerSnapForecastList;
+  hooks.drawForecastGraphAtScrollPosition = controllerDrawForecastGraph;
+  hooks.animateForecastGraphSnap = controllerSnapForecastGraph;
+  hooks.drawForecast = controllerDrawForecast;
+  hooks.displayWidth = 320;
+  hooks.metricsPanelX = 192;
+  hooks.metricsPanelTop = 39;
+  hooks.metricsPanelBottom = 216;
+  hooks.metricsRowStep = 59;
   hooks.metricsItemCount = 6;
   hooks.metricsVisibleCount = 3;
+  hooks.metricsCanvasAvailable = true;
+  hooks.forecastViewportLeftInset = 8;
+  hooks.forecastViewportRightInset = 8;
+  hooks.forecastViewportTop = 72;
+  hooks.forecastViewportBottom = 216;
+  hooks.forecastRowStep = 48;
   hooks.forecastVisibleCount = 3;
+  hooks.forecastCanvasAvailable = true;
+  hooks.graphPointCount = 7;
+  hooks.graphPointSpacing = 46;
+  hooks.forecastControlTop = 38;
+  hooks.forecastControlBottom = 70;
+  hooks.forecastControlHitTop = 36;
+  hooks.forecastControlHitBottom = 72;
+  hooks.forecastControlLeft = 176;
+  hooks.forecastControlGraphLeft = 247;
+  hooks.forecastControlRight = 320;
+  hooks.forecastControlTapSlop = 40;
+  hooks.dragIntentThresholdPx = 8;
+  hooks.graphVerticalIntentThresholdPx = 20;
+  hooks.graphDragStartThresholdPx = 4;
+  hooks.graphTabSwipeThresholdPx = 55;
+  hooks.graphHoldMs = 220;
+  hooks.dragRenderIntervalMs = 50;
+  hooks.scrollOverscrollMaxPx = 20;
+  hooks.scrollOverscrollResistanceDivisor = 3;
   return hooks;
 }
 
@@ -474,7 +517,6 @@ static bool testInputEventsAreForwardedOnlyWhileWeatherIsActive() {
 static bool testWeatherDispatchesThroughItsOwnedInputController() {
   resetEnvironment();
   applicationInputCalls = 0;
-  controllerDragUpdateCalls = 0;
   controllerTabTransitionCalls = 0;
 
   WeatherApp app;
@@ -516,7 +558,7 @@ static bool testWeatherDispatchesThroughItsOwnedInputController() {
   if (!expectEvents("", "controller dispatch does not alter app workflow events")) {
     return false;
   }
-  if (controllerDragUpdateCalls != 1) {
+  if (controllerTabTransitionCalls != 1) {
     fprintf(stderr, "FAIL: suspended Weather app accepted an input-controller event\\n");
     return false;
   }
