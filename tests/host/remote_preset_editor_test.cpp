@@ -224,7 +224,7 @@ static void saveAsNewCreatesAndActivatesDistinctPreset() {
   tap(editor, 200, TestEditor::InputFooterTop + 10);
   tap(editor, 120, TestEditor::FieldBackTop + 5);
   CHECK(editor.page() == TestEditor::Page::Commands);
-  tap(editor, 160, TestEditor::CommandActionTop + 8);
+  tap(editor, 120, TestEditor::CommandActionTop + 8);
   CHECK(editor.page() == TestEditor::Page::TextInput);
   CHECK(editor.field() == TestEditor::Field::PresetName);
   addText(editor, "Bedroom");
@@ -267,7 +267,7 @@ static void discardLeavesPersistedPresetUntouched() {
 
   tap(editor, 120, TestEditor::FieldBackTop + 5);
   CHECK(editor.page() == TestEditor::Page::Commands);
-  tap(editor, 260, TestEditor::CommandActionTop + 8);
+  tap(editor, 200, TestEditor::CommandActionTop + 8);
   CHECK(!editor.isOpen());
   CHECK(storage.length == initialLength);
   CHECK(memcmp(originalBytes, storage.bytes, sizeof(originalBytes)) == 0);
@@ -341,7 +341,7 @@ static void nameAndLabelLimitsAreEnforced() {
 
   CHECK(editor.open());
   tap(editor, 40, TestEditor::PresetListActionTop + 10);
-  tap(editor, 160, TestEditor::CommandActionTop + 8);
+  tap(editor, 120, TestEditor::CommandActionTop + 8);
   CHECK(editor.page() == TestEditor::Page::TextInput);
   addText(editor, "ABCDEFGHIJKLMNOPQ");
   CHECK(strlen(editor.inputText()) == TestStore::MaxNameLength);
