@@ -1,7 +1,7 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.40  
+**Version:** 5.41  
 **Last reviewed:** 2026-12-01  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
@@ -1171,3 +1171,6 @@ The checked-in `sh scripts/test-forecast-mode-selector-renderer.sh` runner passe
 
 
 - **2026-12-01 — Version 5.40:** Recorded the first integrated firmware result and touch regression on `phase4/06-remote-control-app`: Arduino IDE compiled and uploaded the branch image (1,250,794 bytes program storage, 102,156 bytes global dynamic memory; flash hash verified), but physical testing found no touch response on Weather, Remote Control or Wi-Fi settings. The user reflashed `main` and confirmed touch works normally, isolating the fault to the branch. The new branch-only always-on `IrReceiver.begin()` starts IRremote's recurring 50 µs receive timer even though the fixed-command Remote Control app only sends. Removed receiver setup/polling and retained GPIO 18 transmission only. Corrected the IRremote 4.7.x sender initialization: `NO_LED_SEND_FEEDBACK_CODE` plus `IrSender.begin(TransmitterPin)`, since the second argument is now an LED pin rather than a Boolean feedback flag. Added test-runner guards against reintroducing the receiver sampler. The uploaded build result applies to the pre-mitigation source. This is a source-level mitigation, not a confirmed hardware fix: rerun the host runner, Verify/upload and touch-first hardware regression before merge.
+
+
+- **2026-12-01 — Version 5.41:** Recorded user-confirmed hardware success for the transmit-only Remote Control integration: touch works again and all 15 on-screen commands operate the TV. Investigated the remaining redraw artifact and traced it to the shared full-screen draw callback being reused for every tap. Split the callback behaviour into full redraw (app entry/explicit display restoration) and incremental update (tap). The incremental renderer restores only the previous button, paints the new button state, and clears/repaints only the footer status strip; it does not call `fillScreen` or redraw the shared header. Updated the host fixture to assert full redraw on entry/return and partial redraw on tap, and updated the README and Phase 4 handover. Run the strict host runner and then verify on the Waveshare device; the artifact fix is not yet hardware-confirmed.
