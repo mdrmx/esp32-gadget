@@ -219,6 +219,7 @@ static void saveAsNewCreatesAndActivatesDistinctPreset() {
   CHECK(RemoteControlLayout::buttonBounds(1, 320, 240, bounds));
   tap(editor, bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
   tap(editor, 120, TestEditor::FieldLabelTop + 10);
+  tap(editor, 258, TestEditor::TextFunctionTop + 10);
   addText(editor, "film");
   tap(editor, 200, TestEditor::InputFooterTop + 10);
   tap(editor, 120, TestEditor::FieldBackTop + 5);
