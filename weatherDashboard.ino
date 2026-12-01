@@ -44,6 +44,7 @@
 #include "src/services/LocationSnapshot.h"
 #include "src/services/LocationAcquisitionPolicy.h"
 #include "src/services/Esp32LocationLookupWorker.h"
+#include "src/services/IrTransceiverService.h"
 #include "src/services/WeatherDataService.h"
 #include "src/apps/ApplicationManager.h"
 #include "src/apps/ApplicationLauncherController.h"
