@@ -2,13 +2,11 @@
 #define ESP32_GADGET_REMOTE_CONTROL_RENDERER_H
 
 #include <Arduino.h>
-#include <stdio.h>
 #include <Arduino_GFX_Library.h>
 
 #include "../apps/remote/RemoteControlLayout.h"
 #include "../services/RemoteCommandCatalog.h"
 #include "../hardware/DisplayManager.h"
-#include "TextRenderer.h"
 
 // Draws the 15 captured remote buttons below the platform-owned shared header.
 // The renderer owns no command data, touch state or IR hardware.
@@ -28,10 +26,8 @@ class RemoteControlRenderer {
         colours_(colours) {}
 
   void draw(
-      uint8_t lastCommandIndex,
-      bool hasLastCommand,
-      bool lastSendSucceeded,
-      bool serviceReady) const {
+      uint8_t highlightedCommandIndex,
+      bool highlightActive) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) {
       return;
@@ -45,58 +41,37 @@ class RemoteControlRenderer {
     for (uint8_t index = 0;
          index < RemoteCommandCatalog::Count;
          ++index) {
-      const bool selected =
-          hasLastCommand && lastSendSucceeded &&
-          index == lastCommandIndex;
-      drawButton(target, index, selected);
+      const bool highlighted =
+          highlightActive && index == highlightedCommandIndex;
+      drawButton(target, index, highlighted);
     }
-
-    drawStatus(
-        target,
-        lastCommandIndex,
-        hasLastCommand,
-        lastSendSucceeded,
-        serviceReady);
   }
 
-  // Update only the two button states that may have changed and the compact
-  // status strip. The shared header and all other pixels remain untouched.
+  // Update only the previous and current button states. The shared header and
+  // every unrelated button remain untouched; there is no command-status footer.
   void updateSelection(
       uint8_t previousCommandIndex,
-      bool hadPreviousCommand,
-      uint8_t lastCommandIndex,
-      bool hasLastCommand,
-      bool lastSendSucceeded,
-      bool serviceReady) const {
+      bool hadPreviousHighlight,
+      uint8_t highlightedCommandIndex,
+      bool highlightActive) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) {
       return;
     }
 
-    if (hadPreviousCommand) {
+    if (hadPreviousHighlight) {
       drawButton(target, previousCommandIndex, false);
     }
 
-    if (hasLastCommand) {
-      drawButton(
-          target,
-          lastCommandIndex,
-          lastSendSucceeded);
+    if (highlightActive) {
+      drawButton(target, highlightedCommandIndex, true);
     }
-
-    drawStatus(
-        target,
-        lastCommandIndex,
-        hasLastCommand,
-        lastSendSucceeded,
-        serviceReady);
   }
 
  private:
   enum {
     HeaderBottom = 38,
-    ButtonRadius = 5,
-    StatusTop = RemoteControlLayout::FooterTop
+    ButtonRadius = 5
   };
 
   DisplayManager& displayManager_;
@@ -105,7 +80,7 @@ class RemoteControlRenderer {
   void drawButton(
       Arduino_GFX* target,
       uint8_t index,
-      bool selected) const {
+      bool highlighted) const {
     if (target == nullptr) {
       return;
     }
@@ -120,7 +95,7 @@ class RemoteControlRenderer {
     }
 
     const uint16_t fill =
-        selected ? colours_.selected : colours_.buttonFill;
+        highlighted ? colours_.selected : colours_.buttonFill;
     target->fillRoundRect(
         bounds.x, bounds.y, bounds.width, bounds.height,
         ButtonRadius, fill);
@@ -159,72 +134,6 @@ class RemoteControlRenderer {
     target->setCursor(x, y);
     target->print(label);
   }
-
-  static void drawCenteredStatus(
-      Arduino_GFX* target,
-      const char* message,
-      int y,
-      int displayWidth,
-      uint16_t colour) {
-    if (target == nullptr || message == nullptr) {
-      return;
-    }
-
-    target->setTextSize(1);
-    target->setTextColor(colour);
-    int16_t x1 = 0;
-    int16_t y1 = 0;
-    uint16_t textWidth = 0;
-    uint16_t textHeight = 0;
-    target->getTextBounds(
-        message, 0, 0, &x1, &y1, &textWidth, &textHeight);
-
-    const int x = (displayWidth - static_cast<int>(textWidth)) / 2;
-    target->setCursor(x, y + (12 - static_cast<int>(textHeight)) / 2);
-    target->print(message);
-  }
-
-  void drawStatus(
-      Arduino_GFX* target,
-      uint8_t lastCommandIndex,
-      bool hasLastCommand,
-      bool lastSendSucceeded,
-      bool serviceReady) const {
-    // Clear only the footer/status strip before writing the new message.
-    target->fillRect(
-        0,
-        StatusTop - 5,
-        displayManager_.width(),
-        displayManager_.height() - (StatusTop - 5),
-        colours_.background);
-
-    char message[32];
-    if (!serviceReady) {
-      snprintf(message, sizeof(message), "IR SERVICE UNAVAILABLE");
-    } else if (!hasLastCommand) {
-      snprintf(message, sizeof(message), "TAP A BUTTON TO SEND");
-    } else if (!lastSendSucceeded) {
-      snprintf(message, sizeof(message), "TRANSMIT FAILED");
-    } else {
-      const RemoteCommand* command =
-          RemoteCommandCatalog::get(lastCommandIndex);
-      snprintf(
-          message, sizeof(message), "SENT: %s",
-          command != nullptr ? command->label : "COMMAND");
-    }
-
-    target->drawFastHLine(
-        SideMargin, StatusTop - 3,
-        displayManager_.width() - SideMargin * 2,
-        colours_.ink);
-    drawCenteredStatus(
-        target, message, StatusTop,
-        displayManager_.width(), colours_.ink);
-  }
-
-  enum {
-    SideMargin = 8
-  };
 };
 
 #endif  // ESP32_GADGET_REMOTE_CONTROL_RENDERER_H
