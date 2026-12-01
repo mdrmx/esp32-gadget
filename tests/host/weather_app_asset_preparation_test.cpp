@@ -513,9 +513,14 @@ static bool testWeatherDispatchesThroughItsOwnedInputController() {
   app.suspend();
   app.handleInput(event);
   inputControllerTestApp = nullptr;
-  return expectEvents("", "controller dispatch does not alter app workflow events") &&
-         expect(controllerDragUpdateCalls == 1,
-                "suspended Weather app ignores input-controller events");
+  if (!expectEvents("", "controller dispatch does not alter app workflow events")) {
+    return false;
+  }
+  if (controllerDragUpdateCalls != 1) {
+    fprintf(stderr, "FAIL: suspended Weather app accepted an input-controller event\\n");
+    return false;
+  }
+  return true;
 }
 
 static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
