@@ -265,6 +265,8 @@ static void discardLeavesPersistedPresetUntouched() {
   tap(editor, 200, TestEditor::InputFooterTop + 10);
   CHECK(strcmp(editor.workingPreset().commands[0].label, "changed") == 0);
 
+  tap(editor, 120, TestEditor::FieldBackTop + 5);
+  CHECK(editor.page() == TestEditor::Page::Commands);
   tap(editor, 260, TestEditor::CommandActionTop + 8);
   CHECK(!editor.isOpen());
   CHECK(storage.length == initialLength);
