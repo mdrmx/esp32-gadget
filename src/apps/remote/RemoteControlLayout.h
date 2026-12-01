@@ -21,6 +21,22 @@ class RemoteControlLayout {
     }
   };
 
+  // Computes the graphics cursor position that centres a measured text
+  // bounding box. getTextBounds() offsets are relative to the cursor origin.
+  static void centeredTextCursor(
+      const Rect& bounds,
+      int textWidth,
+      int textHeight,
+      int xOffset,
+      int yOffset,
+      int& cursorX,
+      int& cursorY) {
+    cursorX =
+        bounds.x + (bounds.width - textWidth) / 2 - xOffset;
+    cursorY =
+        bounds.y + (bounds.height - textHeight) / 2 - yOffset;
+  }
+
   enum {
     SideMargin = 8,
     ColumnGap = 5,
@@ -86,29 +102,23 @@ class RemoteControlLayout {
   static bool gridPositionForCommand(
       uint8_t commandIndex,
       uint8_t& gridPosition) {
+    // Direct inverse of the visual grid order: command index -> position.
     // Row 0: Power / Home / Exit
     // Row 1: Netflix / Amazon / Info
     // Row 2: Back / Up / Mute
     // Row 3: Left / OK / Right
     // Row 4: Volume Down / Down / Volume Up
-    static const uint8_t commandByGridPosition[
+    static const uint8_t commandToGridPosition[
         RemoteCommandCatalog::Count] = {
-      0, 3, 5,
-      1, 2, 6,
-      4, 7, 12,
-      9, 11, 10,
-      14, 8, 13
+      0, 3, 4, 1, 6, 2, 5, 7, 13, 9, 11, 10, 8, 14, 12
     };
 
-    for (uint8_t position = 0;
-         position < RemoteCommandCatalog::Count;
-         ++position) {
-      if (commandByGridPosition[position] == commandIndex) {
-        gridPosition = position;
-        return true;
-      }
+    if (commandIndex >= RemoteCommandCatalog::Count) {
+      return false;
     }
-    return false;
+
+    gridPosition = commandToGridPosition[commandIndex];
+    return true;
   }
 };
 
