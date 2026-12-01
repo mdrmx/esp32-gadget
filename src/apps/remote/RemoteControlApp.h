@@ -22,7 +22,10 @@ class RemoteControlApp : public Application {
         uint8_t lastCommandIndex,
         bool hasLastCommand,
         bool lastSendSucceeded,
-        bool serviceReady);
+        bool serviceReady,
+        bool fullRedraw,
+        uint8_t previousCommandIndex,
+        bool hadPreviousCommand);
 
     Hooks()
         : serviceReady(nullptr),
@@ -58,7 +61,7 @@ class RemoteControlApp : public Application {
     }
 
     active_ = true;
-    redraw();
+    redraw(true);
     return true;
   }
 
@@ -85,19 +88,22 @@ class RemoteControlApp : public Application {
       return false;
     }
 
+    const uint8_t previousCommandIndex = lastCommandIndex_;
+    const bool hadPreviousCommand = hasLastCommand_;
+
     hasLastCommand_ = true;
     lastCommandIndex_ = commandIndex;
     lastSendSucceeded_ =
         hooks_.serviceReady() && hooks_.sendCommand(commandIndex);
-    redraw();
+    redraw(false, previousCommandIndex, hadPreviousCommand);
     return true;
   }
 
-  // Redraw the current remote state after a platform overlay closes or
-  // another platform-owned screen operation invalidates the display.
+  // A platform overlay or screen operation may invalidate the whole display.
+  // Re-entry therefore has an explicit full-redraw path; ordinary taps do not.
   void refreshDisplay() {
     if (active_) {
-      redraw();
+      redraw(true);
     }
   }
 
@@ -125,13 +131,19 @@ class RemoteControlApp : public Application {
   uint8_t lastCommandIndex_;
   bool lastSendSucceeded_;
 
-  void redraw() const {
+  void redraw(
+      bool fullRedraw,
+      uint8_t previousCommandIndex = NoCommand,
+      bool hadPreviousCommand = false) const {
     if (hooks_.draw != nullptr) {
       hooks_.draw(
           lastCommandIndex_,
           hasLastCommand_,
           lastSendSucceeded_,
-          hooks_.serviceReady());
+          hooks_.serviceReady(),
+          fullRedraw,
+          previousCommandIndex,
+          hadPreviousCommand);
     }
   }
 };
