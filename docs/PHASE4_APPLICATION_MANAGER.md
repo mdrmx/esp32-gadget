@@ -1,6 +1,6 @@
 # Phase 4 — Application Manager and lifecycle
 
-**Status (2026-12-01):** Phase 4 lifecycle/launcher foundations (PRs #62/#63/#66), P1 global location coordination (PR #67), Remote Control (PR #68), active-app input/lifecycle ownership (PR #69) and the Weather input ownership boundary (PR #70) are merged into `main`. PR #70 passed all six strict C++11 host suites in [GitHub Actions run 46743436876](https://github.com/mdrmx/esp32-gadget/actions/runs/46743436876). The supplied Waveshare ESP32-S3 Arduino build/upload log records successful flash hash verification and board reset; the user confirms the physical regression passed. The log does not embed a source SHA, so the uploaded image cannot independently be tied to the exact PR head. The next Phase 4 slice is explicit suspend/resume specialisation for Weather and Remote Control, followed by the prioritised Remote presets/editor/learning workflow.
+**Status (2026-12-01):** Phase 4 lifecycle/launcher foundations (PRs #62/#63/#66), P1 global location coordination (PR #67), Remote Control (PR #68), active-app input/lifecycle ownership (PR #69), Weather input ownership (PR #70) and explicit Weather/Remote lifecycle specialisation (PR #71) are merged into `main`. PR #71 passed all six strict C++11 host suites in [GitHub Actions run 46754956230](https://github.com/mdrmx/esp32-gadget/actions/runs/46754956230). The supplied Waveshare ESP32-S3 Arduino build/upload log records successful flash hash verification and board reset; the user confirms all physical regressions passed. The log does not embed a source SHA, so the uploaded image cannot independently be tied to the exact PR head. The next active slice is the Remote presets model/storage foundation, then the editor and explicit NEC learning/capture flow.
 **Base:** PR #62 merge `bf4e0120d3be330f5b4113aa5e80bb3ff3eb9f14`; launcher PR #63 merge `0af82bf94d2419f8d59be9aecb1d13f67e5d10c`.  
 **Goal:** Give the platform one bounded, transport- and hardware-neutral way to register, start, update, switch and stop applications.
 
@@ -145,9 +145,10 @@ The P1 implementation and acceptance record are in [PHASE4_LOCATION_COORDINATION
 
 ## Active Phase 4 follow-ups
 
-- Specialise suspend/resume behaviour for Weather and Remote Control beyond the manager's backward-compatible base hooks. This is the next implementation slice: make first-time activation, foreground re-entry and leaving the foreground explicit app policies, with separate regression tests for state retention and transient interaction cleanup.
-- Implement the prioritised Remote presets/editor/detector workflow: named saved presets, persistent button mappings, NEC code capture and editing, save-current/save-as-new/discard, and common/custom button labels. Keep capture behind an explicit user-enabled mode; do not re-enable the periodic IR receiver sampler without resolving its touch conflict.
-- After the decoded NEC preset workflow is stable, consider raw timing learning, additional protocols, combined receive/transmit operation and configurable repeat/hold behaviour.
+- [x] Specialise suspend/resume behaviour for Weather and Remote Control in merged PR #71. First activation, resume and suspension are now explicit app policies; Weather retained workflow/view/data/cache state and Remote retained command history while both clear transient input state.
+- Implement the Remote presets foundation: a platform-neutral, bounded preset model with named profiles, persistent NEC address/command mappings, custom labels and versioned/checksummed storage. Reuse the existing Preferences/NVS storage pattern, but give Remote its own namespace/key and independent tests.
+- Follow with the Remote preset editor and save-current/save-as-new/discard flows. NEC learning/capture must be a deliberate user-enabled mode with bounded session semantics; do not re-enable the known-conflicting periodic IR receiver sampler.
+- After decoded NEC preset editing/capture is stable, consider raw timing learning, extra protocols, combined receive/transmit operation and configurable repeat/hold behaviour.
 - Location P2 tracking sessions, P3 GNSS and P4 Maps remain paused until the GNSS module is available. The completed P1 boot-time snapshot and lookup service is retained as-is.
 - The application manager remains synchronous and single-active-app. Shared services remain platform-owned; apps do not create hardware worker tasks or parallelise HTTP requests.
 
@@ -166,16 +167,18 @@ sh scripts/test-remote-control-app.sh
 
 **PR #70 result: PASS (6/6).** GitHub Actions [run 46743436876](https://github.com/mdrmx/esp32-gadget/actions/runs/46743436876) executed all six commands with strict C++11 warnings on the final PR #70 head. This covers manager lifecycle/dispatch, launcher and platform gestures, Weather lifecycle/state/assets and controller dispatch, the 13 focused controller cases, and Remote Control including the Wi-Fi-modal redraw guard.
 
+**PR #71 result: PASS (6/6).** GitHub Actions [run 46754956230](https://github.com/mdrmx/esp32-gadget/actions/runs/46754956230) completed all six strict C++11 Phase 4 host suites on the lifecycle-specialisation branch: ApplicationManager, launcher renderer, bottom-edge gesture, Weather state/assets, Weather input controller and Remote Control application.
+
 
 
 ## Remaining Phase 4 development
 
-PRs #69 and #70 are merged; foreground application input dispatch, Weather state/data/cache ownership and the Weather-specific input controller are complete. The next code slice is `phase4/08-app-lifecycle-specialisation`: give Weather and Remote Control explicit `begin()`, `resume()` and `suspend()` policies rather than relying on the base class's backward-compatible defaults.
+PRs #69, #70 and #71 are merged. Foreground application input dispatch, Weather state/data/cache/input ownership and explicit Weather/Remote lifecycle policies are complete.
 
-- Weather currently embeds first-start and resume recovery in `begin()`. Split first-time startup from explicit resume while preserving its in-flight state-machine stage, refresh cadence, cached data/view and platform services. Suspension must stop Weather updates/input and clear transient `WeatherInputState` without discarding retained state.
-- Remote Control should make first entry and re-entry explicit. Suspension must cancel any incomplete touch and temporary highlight without sending a command; re-entry should clear transient interaction state and perform a full screen redraw while retaining last-command/result history.
-- Add strict C++11 tests for first begin versus resume, state retention, transient-state cleanup, input rejection while suspended, and safe launcher/switch transitions. Preserve the manager's default hooks for other and future applications.
-- After lifecycle specialisation, continue with the prioritised Remote presets/editor/detector workflow (named saved remotes, persistent mappings, NEC capture, editing and save/discard flows). Capture must remain explicitly enabled and must not restart the known-conflicting periodic IR receiver sampler.
+- PR #71 is merged at `1f100c4ba5dab398269b1ed15b3ccd4320d08267`. Weather and Remote now separate first activation from resume and suspension. Weather retains its workflow stage, refresh cadence, view/data/cache and platform hooks; Remote retains command/send-result history. Both clear transient interaction state on suspension/re-entry.
+- All six strict C++11 Phase 4 host suites passed on the PR #71 branch in [GitHub Actions run 46754956230](https://github.com/mdrmx/esp32-gadget/actions/runs/46754956230). The user confirms the firmware upload and all physical regressions passed; the supplied build log has no source SHA.
+- The next code slice is the Remote preset model and storage foundation: bounded named profiles, persistent NEC address/command mappings, custom button labels and a versioned/checksummed blob store. Keep it independent of Arduino/IRremote and follow the existing Wi-Fi profile store's injected-storage/test pattern.
+- The user-facing preset editor (save-current/save-as-new/discard) and explicit NEC capture/learning mode follow in separate slices. Never turn the receiver into a periodic background sampler; capture must be explicitly enabled and must not interfere with touch sampling.
 - Keep location tracking sessions, GNSS integration and Maps paused until the GNSS module is available.
 
 ## Firmware and device validation
