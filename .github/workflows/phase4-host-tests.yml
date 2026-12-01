@@ -1,0 +1,45 @@
+name: Phase 4 strict C++11 host tests
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "src/**"
+      - "tests/host/**"
+      - "scripts/test-*.sh"
+      - "weatherDashboard.ino"
+      - ".github/workflows/phase4-host-tests.yml"
+  push:
+    branches:
+      - "phase4/06-active-application-input-dispatch"
+
+permissions:
+  contents: read
+
+jobs:
+  strict-cpp11:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out PR branch
+        uses: actions/checkout@v4
+
+      - name: Install host compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes g++
+
+      - name: ApplicationManager
+        run: sh scripts/test-application-manager.sh
+
+      - name: Application launcher renderer
+        run: sh scripts/test-application-launcher-renderer.sh
+
+      - name: Bottom-edge swipe gesture
+        run: sh scripts/test-bottom-edge-swipe-gesture.sh
+
+      - name: Weather app state and asset preparation
+        run: sh scripts/test-weather-app-asset-preparation.sh
+
+      - name: Remote Control application
+        run: sh scripts/test-remote-control-app.sh

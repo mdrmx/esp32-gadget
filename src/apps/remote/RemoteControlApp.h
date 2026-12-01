@@ -46,7 +46,11 @@ class RemoteControlApp : public Application {
         lastSendSucceeded_(false),
         highlightActive_(false),
         highlightedCommandIndex_(NoCommand),
-        highlightUntilMs_(0) {}
+        highlightUntilMs_(0),
+        touchActive_(false),
+        touchMoved_(false),
+        touchStartX_(0),
+        touchStartY_(0) {}
 
   const char* id() const override {
     return "remote";
@@ -69,10 +73,48 @@ class RemoteControlApp : public Application {
     }
 
     active_ = true;
+    touchActive_ = false;
+    touchMoved_ = false;
     highlightActive_ = false;
     highlightedCommandIndex_ = NoCommand;
     redraw(true);
     return true;
+  }
+
+  // Owns the full touch-to-command gesture for this app. The platform
+  // delivers samples only after global gestures and overlays have had first
+  // refusal, so a Remote tap cannot interfere with launcher or Wi-Fi input.
+  void handleInput(const ApplicationInputEvent& event) override {
+    if (!active_) {
+      touchActive_ = false;
+      touchMoved_ = false;
+      return;
+    }
+
+    if (event.touchStarted && event.hasPosition) {
+      touchActive_ = true;
+      touchMoved_ = false;
+      touchStartX_ = event.x;
+      touchStartY_ = event.y;
+    }
+
+    if (touchActive_ && event.touchPresent && event.hasPosition &&
+        (absoluteDifference(event.x, touchStartX_) > 12 ||
+         absoluteDifference(event.y, touchStartY_) > 12)) {
+      touchMoved_ = true;
+    }
+
+    if (touchActive_ && event.touchReleased) {
+      if (!touchMoved_) {
+        handleTap(
+            touchStartX_,
+            touchStartY_,
+            event.displayWidth,
+            event.displayHeight);
+      }
+      touchActive_ = false;
+      touchMoved_ = false;
+    }
   }
 
   // The platform manager calls update() once per loop. The press highlight is
@@ -96,12 +138,14 @@ class RemoteControlApp : public Application {
 
   void end() override {
     active_ = false;
+    touchActive_ = false;
+    touchMoved_ = false;
     highlightActive_ = false;
     highlightedCommandIndex_ = NoCommand;
   }
 
-  // Called by the platform touch sampler on touch release. A valid tap sends
-  // its command and starts a short, temporary visual press acknowledgement.
+  // Executes a validated logical tap and starts the temporary visual press
+  // acknowledgement. The application input handler is the normal entry point.
   bool handleTap(
       int x,
       int y,
@@ -177,6 +221,15 @@ class RemoteControlApp : public Application {
   bool highlightActive_;
   uint8_t highlightedCommandIndex_;
   uint32_t highlightUntilMs_;
+  bool touchActive_;
+  bool touchMoved_;
+  int16_t touchStartX_;
+  int16_t touchStartY_;
+
+  static int absoluteDifference(int left, int right) {
+    const int difference = left - right;
+    return difference < 0 ? -difference : difference;
+  }
 
   void redraw(
       bool fullRedraw,

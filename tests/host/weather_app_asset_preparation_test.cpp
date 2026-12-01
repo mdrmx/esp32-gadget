@@ -14,6 +14,9 @@ static bool connected = false;
 static bool connectionPending = true;
 static bool locationAvailable = true;
 static LocationSnapshotStore locationSnapshot;
+static int applicationInputCalls = 0;
+static int lastApplicationInputX = 0;
+static int lastApplicationInputY = 0;
 
 static void record(char event) {
   if (eventCount < sizeof(events) - 1) {
@@ -40,6 +43,11 @@ static void resetEnvironment() {
 }
 
 static void processInput() { record('I'); }
+static void handleApplicationInput(const ApplicationInputEvent& event) {
+  ++applicationInputCalls;
+  lastApplicationInputX = event.x;
+  lastApplicationInputY = event.y;
+}
 static uint32_t millisNow() { return clockMs; }
 
 static bool isConnectionPending() { return connectionPending; }
@@ -67,6 +75,7 @@ static void refreshStarted() { record('X'); }
 static WeatherApp::Hooks makeHooks(bool includeAssetHook = true) {
   WeatherApp::Hooks hooks;
   hooks.processInput = processInput;
+  hooks.handleInput = handleApplicationInput;
   hooks.millisNow = millisNow;
   hooks.connectionPending = isConnectionPending;
   hooks.isConnected = isConnected;
@@ -391,7 +400,132 @@ static bool testWeatherRefreshPreparesAssetsAndRetainsStaleWeather() {
   return app.isReady();
 }
 
+static bool testInputEventsAreForwardedOnlyWhileWeatherIsActive() {
+  resetEnvironment();
+  applicationInputCalls = 0;
+  lastApplicationInputX = 0;
+  lastApplicationInputY = 0;
+
+  WeatherApp app;
+  if (!app.configure(makeHooks()) || !app.begin()) {
+    fprintf(stderr, "FAIL: input-forwarding app startup\n");
+    return false;
+  }
+
+  ApplicationInputEvent event;
+  event.x = 123;
+  event.y = 45;
+  event.hasPosition = true;
+  app.handleInput(event);
+  if (applicationInputCalls != 1 ||
+      lastApplicationInputX != 123 ||
+      lastApplicationInputY != 45) {
+    fprintf(stderr, "FAIL: WeatherApp did not forward the active input event\n");
+    return false;
+  }
+
+  app.end();
+  app.handleInput(event);
+  if (applicationInputCalls != 1) {
+    fprintf(stderr, "FAIL: suspended WeatherApp accepted an input event\n");
+    return false;
+  }
+  return true;
+}
+
+static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
+  resetEnvironment();
+
+  WeatherApp app;
+  if (!app.configure(makeHooks()) || !app.begin()) {
+    fprintf(stderr, "FAIL: Weather-owned state app startup\n");
+    return false;
+  }
+
+  app.viewState().currentTab = 1;
+  app.viewState().forecastGraphView = true;
+  app.viewState().scroll.weatherMetricOffset = 2;
+  app.viewState().scroll.forecastOffset = 3;
+  app.viewState().scroll.forecastGraphOffset = 4;
+  app.viewState().scroll.forecastGraphScrollPixels = 185;
+
+  app.inputState().metricsTouchDragActive = true;
+  app.inputState().forecastTouchDragActive = true;
+  app.inputState().forecastGraphTouchOwned = true;
+  app.inputState().forecastGraphDragActive = true;
+  app.inputState().forecastControlTouch = 4;
+  if (!app.inputState().interactionArbiter.claim(InteractionOwner::MetricPanel)) {
+    fprintf(stderr, "FAIL: Weather interaction arbiter claim\n");
+    return false;
+  }
+
+  uint8_t* png = static_cast<uint8_t*>(malloc(9));
+  if (png == nullptr) {
+    fprintf(stderr, "FAIL: Weather icon test allocation\n");
+    return false;
+  }
+  memset(png, 0, 9);
+  png[0] = 0x89;
+  png[1] = 0x50;
+  png[2] = 0x4E;
+  png[3] = 0x47;
+  if (!app.assetCache().store("01d", png, 9)) {
+    free(png);
+    fprintf(stderr, "FAIL: Weather app did not accept a valid cached icon\n");
+    return false;
+  }
+
+  app.suspend();
+  if (app.inputState().metricsTouchDragActive ||
+      app.inputState().forecastTouchDragActive ||
+      app.inputState().forecastGraphTouchOwned ||
+      app.inputState().forecastGraphDragActive ||
+      app.inputState().forecastControlTouch != 0 ||
+      app.inputState().interactionArbiter.owner() != InteractionOwner::None) {
+    fprintf(stderr, "FAIL: Weather suspend retained transient touch/gesture state\n");
+    return false;
+  }
+  if (app.viewState().currentTab != 1 ||
+      !app.viewState().forecastGraphView ||
+      app.viewState().scroll.weatherMetricOffset != 2 ||
+      app.viewState().scroll.forecastOffset != 3 ||
+      app.viewState().scroll.forecastGraphOffset != 4 ||
+      app.viewState().scroll.forecastGraphScrollPixels != 185 ||
+      !app.assetCache().contains("01d")) {
+    fprintf(stderr, "FAIL: Weather suspend discarded app-owned state/cache\n");
+    return false;
+  }
+
+  if (!app.resume()) {
+    fprintf(stderr, "FAIL: Weather app resume failed\n");
+    return false;
+  }
+  if (app.inputState().metricsTouchDragActive ||
+      app.inputState().forecastTouchDragActive ||
+      app.inputState().forecastGraphTouchOwned ||
+      app.inputState().forecastGraphDragActive ||
+      app.inputState().forecastControlTouch != 0) {
+    fprintf(stderr, "FAIL: Weather resume restored stale touch/gesture state\n");
+    return false;
+  }
+  if (app.viewState().currentTab != 1 ||
+      !app.viewState().forecastGraphView ||
+      app.viewState().scroll.weatherMetricOffset != 2 ||
+      app.viewState().scroll.forecastOffset != 3 ||
+      app.viewState().scroll.forecastGraphOffset != 4 ||
+      app.viewState().scroll.forecastGraphScrollPixels != 185 ||
+      !app.assetCache().contains("01d")) {
+    fprintf(stderr, "FAIL: Weather resume did not retain app-owned state/cache\n");
+    return false;
+  }
+
+  app.suspend();
+  return true;
+}
+
 int main() {
+  if (!testInputEventsAreForwardedOnlyWhileWeatherIsActive()) return EXIT_FAILURE;
+  if (!testWeatherOwnsViewAndAssetStateAcrossSuspendResume()) return EXIT_FAILURE;
   if (!testStartupAdvancesWithoutWaitingForConnection()) return EXIT_FAILURE;
   if (!testUnavailableNetworkFallsBackWithoutWaiting()) return EXIT_FAILURE;
   if (!testWeatherWaitsForPlatformSnapshotWithoutStartingAcquisition()) return EXIT_FAILURE;

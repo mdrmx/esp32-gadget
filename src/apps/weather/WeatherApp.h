@@ -5,6 +5,9 @@
 
 #include "../Application.h"
 #include "../../services/LocationSnapshot.h"
+#include "WeatherViewState.h"
+#include "WeatherAssetCache.h"
+#include "WeatherInputState.h"
 
 // Coordinates the Weather application's startup, update cadence and recurring
 // work. Connectivity is platform-owned; Weather observes shared link state but
@@ -32,6 +35,7 @@ class WeatherApp : public Application {
 
   struct Hooks {
     void (*processInput)();
+    void (*handleInput)(const ApplicationInputEvent&);
     uint32_t (*millisNow)();
 
     // ConnectivityManager remains owned and advanced by the platform.
@@ -59,6 +63,7 @@ class WeatherApp : public Application {
 
     Hooks()
         : processInput(nullptr),
+          handleInput(nullptr),
           millisNow(nullptr),
           connectionPending(nullptr),
           isConnected(nullptr),
@@ -90,6 +95,34 @@ class WeatherApp : public Application {
 
   const char* id() const override {
     return "weather";
+  }
+
+  // Persistent, Weather-owned presentation state and decoded icon cache.
+  // Platform adapters may borrow these through the app while it is registered.
+  WeatherViewState& viewState() {
+    return viewState_;
+  }
+
+  const WeatherViewState& viewState() const {
+    return viewState_;
+  }
+
+  WeatherAssetCache& assetCache() {
+    return assetCache_;
+  }
+
+  const WeatherAssetCache& assetCache() const {
+    return assetCache_;
+  }
+
+  // Transient touch/gesture ownership stays with Weather and is reset when
+  // the app leaves the foreground.
+  WeatherInputState& inputState() {
+    return inputState_;
+  }
+
+  const WeatherInputState& inputState() const {
+    return inputState_;
   }
 
   // Bind long-lived platform adapters before registering the application.
@@ -187,6 +220,15 @@ class WeatherApp : public Application {
   // Compatibility convenience for existing callers and focused app tests.
   bool begin(const Hooks& hooks) {
     return configure(hooks) && begin();
+  }
+
+  // Receives normalised samples only while Weather is the foreground app.
+  // The sketch adapter currently owns the legacy detailed Weather gesture
+  // policy; this boundary lets that policy move behind Weather incrementally.
+  void handleInput(const ApplicationInputEvent& event) override {
+    if (active_ && hooks_.handleInput != nullptr) {
+      hooks_.handleInput(event);
+    }
   }
 
   // Called from the device loop while Weather is active. Platform connectivity,
@@ -305,6 +347,7 @@ class WeatherApp : public Application {
   // Re-entering begin() resumes this state against the live platform services.
   void end() override {
     active_ = false;
+    inputState_.reset();
   }
 
   bool isActive() const {
@@ -379,6 +422,9 @@ class WeatherApp : public Application {
   }
 
   Hooks hooks_;
+  WeatherViewState viewState_;
+  WeatherAssetCache assetCache_;
+  WeatherInputState inputState_;
   uint32_t refreshIntervalMs_;
   uint32_t lastRefreshMs_;
   State state_;

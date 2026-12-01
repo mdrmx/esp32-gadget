@@ -21,7 +21,10 @@ class FakeApplication : public Application {
         beginResult_(beginResult),
         beginCalls_(0),
         updateCalls_(0),
-        endCalls_(0) {}
+        endCalls_(0),
+        inputCalls_(0),
+        lastInputX_(0),
+        lastInputY_(0) {}
 
   const char* id() const override {
     return applicationId_;
@@ -30,6 +33,12 @@ class FakeApplication : public Application {
   bool begin() override {
     ++beginCalls_;
     return beginResult_;
+  }
+
+  void handleInput(const ApplicationInputEvent& event) override {
+    ++inputCalls_;
+    lastInputX_ = event.x;
+    lastInputY_ = event.y;
   }
 
   void update() override {
@@ -51,6 +60,9 @@ class FakeApplication : public Application {
   int beginCalls() const { return beginCalls_; }
   int updateCalls() const { return updateCalls_; }
   int endCalls() const { return endCalls_; }
+  int inputCalls() const { return inputCalls_; }
+  int lastInputX() const { return lastInputX_; }
+  int lastInputY() const { return lastInputY_; }
 
  private:
   const char* applicationId_;
@@ -58,6 +70,9 @@ class FakeApplication : public Application {
   int beginCalls_;
   int updateCalls_;
   int endCalls_;
+  int inputCalls_;
+  int lastInputX_;
+  int lastInputY_;
 };
 
 static bool testRegistrationIsBoundedAndRejectsDuplicateIds() {
@@ -133,6 +148,15 @@ static bool testStartUpdateSwitchAndStopLifecycle() {
 
   CHECK(manager.start("weather"));
   CHECK(manager.activeApplication() == &weather);
+  ApplicationInputEvent input;
+  input.x = 12;
+  input.y = 34;
+  input.hasPosition = true;
+  manager.handleInput(input);
+  CHECK(weather.inputCalls() == 1);
+  CHECK(weather.lastInputX() == 12);
+  CHECK(weather.lastInputY() == 34);
+  CHECK(maps.inputCalls() == 0);
   CHECK(manager.activeId() != nullptr);
   CHECK(strcmp(manager.activeId(), "weather") == 0);
   CHECK(weather.beginCalls() == 1);
@@ -157,6 +181,11 @@ static bool testStartUpdateSwitchAndStopLifecycle() {
   CHECK(weather.endCalls() == 1);
   CHECK(maps.beginCalls() == 1);
   CHECK(manager.activeApplication() == &maps);
+  manager.handleInput(input);
+  CHECK(weather.inputCalls() == 1);
+  CHECK(maps.inputCalls() == 1);
+  CHECK(maps.lastInputX() == 12);
+  CHECK(maps.lastInputY() == 34);
   manager.update();
   CHECK(weather.updateCalls() == 1);
   CHECK(maps.updateCalls() == 1);
@@ -495,10 +524,95 @@ static bool testWeatherAppWaitsForPlatformConnectionWhenOffline() {
   return true;
 }
 
+class LifecycleProbeApplication : public Application {
+ public:
+  explicit LifecycleProbeApplication(const char* id)
+      : id_(id), active_(false), beginCalls_(0), resumeCalls_(0),
+        suspendCalls_(0), endCalls_(0) {}
+
+  const char* id() const override { return id_; }
+
+  bool begin() override {
+    ++beginCalls_;
+    active_ = true;
+    return true;
+  }
+
+  bool resume() override {
+    ++resumeCalls_;
+    active_ = true;
+    return true;
+  }
+
+  void suspend() override {
+    ++suspendCalls_;
+    active_ = false;
+  }
+
+  void update() override {}
+
+  void end() override {
+    ++endCalls_;
+    active_ = false;
+  }
+
+  int beginCalls() const { return beginCalls_; }
+  int resumeCalls() const { return resumeCalls_; }
+  int suspendCalls() const { return suspendCalls_; }
+  int endCalls() const { return endCalls_; }
+  bool isActive() const { return active_; }
+
+ private:
+  const char* id_;
+  bool active_;
+  int beginCalls_;
+  int resumeCalls_;
+  int suspendCalls_;
+  int endCalls_;
+};
+
+static bool testManagerUsesBeginOnceThenResumeAndSuspend() {
+  ApplicationManager manager;
+  LifecycleProbeApplication weather("weather");
+  LifecycleProbeApplication remote("remote");
+
+  CHECK(manager.registerApplication(weather));
+  CHECK(manager.registerApplication(remote));
+  CHECK(manager.start("weather"));
+  CHECK(weather.beginCalls() == 1);
+  CHECK(weather.resumeCalls() == 0);
+  CHECK(weather.isActive());
+
+  CHECK(manager.switchTo("remote"));
+  CHECK(weather.suspendCalls() == 1);
+  CHECK(weather.endCalls() == 0);
+  CHECK(remote.beginCalls() == 1);
+  CHECK(remote.isActive());
+
+  CHECK(manager.switchTo("weather"));
+  CHECK(remote.suspendCalls() == 1);
+  CHECK(remote.endCalls() == 0);
+  CHECK(weather.beginCalls() == 1);
+  CHECK(weather.resumeCalls() == 1);
+  CHECK(weather.isActive());
+
+  CHECK(manager.stopActive());
+  CHECK(weather.suspendCalls() == 2);
+  CHECK(weather.endCalls() == 0);
+  CHECK(!weather.isActive());
+
+  CHECK(manager.start("remote"));
+  CHECK(remote.beginCalls() == 1);
+  CHECK(remote.resumeCalls() == 1);
+  CHECK(remote.isActive());
+  return true;
+}
+
 int main() {
   if (!testRegistrationIsBoundedAndRejectsDuplicateIds()) return EXIT_FAILURE;
   if (!testChangingRegisteredIdToNullIsSafe()) return EXIT_FAILURE;
   if (!testStartUpdateSwitchAndStopLifecycle()) return EXIT_FAILURE;
+  if (!testManagerUsesBeginOnceThenResumeAndSuspend()) return EXIT_FAILURE;
   if (!testFailedSwitchRestoresPreviousApplication()) return EXIT_FAILURE;
   if (!testLauncherControllerSelectsAndRestoresApplications()) return EXIT_FAILURE;
   if (!testWeatherAppResumesWithoutReconnectingWhenOnline()) return EXIT_FAILURE;
