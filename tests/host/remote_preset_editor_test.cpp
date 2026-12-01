@@ -74,15 +74,24 @@ static void tapHexKey(TestEditor& editor, uint8_t row, uint8_t column) {
 }
 
 static void addText(TestEditor& editor, const char* value) {
+  bool shifted = false;
   for (const char* cursor = value; *cursor != '\0'; ++cursor) {
     const char key = *cursor;
+    const bool uppercase = key >= 'A' && key <= 'Z';
+    if (uppercase != shifted) {
+      tap(editor, 32, TestEditor::TextFunctionTop + 10);
+      shifted = uppercase;
+    }
+    const char lookup = uppercase
+        ? static_cast<char>(key + ('a' - 'A'))
+        : key;
     const char* rows[] = {
       "1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm.,-"
     };
     bool found = false;
     for (uint8_t row = 0; row < 4 && !found; ++row) {
       for (uint8_t column = 0; column < 10; ++column) {
-        if (rows[row][column] == key) {
+        if (rows[row][column] == lookup) {
           tapTextKey(editor, row, column);
           found = true;
           break;
@@ -90,6 +99,9 @@ static void addText(TestEditor& editor, const char* value) {
       }
     }
     CHECK(found);
+  }
+  if (shifted) {
+    tap(editor, 32, TestEditor::TextFunctionTop + 10);
   }
 }
 

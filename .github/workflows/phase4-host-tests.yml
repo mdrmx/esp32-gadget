@@ -17,6 +17,7 @@ on:
       - "phase4/08-app-lifecycle-specialisation"
       - "phase4/09-remote-presets-foundation"
       - "phase4/10-remote-preset-integration"
+      - "phase4/11-remote-preset-editor"
 
 permissions:
   contents: read
@@ -53,3 +54,6 @@ jobs:
 
       - name: Remote preset store
         run: sh scripts/test-remote-preset-store.sh
+
+      - name: Remote preset editor
+        run: sh scripts/test-remote-preset-editor.sh
