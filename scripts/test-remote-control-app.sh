@@ -21,6 +21,21 @@ if ! grep -Fq '#include <IRremote.hpp>' \
   exit 1
 fi
 
+# Remote Control uses the fixed captured catalogue and only transmits. Do not
+# re-enable continuous receive sampling in the application platform loop.
+if grep -Fq 'IrReceiver.begin' "$ROOT_DIR/src/services/IrTransceiverService.cpp" || \
+    grep -Fq 'irTransceiverService.update()' "$ROOT_DIR/weatherDashboard.ino"; then
+  echo "FAIL: Remote Control must not start or poll the background IR receiver"
+  exit 1
+fi
+if ! grep -Fq '#define NO_LED_SEND_FEEDBACK_CODE' \
+    "$ROOT_DIR/src/services/IrTransceiverService.cpp" || \
+    ! grep -Fq 'IrSender.begin(TransmitterPin)' \
+    "$ROOT_DIR/src/services/IrTransceiverService.cpp"; then
+  echo "FAIL: IRremote 4.7.x sender must use the no-feedback configuration and one-argument begin"
+  exit 1
+fi
+
 CXX="${CXX:-g++}"
 "$CXX" -std=c++11 -Wall -Wextra -Werror -pedantic \
   -DNDEBUG \
