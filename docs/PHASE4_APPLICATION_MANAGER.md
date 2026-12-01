@@ -1,6 +1,6 @@
 # Phase 4 — Application Manager and lifecycle
 
-**Status (2026-12-01):** Lifecycle/launcher work through PR #66 and global P1 location coordination (PR #67) are merged into `main`. The Remote Control second-app branch now compiles/uploads on ESP32-S3 (latest supplied build: 1,240,454 bytes program storage, 102,076 bytes global dynamic memory; flash hash verified). The user confirms touch and app interaction work again, all 15 commands control the TV, and the incremental-redraw issue is resolved. Current refinement: give the pressed button a 120 ms post-release highlight, remove the command-status footer, and keep updates limited to the affected button cells. Host tests and physical verification of this latest UI refinement remain outstanding.
+**Status (2026-12-01):** Lifecycle/launcher work through PR #66 and global P1 location coordination (PR #67) are merged into `main`. The Remote Control second-app implementation is complete on `phase4/06-remote-control-app`. The strict C++11 `RemoteControlApp` host suite passes, and the user confirms final firmware upload and successful physical validation on the Waveshare ESP32-S3. Touch remains responsive, all 15 IR commands work, the 120 ms post-release highlight clears correctly, the sent-command footer and divider are absent, and button updates remain incremental. The Remote Control validation gate is closed; this branch is ready for PR review.
 **Base:** PR #62 merge `bf4e0120d3be330f5b4113aa5e80bb3ff3eb9f14`; launcher PR #63 merge `0af82bf94d2419f8d59be9aecb1d13f67e5d10c`.  
 **Goal:** Give the platform one bounded, transport- and hardware-neutral way to register, start, update, switch and stop applications.
 
@@ -67,7 +67,7 @@ This is a presentation/catalogue preparation step only; it does not yet validate
 
 ## Second application — Remote Control (branch `phase4/06-remote-control-app`)
 
-**Status:** The implementation is present on this branch. Host tests are added but have not yet been reported as run; Arduino IDE Verify/upload and integrated device validation remain pending.
+**Status:** Complete on `phase4/06-remote-control-app`. `sh scripts/test-remote-control-app.sh` passes under strict C++11 warnings. The user confirms final firmware upload and physical validation on the Waveshare ESP32-S3; the Remote Control validation gate is closed.
 
 Remote Control is the second registered application, using the existing launcher tile and stable application ID `remote`. The integration deliberately keeps IR hardware at platform level:
 
@@ -78,7 +78,7 @@ Remote Control is the second registered application, using the existing launcher
 - `RemoteControlLayout` and `RemoteControlRenderer` define a 3×5 touch remote on the 320×240 panel. A tap sends one command; movement beyond the tap threshold is ignored. The full remote screen is drawn on app entry or explicit display restoration only. Button taps and highlight expiry repaint only the affected button cells; there is no command-status footer. The button highlight remains for 120 ms after release, then clears through the normal app update loop without blocking touch or other platform services. The shared platform header, clock, Wi-Fi indicator, location worker and connectivity services remain platform-owned. The platform Wi-Fi overlay restores the foreground app (Remote) when it closes; a weather refresh requested while Remote or the launcher is foregrounded is retained until Weather resumes.
 - This first app slice uses the fixed captured command set. User-created remotes, persistent command editing, raw-code learning and repeat/hold behaviour are not implemented yet.
 
-The strict C++11 host runner is `sh scripts/test-remote-control-app.sh`. It covers the IRremote translation-unit boundary, transmit-only service boundary (no receiver start or platform polling), all 15 catalogue values, hitbox uniqueness/gaps, app lifecycle and dispatch, momentary highlight feedback including millis rollover, and Weather ↔ Remote selection. The user confirms the transmit-only firmware now restores touch and all 15 on-screen commands control the TV; the previous full-screen redraw issue is also confirmed resolved. The latest uploaded build log reports 1,240,454 bytes program storage and 102,076 bytes global dynamic memory with flash hash verified. The present UI refinement removes the sent-command footer and clears the pressed-button highlight 120 ms after release. Run the strict host suite and then a brief physical check of that timing and the footer removal. The user's standalone receiver/transmitter tests and captured command replay remain confirmed; do not repeat them for this UI-only change.
+The strict C++11 host runner is `sh scripts/test-remote-control-app.sh`; the user ran it and reported `RemoteControlApp tests passed.` It covers the IRremote translation-unit boundary, transmit-only service boundary (no receiver start or platform polling), all 15 catalogue values, hitbox uniqueness/gaps, app lifecycle and dispatch, momentary highlight feedback including `millis()` rollover, and Weather ↔ Remote selection. The user confirms final firmware upload and successful physical validation of the completed Remote Control UI, including responsive touch, all 15 IR commands, the 120 ms post-release highlight, footer removal and incremental redraw. The earlier supplied build log (before the final UI-only refinement) reported 1,240,454 bytes program storage and 102,076 bytes global dynamic memory with flash hash verified; those figures are retained as historical measurements and are not attributed to the final firmware. The standalone receiver/transmitter tests and captured command replay also remain confirmed.
 
 ## Shared platform location — revised Phase 4 priority
 
@@ -111,7 +111,7 @@ The P1 implementation and acceptance record are in [PHASE4_LOCATION_COORDINATION
 
 ## Scope deliberately deferred
 
-- Verify the new Remote Control app on hardware and confirm multi-app switching and shared-service continuity before considering this second-app slice complete.
+- Review and merge the validated Remote Control second-app slice through its pull request; its focused host and physical validation gate is closed.
 - Move remaining sketch-owned Weather aliases, presentation state and Weather-specific input fully behind the Weather boundary.
 - Define more detailed state preservation and suspend/resume policy for longer-lived apps.
 - Add user-defined remotes, persistent command editing, raw timing capture/learning and configurable repeat/hold behaviour after the fixed command set is proven in the app.
@@ -136,9 +136,8 @@ Validation completed on `refinement/phase4-cleanup` (user-confirmed 2026-11-27):
 
 ## Remaining Phase 4 validation and development
 
-- Run `sh scripts/test-remote-control-app.sh` and the existing ApplicationManager/launcher/gesture/Weather host suites on the new branch.
-- Run Arduino IDE Verify/upload, then validate the Remote launcher tile, app start/end/resume, all 15 IR commands and Weather ↔ Remote switching on the Waveshare device.
-- Confirm the platform IR receiver does not interfere with transmission and that the clock, Wi-Fi, connectivity and boot-time location service continue across app switches.
+- The focused Remote Control host suite, final firmware upload and physical validation are complete on this branch; see the validation record above.
+- The existing ApplicationManager, launcher, gesture and Weather host suites have prior passing results on the refinement baseline; rerun them on this branch if desired as an additional regression check, but they are not recorded as rerun for this validation close-out.
 - Continue moving remaining Weather-specific sketch state and compatibility aliases behind the Weather application boundary.
 - Refine state-preservation and suspend/resume policy for longer-lived applications.
 - Keep location tracking sessions, GNSS integration and Maps paused until the GNSS module is available.
