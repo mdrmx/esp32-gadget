@@ -17,16 +17,15 @@ static void check(bool condition, const char* expression, int line) {
 
 struct FakeRemotePlatform {
   bool serviceReady;
+  uint32_t nowMs;
   int sendCalls;
   uint8_t lastSentIndex;
   int drawCalls;
-  uint8_t lastDrawIndex;
-  bool lastDrawHasCommand;
-  bool lastDrawSucceeded;
-  bool lastDrawServiceReady;
+  uint8_t lastDrawHighlightedIndex;
+  bool lastDrawHighlightActive;
   bool lastDrawFullRedraw;
   uint8_t previousDrawIndex;
-  bool previousDrawHadCommand;
+  bool previousDrawHadHighlight;
 };
 
 static FakeRemotePlatform platformState;
@@ -41,28 +40,29 @@ static bool sendCommand(uint8_t commandIndex) {
   return platformState.serviceReady;
 }
 
+static uint32_t millisNow() {
+  return platformState.nowMs;
+}
+
 static void drawRemote(
-    uint8_t lastCommandIndex,
-    bool hasLastCommand,
-    bool lastSendSucceeded,
-    bool ready,
+    uint8_t highlightedCommandIndex,
+    bool highlightActive,
     bool fullRedraw,
     uint8_t previousCommandIndex,
-    bool hadPreviousCommand) {
+    bool hadPreviousHighlight) {
   ++platformState.drawCalls;
-  platformState.lastDrawIndex = lastCommandIndex;
-  platformState.lastDrawHasCommand = hasLastCommand;
-  platformState.lastDrawSucceeded = lastSendSucceeded;
-  platformState.lastDrawServiceReady = ready;
+  platformState.lastDrawHighlightedIndex = highlightedCommandIndex;
+  platformState.lastDrawHighlightActive = highlightActive;
   platformState.lastDrawFullRedraw = fullRedraw;
   platformState.previousDrawIndex = previousCommandIndex;
-  platformState.previousDrawHadCommand = hadPreviousCommand;
+  platformState.previousDrawHadHighlight = hadPreviousHighlight;
 }
 
 static RemoteControlApp::Hooks makeHooks() {
   RemoteControlApp::Hooks hooks;
   hooks.serviceReady = serviceReady;
   hooks.sendCommand = sendCommand;
+  hooks.millisNow = millisNow;
   hooks.draw = drawRemote;
   return hooks;
 }
@@ -118,15 +118,14 @@ static bool testEveryLayoutCellMapsToExactlyOneCommand() {
   return true;
 }
 
-static bool testApplicationLifecycleAndCommandDispatch() {
+static bool testTemporaryReleaseHighlightAndCommandDispatch() {
   platformState.serviceReady = true;
+  platformState.nowMs = 1000;
   platformState.sendCalls = 0;
   platformState.lastSentIndex = RemoteControlApp::NoCommand;
   platformState.drawCalls = 0;
-  platformState.lastDrawIndex = RemoteControlApp::NoCommand;
-  platformState.lastDrawHasCommand = false;
-  platformState.lastDrawSucceeded = false;
-  platformState.lastDrawServiceReady = false;
+  platformState.lastDrawHighlightedIndex = RemoteControlApp::NoCommand;
+  platformState.lastDrawHighlightActive = false;
 
   RemoteControlApp app;
   CHECK(app.id() != nullptr);
@@ -136,8 +135,7 @@ static bool testApplicationLifecycleAndCommandDispatch() {
   CHECK(app.isActive());
   CHECK(platformState.drawCalls == 1);
   CHECK(platformState.lastDrawFullRedraw);
-  CHECK(!platformState.lastDrawHasCommand);
-  CHECK(platformState.lastDrawServiceReady);
+  CHECK(!platformState.lastDrawHighlightActive);
 
   RemoteControlLayout::Rect bounds;
   CHECK(RemoteControlLayout::buttonBounds(11, 320, 240, bounds));
@@ -151,12 +149,32 @@ static bool testApplicationLifecycleAndCommandDispatch() {
   CHECK(app.lastSendSucceeded());
   CHECK(platformState.drawCalls == 2);
   CHECK(!platformState.lastDrawFullRedraw);
-  CHECK(!platformState.previousDrawHadCommand);
-  CHECK(platformState.lastDrawHasCommand);
-  CHECK(platformState.lastDrawSucceeded);
-  CHECK(platformState.lastDrawIndex == 11);
+  CHECK(!platformState.previousDrawHadHighlight);
+  CHECK(platformState.lastDrawHighlightActive);
+  CHECK(platformState.lastDrawHighlightedIndex == 11);
+  CHECK(app.isHighlightActive());
 
-  // A subsequent command must repaint only the old and new selection states.
+  // The colour remains briefly after release, then only that button is reset.
+  platformState.nowMs = 1000 + RemoteControlApp::ButtonHighlightDurationMs - 1;
+  app.update();
+  CHECK(platformState.drawCalls == 2);
+  CHECK(app.isHighlightActive());
+
+  platformState.nowMs = 1000 + RemoteControlApp::ButtonHighlightDurationMs;
+  app.update();
+  CHECK(platformState.drawCalls == 3);
+  CHECK(!platformState.lastDrawFullRedraw);
+  CHECK(platformState.previousDrawIndex == 11);
+  CHECK(platformState.previousDrawHadHighlight);
+  CHECK(platformState.previousDrawIndex == 11);
+  CHECK(!platformState.lastDrawHighlightActive);
+  CHECK(!app.isHighlightActive());
+  CHECK(app.hasLastCommand());
+  CHECK(app.lastCommandIndex() == 11);
+
+  // A new tap while another button is highlighted restores the old button and
+  // highlights only the newly pressed one.
+  platformState.nowMs = 2000;
   RemoteControlLayout::Rect nextBounds;
   CHECK(RemoteControlLayout::buttonBounds(4, 320, 240, nextBounds));
   CHECK(app.handleTap(
@@ -165,35 +183,79 @@ static bool testApplicationLifecycleAndCommandDispatch() {
       320, 240));
   CHECK(platformState.sendCalls == 2);
   CHECK(platformState.lastSentIndex == 4);
-  CHECK(platformState.drawCalls == 3);
+  CHECK(platformState.drawCalls == 4);
   CHECK(!platformState.lastDrawFullRedraw);
-  CHECK(platformState.previousDrawHadCommand);
-  CHECK(platformState.previousDrawIndex == 11);
-  CHECK(platformState.lastDrawIndex == 4);
-  CHECK(platformState.lastDrawSucceeded);
+  CHECK(!platformState.previousDrawHadHighlight);
+  CHECK(platformState.lastDrawHighlightActive);
+  CHECK(platformState.lastDrawHighlightedIndex == 4);
+
+  platformState.nowMs = 2050;
+  CHECK(app.handleTap(
+      bounds.x + bounds.width / 2,
+      bounds.y + bounds.height / 2,
+      320, 240));
+  CHECK(platformState.sendCalls == 3);
+  CHECK(platformState.drawCalls == 5);
+  CHECK(platformState.previousDrawHadHighlight);
+  CHECK(platformState.previousDrawIndex == 4);
+  CHECK(platformState.lastDrawHighlightActive);
+  CHECK(platformState.lastDrawHighlightedIndex == 11);
 
   CHECK(!app.handleTap(109, 50, 320, 240));
-  CHECK(platformState.sendCalls == 2);
+  CHECK(platformState.sendCalls == 3);
 
-  app.update();
-  CHECK(app.isActive());
   app.end();
   CHECK(!app.isActive());
+  CHECK(!app.isHighlightActive());
   CHECK(!app.handleTap(
       bounds.x + bounds.width / 2,
       bounds.y + bounds.height / 2,
       320, 240));
-  CHECK(platformState.sendCalls == 2);
+  CHECK(platformState.sendCalls == 3);
 
   CHECK(app.begin());
   CHECK(app.isActive());
-  CHECK(platformState.drawCalls == 3);
+  CHECK(platformState.drawCalls == 6);
   CHECK(platformState.lastDrawFullRedraw);
-  CHECK(platformState.lastDrawHasCommand);
+  CHECK(!platformState.lastDrawHighlightActive);
+  CHECK(app.hasLastCommand());
   CHECK(app.lastCommandIndex() == 11);
   return true;
 }
 
+static bool testHighlightDeadlineAcrossMillisRollover() {
+  platformState.serviceReady = true;
+  platformState.nowMs = 0xFFFFFFC0UL;
+  platformState.sendCalls = 0;
+  platformState.drawCalls = 0;
+
+  RemoteControlApp app;
+  CHECK(app.configure(makeHooks()));
+  CHECK(app.begin());
+
+  RemoteControlLayout::Rect bounds;
+  CHECK(RemoteControlLayout::buttonBounds(2, 320, 240, bounds));
+  CHECK(app.handleTap(
+      bounds.x + bounds.width / 2,
+      bounds.y + bounds.height / 2,
+      320, 240));
+  CHECK(app.isHighlightActive());
+  const int drawsAfterTap = platformState.drawCalls;
+
+  platformState.nowMs =
+      0xFFFFFFC0UL + RemoteControlApp::ButtonHighlightDurationMs - 1;
+  app.update();
+  CHECK(platformState.drawCalls == drawsAfterTap);
+  CHECK(app.isHighlightActive());
+
+  platformState.nowMs =
+      0xFFFFFFC0UL + RemoteControlApp::ButtonHighlightDurationMs;
+  app.update();
+  CHECK(platformState.drawCalls == drawsAfterTap + 1);
+  CHECK(!app.isHighlightActive());
+  CHECK(platformState.previousDrawHadHighlight);
+  return true;
+}
 
 class FakeWeatherApplication : public Application {
  public:
@@ -231,6 +293,7 @@ class FakeWeatherApplication : public Application {
 
 static bool testLauncherSwitchesBetweenWeatherAndRemote() {
   platformState.serviceReady = true;
+  platformState.nowMs = 3000;
   platformState.sendCalls = 0;
   platformState.drawCalls = 0;
 
@@ -278,12 +341,13 @@ static bool testLauncherSwitchesBetweenWeatherAndRemote() {
   CHECK(manager.activeApplication() == &weather);
   CHECK(weather.isActive());
   CHECK(weather.beginCalls() == 2);
-  CHECK(remote.isActive() == false);
+  CHECK(!remote.isActive());
   return true;
 }
 
-static bool testUnavailableServiceReportsFailedSendWithoutCallingHardware() {
+static bool testUnavailableServiceStillGivesTemporaryPressFeedback() {
   platformState.serviceReady = false;
+  platformState.nowMs = 4000;
   platformState.sendCalls = 0;
   platformState.drawCalls = 0;
 
@@ -300,17 +364,18 @@ static bool testUnavailableServiceReportsFailedSendWithoutCallingHardware() {
   CHECK(platformState.sendCalls == 0);
   CHECK(app.hasLastCommand());
   CHECK(!app.lastSendSucceeded());
-  CHECK(!platformState.lastDrawServiceReady);
-  CHECK(!platformState.lastDrawSucceeded);
+  CHECK(platformState.lastDrawHighlightActive);
+  CHECK(app.isHighlightActive());
   return true;
 }
 
 int main() {
   if (!testCapturedCommandCatalog()) return EXIT_FAILURE;
   if (!testEveryLayoutCellMapsToExactlyOneCommand()) return EXIT_FAILURE;
-  if (!testApplicationLifecycleAndCommandDispatch()) return EXIT_FAILURE;
+  if (!testTemporaryReleaseHighlightAndCommandDispatch()) return EXIT_FAILURE;
+  if (!testHighlightDeadlineAcrossMillisRollover()) return EXIT_FAILURE;
   if (!testLauncherSwitchesBetweenWeatherAndRemote()) return EXIT_FAILURE;
-  if (!testUnavailableServiceReportsFailedSendWithoutCallingHardware()) {
+  if (!testUnavailableServiceStillGivesTemporaryPressFeedback()) {
     return EXIT_FAILURE;
   }
 
