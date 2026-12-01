@@ -449,6 +449,16 @@ static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
   app.viewState().scroll.forecastGraphOffset = 4;
   app.viewState().scroll.forecastGraphScrollPixels = 185;
 
+  app.inputState().metricsTouchDragActive = true;
+  app.inputState().forecastTouchDragActive = true;
+  app.inputState().forecastGraphTouchOwned = true;
+  app.inputState().forecastGraphDragActive = true;
+  app.inputState().forecastControlTouch = 4;
+  if (!app.inputState().interactionArbiter.claim(InteractionOwner::MetricPanel)) {
+    fprintf(stderr, "FAIL: Weather interaction arbiter claim\n");
+    return false;
+  }
+
   uint8_t* png = static_cast<uint8_t*>(malloc(9));
   if (png == nullptr) {
     fprintf(stderr, "FAIL: Weather icon test allocation\n");
@@ -466,6 +476,15 @@ static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
   }
 
   app.suspend();
+  if (app.inputState().metricsTouchDragActive ||
+      app.inputState().forecastTouchDragActive ||
+      app.inputState().forecastGraphTouchOwned ||
+      app.inputState().forecastGraphDragActive ||
+      app.inputState().forecastControlTouch != 0 ||
+      app.inputState().interactionArbiter.owner() != InteractionOwner::None) {
+    fprintf(stderr, "FAIL: Weather suspend retained transient touch/gesture state\n");
+    return false;
+  }
   if (app.viewState().currentTab != 1 ||
       !app.viewState().forecastGraphView ||
       app.viewState().scroll.weatherMetricOffset != 2 ||
@@ -479,6 +498,14 @@ static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
 
   if (!app.resume()) {
     fprintf(stderr, "FAIL: Weather app resume failed\n");
+    return false;
+  }
+  if (app.inputState().metricsTouchDragActive ||
+      app.inputState().forecastTouchDragActive ||
+      app.inputState().forecastGraphTouchOwned ||
+      app.inputState().forecastGraphDragActive ||
+      app.inputState().forecastControlTouch != 0) {
+    fprintf(stderr, "FAIL: Weather resume restored stale touch/gesture state\n");
     return false;
   }
   if (app.viewState().currentTab != 1 ||
