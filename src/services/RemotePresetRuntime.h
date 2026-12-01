@@ -2,7 +2,6 @@
 #define ESP32_GADGET_REMOTE_PRESET_RUNTIME_H
 
 #include <stdint.h>
-#include <string.h>
 
 #include "RemoteCommandCatalog.h"
 #include "RemotePresetStore.h"
@@ -22,14 +21,13 @@ class RemotePresetRuntime {
       : store_(store),
         activePreset_(),
         ready_(false) {
-    memset(&activePreset_, 0, sizeof(activePreset_));
   }
 
   // Empty NVS is a normal first-boot state: persist the original catalogue as
   // the active "Default" preset. Corrupt/unsupported records are never replaced.
   Status begin() {
     ready_ = false;
-    memset(&activePreset_, 0, sizeof(activePreset_));
+    activePreset_ = {};
 
     Status status = store_.begin();
     if (status == Status::NotFound) {
@@ -79,7 +77,7 @@ class RemotePresetRuntime {
     }
 
     output.id = catalogueCommand->id;
-    output.label = stored.label[0] != '\0'
+    output.label = stored.label[0] != '\\0'
         ? stored.label
         : catalogueCommand->label;
     output.address = stored.address;
@@ -101,7 +99,7 @@ class RemotePresetRuntime {
     Preset candidate = {};
     if (!store_.getActive(candidate)) {
       ready_ = false;
-      memset(&activePreset_, 0, sizeof(activePreset_));
+      activePreset_ = {};
       return false;
     }
 
