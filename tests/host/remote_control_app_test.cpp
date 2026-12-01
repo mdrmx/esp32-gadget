@@ -242,14 +242,16 @@ static bool testHighlightDeadlineAcrossMillisRollover() {
   CHECK(app.isHighlightActive());
   const int drawsAfterTap = platformState.drawCalls;
 
+  const uint32_t highlightStartMs =
+      static_cast<uint32_t>(0xFFFFFFC0UL);
   platformState.nowMs =
-      0xFFFFFFC0UL + RemoteControlApp::ButtonHighlightDurationMs - 1;
+      highlightStartMs + RemoteControlApp::ButtonHighlightDurationMs - 1U;
   app.update();
   CHECK(platformState.drawCalls == drawsAfterTap);
   CHECK(app.isHighlightActive());
 
   platformState.nowMs =
-      0xFFFFFFC0UL + RemoteControlApp::ButtonHighlightDurationMs;
+      highlightStartMs + RemoteControlApp::ButtonHighlightDurationMs;
   app.update();
   CHECK(platformState.drawCalls == drawsAfterTap + 1);
   CHECK(!app.isHighlightActive());
