@@ -7,6 +7,7 @@
 #include "../../services/LocationSnapshot.h"
 #include "WeatherViewState.h"
 #include "WeatherAssetCache.h"
+#include "WeatherInputState.h"
 
 // Coordinates the Weather application's startup, update cadence and recurring
 // work. Connectivity is platform-owned; Weather observes shared link state but
@@ -112,6 +113,16 @@ class WeatherApp : public Application {
 
   const WeatherAssetCache& assetCache() const {
     return assetCache_;
+  }
+
+  // Transient touch/gesture ownership stays with Weather and is reset when
+  // the app leaves the foreground.
+  WeatherInputState& inputState() {
+    return inputState_;
+  }
+
+  const WeatherInputState& inputState() const {
+    return inputState_;
   }
 
   // Bind long-lived platform adapters before registering the application.
@@ -336,6 +347,7 @@ class WeatherApp : public Application {
   // Re-entering begin() resumes this state against the live platform services.
   void end() override {
     active_ = false;
+    inputState_.reset();
   }
 
   bool isActive() const {
@@ -412,6 +424,7 @@ class WeatherApp : public Application {
   Hooks hooks_;
   WeatherViewState viewState_;
   WeatherAssetCache assetCache_;
+  WeatherInputState inputState_;
   uint32_t refreshIntervalMs_;
   uint32_t lastRefreshMs_;
   State state_;
