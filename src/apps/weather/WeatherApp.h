@@ -132,10 +132,6 @@ class WeatherApp : public Application {
     return !active_ && inputController_.configure(hooks);
   }
 
-  const WeatherInputController& inputController() const {
-    return inputController_;
-  }
-
   // Bind long-lived platform adapters before registering the application.
   // The hooks are retained across end()/begin() so the manager can switch
   // away and back without rebuilding platform-owned services.
@@ -234,8 +230,9 @@ class WeatherApp : public Application {
   }
 
   // Receives normalised samples only while Weather is the foreground app.
-  // The sketch adapter currently owns the legacy detailed Weather gesture
-  // policy; this boundary lets that policy move behind Weather incrementally.
+  // The app-owned controller interprets gestures/actions; the current
+  // composition-root hooks still supply coordinate-based drag hit-testing and
+  // rendering/animation callbacks for this first extraction slice.
   void handleInput(const ApplicationInputEvent& event) override {
     if (!active_) {
       return;
