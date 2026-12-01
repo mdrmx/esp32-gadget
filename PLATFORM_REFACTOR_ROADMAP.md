@@ -1,7 +1,7 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.38  
+**Version:** 5.39  
 **Last reviewed:** 2026-11-30  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
@@ -1165,3 +1165,6 @@ The checked-in `sh scripts/test-forecast-mode-selector-renderer.sh` runner passe
 
 
 - **2026-12-01 — Version 5.38:** Investigated the first integrated Arduino IDE Verify log for `phase4/06-remote-control-app`. Compilation stopped because PNGdec's `inflate.h` declares a global `MATCH` enum value while IRremote 4.7.1's `IRremoteInt.h` declares a global `MATCH(uint16_t, uint16_t)` function; both were pulled into the merged sketch translation unit through `IrTransceiverService.h`. Corrected the boundary by removing all IRremote includes from the service header and sketch implementation path, moving the IRremote calls to a new dedicated `src/services/IrTransceiverService.cpp` translation unit, and keeping only the library-free service declaration in `weatherDashboard.ino`. This avoids modifying either installed library. The initial diagnostic is addressed in source, but a post-fix Arduino Verify and integrated device regression are still required; the uploaded log contains no later successful compile result.
+
+
+- **2026-12-01 — Version 5.39:** Added a source-boundary assertion to `scripts/test-remote-control-app.sh`: `IRremote.hpp` must not be included by `weatherDashboard.ino` or `IrTransceiverService.h`, and the isolated `IrTransceiverService.cpp` must include it. This keeps the PNGdec/IRremote global `MATCH` collision fix from regressing. Updated the Phase 4 handover and README to record the first Verify diagnostic, the source-level correction and the still-pending post-fix Verify result.
