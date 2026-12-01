@@ -106,6 +106,7 @@ static void addText(TestEditor& editor, const char* value) {
 }
 
 static void addHex(TestEditor& editor, const char* value) {
+  tap(editor, 230, TestEditor::HexFunctionTop + 7);
   const char* rows[] = {"0123", "4567", "89AB", "CDEF"};
   for (const char* cursor = value; *cursor != '\0'; ++cursor) {
     bool found = false;
