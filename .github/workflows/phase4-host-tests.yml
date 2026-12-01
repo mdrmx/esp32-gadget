@@ -13,6 +13,7 @@ on:
   push:
     branches:
       - "phase4/06-active-application-input-dispatch"
+      - "phase4/07-weather-input-controller"
 
 permissions:
   contents: read
@@ -40,6 +41,9 @@ jobs:
 
       - name: Weather app state and asset preparation
         run: sh scripts/test-weather-app-asset-preparation.sh
+
+      - name: Weather input controller
+        run: sh scripts/test-weather-input-controller.sh
 
       - name: Remote Control application
         run: sh scripts/test-remote-control-app.sh

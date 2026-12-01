@@ -8,6 +8,7 @@
 #include "WeatherViewState.h"
 #include "WeatherAssetCache.h"
 #include "WeatherInputState.h"
+#include "WeatherInputController.h"
 
 // Coordinates the Weather application's startup, update cadence and recurring
 // work. Connectivity is platform-owned; Weather observes shared link state but
@@ -125,6 +126,12 @@ class WeatherApp : public Application {
     return inputState_;
   }
 
+  // Configure the Weather-owned input policy against platform rendering/scroll
+  // adapters before the application is registered.
+  bool configureInputController(const WeatherInputController::Hooks& hooks) {
+    return !active_ && inputController_.configure(hooks);
+  }
+
   // Bind long-lived platform adapters before registering the application.
   // The hooks are retained across end()/begin() so the manager can switch
   // away and back without rebuilding platform-owned services.
@@ -223,10 +230,19 @@ class WeatherApp : public Application {
   }
 
   // Receives normalised samples only while Weather is the foreground app.
-  // The sketch adapter currently owns the legacy detailed Weather gesture
-  // policy; this boundary lets that policy move behind Weather incrementally.
+  // The app-owned controller owns hit-testing, drag/gesture policy and
+  // interaction state. Composition-root hooks are limited to rendering and
+  // animation operations that require the physical display.
   void handleInput(const ApplicationInputEvent& event) override {
-    if (active_ && hooks_.handleInput != nullptr) {
+    if (!active_) {
+      return;
+    }
+
+    if (inputController_.isConfigured()) {
+      inputController_.handleInput(event, viewState_, inputState_);
+    } else if (hooks_.handleInput != nullptr) {
+      // Retain the legacy adapter for isolated app fixtures and callers that
+      // have not configured the new controller boundary yet.
       hooks_.handleInput(event);
     }
   }
@@ -425,6 +441,7 @@ class WeatherApp : public Application {
   WeatherViewState viewState_;
   WeatherAssetCache assetCache_;
   WeatherInputState inputState_;
+  WeatherInputController inputController_;
   uint32_t refreshIntervalMs_;
   uint32_t lastRefreshMs_;
   State state_;

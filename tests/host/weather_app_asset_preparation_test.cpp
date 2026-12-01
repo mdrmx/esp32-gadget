@@ -17,6 +17,8 @@ static LocationSnapshotStore locationSnapshot;
 static int applicationInputCalls = 0;
 static int lastApplicationInputX = 0;
 static int lastApplicationInputY = 0;
+static WeatherApp* inputControllerTestApp = nullptr;
+static int controllerTabTransitionCalls = 0;
 
 static void record(char event) {
   if (eventCount < sizeof(events) - 1) {
@@ -49,6 +51,80 @@ static void handleApplicationInput(const ApplicationInputEvent& event) {
   lastApplicationInputY = event.y;
 }
 static uint32_t millisNow() { return clockMs; }
+
+static uint32_t controllerMillisNow(void*) {
+  return clockMs;
+}
+
+static bool controllerForecastAvailable(void*) { return true; }
+static int controllerForecastItemCount(void*) { return 7; }
+static void controllerAnimateMetricScroll(void*, int) {}
+static void controllerAnimateForecastScroll(void*, int) {}
+static void controllerDrawMetrics(void*, int) {}
+static void controllerSnapMetrics(void*, int, int) {}
+static void controllerDrawForecastList(void*, int) {}
+static void controllerSnapForecastList(void*, int, int) {}
+static void controllerDrawForecastGraph(void*, int) {}
+static void controllerSnapForecastGraph(void*, int, int) {}
+static void controllerDrawForecast(void*) {}
+
+static void controllerTransitionTab(void*, int targetTab, int) {
+  ++controllerTabTransitionCalls;
+  if (inputControllerTestApp != nullptr) {
+    inputControllerTestApp->viewState().currentTab = targetTab;
+  }
+}
+
+static WeatherInputController::Hooks makeInputControllerHooks() {
+  WeatherInputController::Hooks hooks;
+  hooks.millisNow = controllerMillisNow;
+  hooks.forecastAvailable = controllerForecastAvailable;
+  hooks.forecastItemCount = controllerForecastItemCount;
+  hooks.transitionTab = controllerTransitionTab;
+  hooks.animateMetricScroll = controllerAnimateMetricScroll;
+  hooks.animateForecastScroll = controllerAnimateForecastScroll;
+  hooks.drawMetricsAtScrollPosition = controllerDrawMetrics;
+  hooks.animateMetricsSnap = controllerSnapMetrics;
+  hooks.drawForecastAtScrollPosition = controllerDrawForecastList;
+  hooks.animateForecastSnap = controllerSnapForecastList;
+  hooks.drawForecastGraphAtScrollPosition = controllerDrawForecastGraph;
+  hooks.animateForecastGraphSnap = controllerSnapForecastGraph;
+  hooks.drawForecast = controllerDrawForecast;
+  hooks.displayWidth = 320;
+  hooks.metricsPanelX = 192;
+  hooks.metricsPanelTop = 39;
+  hooks.metricsPanelBottom = 216;
+  hooks.metricsRowStep = 59;
+  hooks.metricsItemCount = 6;
+  hooks.metricsVisibleCount = 3;
+  hooks.metricsCanvasAvailable = true;
+  hooks.forecastViewportLeftInset = 8;
+  hooks.forecastViewportRightInset = 8;
+  hooks.forecastViewportTop = 72;
+  hooks.forecastViewportBottom = 216;
+  hooks.forecastRowStep = 48;
+  hooks.forecastVisibleCount = 3;
+  hooks.forecastCanvasAvailable = true;
+  hooks.graphPointCount = 7;
+  hooks.graphPointSpacing = 46;
+  hooks.forecastControlTop = 38;
+  hooks.forecastControlBottom = 70;
+  hooks.forecastControlHitTop = 36;
+  hooks.forecastControlHitBottom = 72;
+  hooks.forecastControlLeft = 176;
+  hooks.forecastControlGraphLeft = 247;
+  hooks.forecastControlRight = 320;
+  hooks.forecastControlTapSlop = 40;
+  hooks.dragIntentThresholdPx = 8;
+  hooks.graphVerticalIntentThresholdPx = 20;
+  hooks.graphDragStartThresholdPx = 4;
+  hooks.graphTabSwipeThresholdPx = 55;
+  hooks.graphHoldMs = 220;
+  hooks.dragRenderIntervalMs = 50;
+  hooks.scrollOverscrollMaxPx = 20;
+  hooks.scrollOverscrollResistanceDivisor = 3;
+  return hooks;
+}
 
 static bool isConnectionPending() { return connectionPending; }
 static bool isConnected() { return connected; }
@@ -433,6 +509,57 @@ static bool testInputEventsAreForwardedOnlyWhileWeatherIsActive() {
   return true;
 }
 
+
+static bool testWeatherDispatchesThroughItsOwnedInputController() {
+  resetEnvironment();
+  applicationInputCalls = 0;
+  controllerTabTransitionCalls = 0;
+
+  WeatherApp app;
+  inputControllerTestApp = &app;
+  if (!app.configureInputController(makeInputControllerHooks())) {
+    fprintf(stderr, "FAIL: Weather input-controller configuration\\n");
+    inputControllerTestApp = nullptr;
+    return false;
+  }
+  if (!app.configure(makeHooks()) || !app.begin()) {
+    fprintf(stderr, "FAIL: Weather app startup with owned input controller\\n");
+    inputControllerTestApp = nullptr;
+    return false;
+  }
+
+  clearEvents();
+  clockMs = 1000;
+  ApplicationInputEvent event;
+  event.rawGesture = static_cast<uint8_t>(GestureCode::ScreenRight);
+  event.gestureCode = static_cast<uint8_t>(GestureCode::ScreenRight);
+  app.handleInput(event);
+
+  if (controllerTabTransitionCalls != 1 ||
+      app.viewState().currentTab != 1) {
+    fprintf(stderr, "FAIL: Weather did not route the event through its owned controller\\n");
+    inputControllerTestApp = nullptr;
+    return false;
+  }
+  if (applicationInputCalls != 0) {
+    fprintf(stderr, "FAIL: legacy sketch input callback ran despite the owned controller\\n");
+    inputControllerTestApp = nullptr;
+    return false;
+  }
+
+  app.suspend();
+  app.handleInput(event);
+  inputControllerTestApp = nullptr;
+  if (!expectEvents("", "controller dispatch does not alter app workflow events")) {
+    return false;
+  }
+  if (controllerTabTransitionCalls != 1) {
+    fprintf(stderr, "FAIL: suspended Weather app accepted an input-controller event\\n");
+    return false;
+  }
+  return true;
+}
+
 static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
   resetEnvironment();
 
@@ -525,6 +652,7 @@ static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
 
 int main() {
   if (!testInputEventsAreForwardedOnlyWhileWeatherIsActive()) return EXIT_FAILURE;
+  if (!testWeatherDispatchesThroughItsOwnedInputController()) return EXIT_FAILURE;
   if (!testWeatherOwnsViewAndAssetStateAcrossSuspendResume()) return EXIT_FAILURE;
   if (!testStartupAdvancesWithoutWaitingForConnection()) return EXIT_FAILURE;
   if (!testUnavailableNetworkFallsBackWithoutWaiting()) return EXIT_FAILURE;
