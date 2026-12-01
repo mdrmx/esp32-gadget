@@ -123,7 +123,6 @@ static void addHex(TestEditor& editor, const char* value) {
 }
 
 static void createFactoryRuntime(
-    MemoryStorage& storage,
     TestStore& store,
     TestRuntime& runtime) {
   CHECK(runtime.begin() == TestStore::Status::Success);
@@ -135,7 +134,7 @@ static void editLabelAndNecMappingThenSaveCurrent() {
   MemoryStorage storage;
   TestStore store(storage);
   TestRuntime runtime(store);
-  createFactoryRuntime(storage, store, runtime);
+  createFactoryRuntime(store, runtime);
   TestEditor editor(store, runtime);
 
   CHECK(editor.open());
