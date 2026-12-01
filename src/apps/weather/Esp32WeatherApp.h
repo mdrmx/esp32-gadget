@@ -12,23 +12,11 @@ class Esp32WeatherApp : public WeatherApp {
     return dataService_;
   }
 
-  const WeatherDataService& dataService() const {
-    return dataService_;
-  }
-
   WeatherCurrentData& currentWeather() {
     return dataService_.current();
   }
 
-  const WeatherCurrentData& currentWeather() const {
-    return dataService_.current();
-  }
-
   WeatherForecastData& forecastData() {
-    return dataService_.forecast();
-  }
-
-  const WeatherForecastData& forecastData() const {
     return dataService_.forecast();
   }
 
