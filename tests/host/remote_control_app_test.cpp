@@ -183,7 +183,7 @@ static bool testApplicationLifecycleAndCommandDispatch() {
       bounds.x + bounds.width / 2,
       bounds.y + bounds.height / 2,
       320, 240));
-  CHECK(platformState.sendCalls == 1);
+  CHECK(platformState.sendCalls == 2);
 
   CHECK(app.begin());
   CHECK(app.isActive());
