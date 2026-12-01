@@ -27,7 +27,6 @@ class RemoteControlLayout {
     GridTop = 43,
     ButtonHeight = 30,
     RowGap = 4,
-    FooterTop = 218,
     ColumnCount = 3,
     RowCount = 5
   };
