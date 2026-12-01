@@ -24,6 +24,9 @@ struct FakeRemotePlatform {
   bool lastDrawHasCommand;
   bool lastDrawSucceeded;
   bool lastDrawServiceReady;
+  bool lastDrawFullRedraw;
+  uint8_t previousDrawIndex;
+  bool previousDrawHadCommand;
 };
 
 static FakeRemotePlatform platformState;
@@ -42,12 +45,18 @@ static void drawRemote(
     uint8_t lastCommandIndex,
     bool hasLastCommand,
     bool lastSendSucceeded,
-    bool ready) {
+    bool ready,
+    bool fullRedraw,
+    uint8_t previousCommandIndex,
+    bool hadPreviousCommand) {
   ++platformState.drawCalls;
   platformState.lastDrawIndex = lastCommandIndex;
   platformState.lastDrawHasCommand = hasLastCommand;
   platformState.lastDrawSucceeded = lastSendSucceeded;
   platformState.lastDrawServiceReady = ready;
+  platformState.lastDrawFullRedraw = fullRedraw;
+  platformState.previousDrawIndex = previousCommandIndex;
+  platformState.previousDrawHadCommand = hadPreviousCommand;
 }
 
 static RemoteControlApp::Hooks makeHooks() {
@@ -126,6 +135,7 @@ static bool testApplicationLifecycleAndCommandDispatch() {
   CHECK(app.begin());
   CHECK(app.isActive());
   CHECK(platformState.drawCalls == 1);
+  CHECK(platformState.lastDrawFullRedraw);
   CHECK(!platformState.lastDrawHasCommand);
   CHECK(platformState.lastDrawServiceReady);
 
@@ -140,6 +150,8 @@ static bool testApplicationLifecycleAndCommandDispatch() {
   CHECK(app.lastCommandIndex() == 11);
   CHECK(app.lastSendSucceeded());
   CHECK(platformState.drawCalls == 2);
+  CHECK(!platformState.lastDrawFullRedraw);
+  CHECK(!platformState.previousDrawHadCommand);
   CHECK(platformState.lastDrawHasCommand);
   CHECK(platformState.lastDrawSucceeded);
   CHECK(platformState.lastDrawIndex == 11);
@@ -160,6 +172,7 @@ static bool testApplicationLifecycleAndCommandDispatch() {
   CHECK(app.begin());
   CHECK(app.isActive());
   CHECK(platformState.drawCalls == 3);
+  CHECK(platformState.lastDrawFullRedraw);
   CHECK(platformState.lastDrawHasCommand);
   CHECK(app.lastCommandIndex() == 11);
   return true;
