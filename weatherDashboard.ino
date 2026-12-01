@@ -4489,14 +4489,16 @@ bool remoteControlSendCommand(uint8_t commandIndex) {
   return irTransceiverService.sendCommand(commandIndex);
 }
 
+uint32_t remoteControlMillisNow() {
+  return static_cast<uint32_t>(millis());
+}
+
 void drawRemoteControlScreen(
-    uint8_t lastCommandIndex,
-    bool hasLastCommand,
-    bool lastSendSucceeded,
-    bool serviceReady,
+    uint8_t highlightedCommandIndex,
+    bool highlightActive,
     bool fullRedraw,
     uint8_t previousCommandIndex,
-    bool hadPreviousCommand) {
+    bool hadPreviousHighlight) {
   Arduino_GFX* target = displayManager.target();
   if (target == nullptr) {
     return;
@@ -4508,20 +4510,16 @@ void drawRemoteControlScreen(
     headerRenderer.draw("Remote", clockText, BG, UI_INK, UI_INK);
     lastHeaderClock = clockText;
     remoteControlRenderer.draw(
-        lastCommandIndex,
-        hasLastCommand,
-        lastSendSucceeded,
-        serviceReady);
+        highlightedCommandIndex,
+        highlightActive);
     return;
   }
 
   remoteControlRenderer.updateSelection(
       previousCommandIndex,
-      hadPreviousCommand,
-      lastCommandIndex,
-      hasLastCommand,
-      lastSendSucceeded,
-      serviceReady);
+      hadPreviousHighlight,
+      highlightedCommandIndex,
+      highlightActive);
 }
 
 void weatherAppRefreshStarted() {
@@ -4666,6 +4664,7 @@ void setup() {
   RemoteControlApp::Hooks remoteHooks;
   remoteHooks.serviceReady = remoteControlServiceReady;
   remoteHooks.sendCommand = remoteControlSendCommand;
+  remoteHooks.millisNow = remoteControlMillisNow;
   remoteHooks.draw = drawRemoteControlScreen;
   if (!remoteControlApp.configure(remoteHooks)) {
     Serial.println("Remote Control application failed to configure.");
