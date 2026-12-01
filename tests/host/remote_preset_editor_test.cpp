@@ -205,7 +205,7 @@ static void saveAsNewCreatesAndActivatesDistinctPreset() {
   MemoryStorage storage;
   TestStore store(storage);
   TestRuntime runtime(store);
-  createFactoryRuntime(storage, store, runtime);
+  createFactoryRuntime(store, runtime);
   TestEditor editor(store, runtime);
 
   CHECK(editor.open());
@@ -243,7 +243,7 @@ static void discardLeavesPersistedPresetUntouched() {
   MemoryStorage storage;
   TestStore store(storage);
   TestRuntime runtime(store);
-  createFactoryRuntime(storage, store, runtime);
+  createFactoryRuntime(store, runtime);
   TestEditor editor(store, runtime);
 
   const size_t initialLength = storage.length;
@@ -274,7 +274,7 @@ static void selectSavedPresetAndKeepSelectionAfterReload() {
   MemoryStorage storage;
   TestStore store(storage);
   TestRuntime runtime(store);
-  createFactoryRuntime(storage, store, runtime);
+  createFactoryRuntime(store, runtime);
 
   TestStore::Preset second = {};
   CHECK(TestStore::makeFactoryPreset("Bedroom", second));
@@ -301,7 +301,7 @@ static void failedSaveRetainsWorkingCopyAndDoesNotPublishIt() {
   MemoryStorage storage;
   TestStore store(storage);
   TestRuntime runtime(store);
-  createFactoryRuntime(storage, store, runtime);
+  createFactoryRuntime(store, runtime);
   TestEditor editor(store, runtime);
 
   CHECK(editor.open());
@@ -329,7 +329,7 @@ static void nameAndLabelLimitsAreEnforced() {
   MemoryStorage storage;
   TestStore store(storage);
   TestRuntime runtime(store);
-  createFactoryRuntime(storage, store, runtime);
+  createFactoryRuntime(store, runtime);
   TestEditor editor(store, runtime);
 
   CHECK(editor.open());
