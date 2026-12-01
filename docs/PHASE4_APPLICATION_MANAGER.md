@@ -6,21 +6,22 @@
 
 ## Ownership
 
-- `Application` (`src/apps/Application.h`) is the small lifecycle contract: stable id, `begin()`, `update()` and `end()`.
-- `ApplicationManager` (`src/apps/ApplicationManager.h`) stores non-owning application pointers in a fixed-capacity array of four entries. It performs no heap allocation and does not own or initialise display, touch, connectivity, location, time or storage services.
+- `Application` (`src/apps/Application.h`) defines a small lifecycle and input contract: stable id, first-time `begin()`, subsequent `resume()`, foreground `handleInput()`, `update()`, temporary `suspend()` and legacy/final `end()`.
+- `ApplicationManager` (`src/apps/ApplicationManager.h`) stores non-owning application pointers in a fixed-capacity array of four entries and records whether each app has completed its first start. It performs no heap allocation and does not own or initialise display, touch, connectivity, location, time or storage services.
 - The sketch remains the composition root. It constructs platform services and application instances, configures each application's borrowed callbacks, registers applications and starts the initial app.
 - `ApplicationLauncherController` coordinates launcher open/select/return lifecycle through the manager; it owns no application instances or platform services. The visible launcher has no BACK control; the previously active app is resumed by selecting its icon again. `ApplicationLauncherRenderer` owns a fixed visual catalogue that is independent of manager registration, while touch selection is limited to catalogue IDs that are actually registered.
-- `WeatherApp` implements `Application`. Its state machine still owns Weather startup/refresh sequencing; Weather-specific data, view state and rendering stay in their existing modules.
+- `WeatherApp` implements `Application`. Its state machine still owns Weather startup/refresh sequencing. Weather-specific data, view state, aliases and detailed gesture policy remain partially composed in the sketch and are the next ownership-extraction target.
 
 ## Lifecycle semantics
 
 1. `registerApplication()` rejects empty/null ids, duplicate ids and registrations beyond the fixed capacity. Registration does not transfer ownership.
-2. `start(id)` starts an application only when none is active. Re-requesting the active id is idempotent; attempting to start a different id requires `switchTo()`.
-3. `update()` advances only the active application's `update()`. With no active app it is a no-op.
-4. `switchTo(id)` validates the destination before stopping the current app. It calls the outgoing app's `end()`, then the destination's `begin()`. If destination startup fails, the manager attempts to restart the previous app. If restoration also fails, no app is active.
-5. `stopActive()` ends app-owned update work but leaves all platform-owned services alive. Individual apps may retain state across this inactive interval and resume it in `begin()`.
+2. `start(id)` calls `begin()` on an app's first activation and `resume()` after that object has previously been started and suspended. Re-requesting the active id is idempotent.
+3. `handleInput(event)` dispatches a normalised input sample only to the active application. Platform-owned gestures and overlays are handled before this call.
+4. `update()` advances only the active application's `update()`. With no active app it is a no-op.
+5. `switchTo(id)` validates the destination before suspending the current app. The destination is started or resumed according to its history. If activation fails, the manager attempts to resume the previous app; if that also fails, no app is active.
+6. `stopActive()` calls `suspend()`, leaving platform services and app-owned retained state available for later re-entry.
 
-An application implementation must leave itself inactive when `begin()` returns false. Registered application objects and platform services must outlive the manager's registrations.
+The default `resume()` delegates to `begin()`, and default `suspend()` delegates to the legacy `end()`, so existing apps retain their previous behaviour until they implement a more specialised policy. An app must leave itself inactive when `begin()` or `resume()` returns false. Registered application objects and platform services must outlive the manager's registrations.
 
 ## Launcher visual catalogue — merged PR #66
 
@@ -38,9 +39,9 @@ This was the presentation/catalogue preparation step. The later PR #68 adds and 
 
 - Setup builds the existing `WeatherApp::Hooks`, binds them once with `configure()`, registers Weather and starts it through the manager.
 - The device loop continues to update platform connectivity and Wi-Fi settings before calling `ApplicationManager::update()`.
-- Touch sampling now runs at platform-loop level before manager updates. Launcher input therefore remains available when the launcher has stopped the active app; Weather-specific gesture handling is dispatched only while `weather` is active.
+- Touch sampling now runs at platform-loop level. Bottom-edge launcher gestures and Wi-Fi settings/launcher touch remain platform-owned and take priority. Remaining samples are packaged as `ApplicationInputEvent` and dispatched by `ApplicationManager::handleInput()` only to the foreground app.
 - Weather retains connection/current-weather/forecast/asset/render sequencing. Its hooks receive a `const LocationSnapshotStore*` pointing to the platform-owned shared snapshot, and `sharedLocationSnapshot()` exposes that read-only interface. The `locationAcquisitionComplete` hook only gates Weather's data HTTP stage until the first provider workflow completes; Weather never triggers a scan or geolocation HTTP request. The configured fallback remains in the snapshot during acquisition and is used if providers fail.
-- On `end()`, Weather becomes inactive and no longer processes Weather input or refresh work. It retains its current state-machine stage, last-refresh timestamp, fetched data and platform hook bindings, so re-entry resumes the same instance without rebuilding shared services. Time synchronisation and shared-header clock redraw are platform-loop responsibilities and continue while no app is active.
+- Weather receives foreground input through its optional `handleInput` hook; the current adapter still calls the existing sketch-owned Weather gesture code. On suspension, Weather becomes inactive and no longer processes Weather input or refresh work. It retains its current state-machine stage, last-refresh timestamp, fetched data and platform hook bindings, so re-entry resumes the same instance without rebuilding shared services. Time synchronisation and shared-header clock redraw are platform-loop responsibilities and continue while no app is active.
 - Weather observes the platform-owned connection state; it does not start Wi-Fi association. The launcher starts the saved preferred profile at boot and `ConnectivityManager` advances/retries it from the platform loop, independently of which app is selected. Weather waits for the shared connection when starting and keeps cached data visible during offline resume/refresh paths. `WeatherDataService`, `WeatherViewState` and `WeatherAssetCache` remain platform-composed objects and are not destroyed by an app switch.
 
 ## Weather app identity and Current Conditions layout refinement — merged PR #65
@@ -74,11 +75,24 @@ Remote Control is the second registered application, using the existing launcher
 - `RemoteCommandCatalog` (`src/services/RemoteCommandCatalog.h`) defines the user's 15 captured, individually tested NEC commands. All use 32-bit NEC frames and address `0x04`; the command bytes are `08, 56, 5C, 7C, 28, 5B, AA, 40, 41, 07, 06, 44, 09, 02, 03`.
 - `IRTransceiverService` is declared in `src/services/IrTransceiverService.h`; Arduino-IRremote is included only by `src/services/IrTransceiverService.cpp`. Keeping the library in its own translation unit prevents its global `MATCH()` helper from colliding with PNGdec's global `MATCH` enum in `weatherDashboard.ino`. This first app slice is transmit-only on GPIO 18: it sends the 15 captured NEC commands and deliberately does not start `IrReceiver` or poll IR input in the main loop.
 - Keep this fixed-catalogue integration transmit-only. Arduino-IRremote's receiver start path enables a recurring 50 µs timer interrupt that previously interfered with touch even though this app only needs to send commands. Do not start or poll the receiver as a background service; design learning/capture as a separate, explicitly enabled mode. The sender uses the IRremote 4.7.x no-feedback macro and one-argument `IrSender.begin(TransmitterPin)`; the second argument in 4.7.x is an LED pin, not the old Boolean feedback flag. Applications receive a send-command hook and do not include IRremote or manipulate GPIO directly.
-- `RemoteControlApp` implements the existing `Application` contract. It borrows service and drawing hooks, keeps only its own active/last-command feedback state, and dispatches a tap only when its stable ID is active.
+- `RemoteControlApp` implements the `Application` contract. It borrows service and drawing hooks, owns its touch-down/move/release tracking and command feedback state, and receives samples through the manager without sketch-level app-ID checks.
 - `RemoteControlLayout` and `RemoteControlRenderer` define a 3×5 touch remote on the 320×240 panel. A tap sends one command; movement beyond the tap threshold is ignored. The full remote screen is drawn on app entry or explicit display restoration only. Button taps and highlight expiry repaint only the affected button cells; there is no command-status footer. The button highlight remains for 120 ms after release, then clears through the normal app update loop without blocking touch or other platform services. The shared platform header, clock, Wi-Fi indicator, location worker and connectivity services remain platform-owned. The platform Wi-Fi overlay restores the foreground app (Remote) when it closes; a weather refresh requested while Remote or the launcher is foregrounded is retained until Weather resumes.
 - This first app slice uses the fixed captured command set. User-created remotes, persistent command editing, raw-code learning and repeat/hold behaviour are not implemented yet.
 
 The strict C++11 host runner is `sh scripts/test-remote-control-app.sh`; the user reran it after the PR review changes and reported `RemoteControlApp tests passed.` It covers the IRremote translation-unit boundary, the transmit-only service boundary, all 15 catalogue values, exact command-to-grid coordinates, centred text positioning with non-zero `getTextBounds` offsets, hitbox uniqueness/gaps, app lifecycle and dispatch, momentary highlight feedback including `millis()` rollover, and Weather ↔ Remote selection. The runner also guards the Wi-Fi restoration rule that unknown app IDs must not enter the Weather-specific redraw path. The user confirms final firmware upload and successful physical validation of the completed Remote Control UI, including responsive touch, all 15 IR commands, the 120 ms post-release highlight, footer removal and incremental redraw. The earlier supplied build log (before the final UI-only refinement) reported 1,240,454 bytes program storage and 102,076 bytes global dynamic memory with flash hash verified; those figures are retained as historical measurements and are not attributed to the final firmware. The standalone receiver/transmitter tests and captured command replay also remain confirmed.
+
+## Active-application input and lifecycle refinement — feature branch
+
+**Branch:** `phase4/06-active-application-input-dispatch`, based on the PR #68 merged `main` baseline. This work is not yet merged or device-validated.
+
+- Added the bounded, value-type `ApplicationInputEvent` in `src/apps/ApplicationInputEvent.h`. It carries logical coordinates, raw controller coordinates, touch edges, gesture metadata, display dimensions and the sample timestamp.
+- Added a default no-op `Application::handleInput()` and `ApplicationManager::handleInput()`; the manager forwards an event only to its foreground application. Launcher swipe recognition, launcher interaction and Wi-Fi settings remain platform-level and are processed first.
+- Moved Remote Control's stable-tap tracking from `weatherDashboard.ino` into `RemoteControlApp::handleInput()`. The existing 12 px tap slop, release-triggered send and button feedback are retained.
+- Weather receives the event through `WeatherApp::handleInput()`. The adapter still invokes the existing sketch implementation; moving Weather's detailed hit-testing, drag state and gesture policy into an app-owned controller remains follow-up work.
+- Added explicit `resume()` and `suspend()` lifecycle hooks. `ApplicationManager` tracks which registered objects have completed their first `begin()`, resumes previously started apps, and suspends rather than treating every launcher transition as a permanent stop. Default hooks preserve compatibility with existing app implementations.
+- Added regression assertions for active-only manager input dispatch, Weather's input hook, Remote tap/drag handling and begin-once/resume-after-suspend lifecycle behaviour.
+
+**Validation pending:** run the strict C++11 host runners listed below on this branch, then Arduino IDE Verify and a Waveshare touch/UI regression. This branch's new tests have not yet been executed.
 
 ## Shared platform location — revised Phase 4 priority
 
@@ -111,9 +125,9 @@ The P1 implementation and acceptance record are in [PHASE4_LOCATION_COORDINATION
 
 ## Scope deliberately deferred
 
-- Add user-defined remotes, persistent command editing, raw timing capture/learning and configurable repeat/hold behaviour only if those features are prioritised for a later slice.
-- Move remaining sketch-owned Weather aliases, presentation state and Weather-specific input fully behind the Weather boundary.
-- Define more detailed state preservation and suspend/resume policy for longer-lived apps.
+- User-defined remote presets, persistent editing, raw-code learning and configurable repeat/hold behaviour are now a prioritised follow-up design, but are not implemented by the current transmit-only slice.
+- Move remaining sketch-owned Weather aliases, presentation state, transient gesture state and detailed Weather input policy behind the Weather application boundary.
+- Specialise suspend/resume behaviour for each longer-lived app beyond the manager's new backward-compatible default hooks.
 - Location P2 tracking sessions, P3 GNSS and P4 Maps remain paused until the GNSS module is available. The completed P1 boot-time snapshot and lookup service is retained as-is.
 - The application manager remains synchronous and single-active-app. Shared services remain platform-owned; apps do not create hardware worker tasks or parallelise HTTP requests.
 
@@ -129,7 +143,7 @@ sh scripts/test-weather-app-asset-preparation.sh
 sh scripts/test-remote-control-app.sh
 ```
 
-Validation completed on `refinement/phase4-cleanup` (user-confirmed 2026-11-27): `sh scripts/test-application-manager.sh` → `ApplicationManager tests passed.`; `sh scripts/test-weather-app-asset-preparation.sh` → `WeatherApp state and asset preparation tests passed.`; `sh scripts/test-application-launcher-renderer.sh` → `ApplicationLauncherRenderer tests passed.`; `sh scripts/test-bottom-edge-swipe-gesture.sh` → `BottomEdgeSwipeGesture tests passed.`. The expanded coverage includes manager enumeration, launcher-controller selection/restore, cached Weather resume and offline recovery, launcher icon geometry/touch targets, and the bounded bottom-edge swipe recogniser.
+Prior validation completed on `refinement/phase4-cleanup` (user-confirmed 2026-11-27): `sh scripts/test-application-manager.sh` → `ApplicationManager tests passed.`; `sh scripts/test-weather-app-asset-preparation.sh` → `WeatherApp state and asset preparation tests passed.`; `sh scripts/test-application-launcher-renderer.sh` → `ApplicationLauncherRenderer tests passed.`; `sh scripts/test-bottom-edge-swipe-gesture.sh` → `BottomEdgeSwipeGesture tests passed.`. The expanded coverage includes manager enumeration, launcher-controller selection/restore, cached Weather resume and offline recovery, launcher icon geometry/touch targets, and the bounded bottom-edge swipe recogniser.
 
 
 
@@ -137,8 +151,10 @@ Validation completed on `refinement/phase4-cleanup` (user-confirmed 2026-11-27):
 
 - The Remote Control host suite, final firmware upload and physical validation are complete on merged `main` through PR #68.
 - The ApplicationManager, launcher-renderer, bottom-edge-gesture and Weather state/asset suites have prior passing results on the `refinement/phase4-cleanup` baseline; a separate rerun of those four suites on the PR #68 merge head is not recorded. Treat that as optional additional regression coverage, not as a blocker to the validated PR #68 merge.
-- Continue moving remaining Weather-specific sketch state and compatibility aliases behind the Weather application boundary.
-- Refine state-preservation and suspend/resume policy for longer-lived applications.
+- The active-application input contract and manager-level begin/resume/suspend policy are implemented on `phase4/06-active-application-input-dispatch`; host execution, Verify/upload and physical regression remain pending.
+- Move Weather model aliases, view/presentation state, asset cache, transient drag state and detailed gesture policy behind `WeatherApp`. The current input hook still delegates to sketch code.
+- Specialise suspend/resume behaviour for the Weather and Remote apps where longer-lived workflows require it.
+- Prior passing ApplicationManager, launcher renderer, bottom-edge gesture and Weather state/asset suites still need the optional rerun on the PR #68 merge head; this branch adds new assertions to the manager, Weather and Remote suites.
 - Keep location tracking sessions, GNSS integration and Maps paused until the GNSS module is available.
 
 ## Firmware and device validation
