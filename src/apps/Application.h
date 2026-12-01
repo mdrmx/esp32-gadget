@@ -1,6 +1,8 @@
 #ifndef ESP32_GADGET_APPLICATION_H
 #define ESP32_GADGET_APPLICATION_H
 
+#include "ApplicationInputEvent.h"
+
 // Platform-neutral lifecycle contract for one application.
 // Implementations must retain their own app state and borrow platform services;
 // they must not initialise or destroy shared hardware when entering/leaving.
