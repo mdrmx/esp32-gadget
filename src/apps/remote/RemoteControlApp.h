@@ -73,6 +73,8 @@ class RemoteControlApp : public Application {
     }
 
     active_ = true;
+    touchActive_ = false;
+    touchMoved_ = false;
     highlightActive_ = false;
     highlightedCommandIndex_ = NoCommand;
     redraw(true);
@@ -142,8 +144,8 @@ class RemoteControlApp : public Application {
     highlightedCommandIndex_ = NoCommand;
   }
 
-  // Called by the platform touch sampler on touch release. A valid tap sends
-  // its command and starts a short, temporary visual press acknowledgement.
+  // Executes a validated logical tap and starts the temporary visual press
+  // acknowledgement. The application input handler is the normal entry point.
   bool handleTap(
       int x,
       int y,
