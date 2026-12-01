@@ -14,6 +14,9 @@ static bool connected = false;
 static bool connectionPending = true;
 static bool locationAvailable = true;
 static LocationSnapshotStore locationSnapshot;
+static int applicationInputCalls = 0;
+static int lastApplicationInputX = 0;
+static int lastApplicationInputY = 0;
 
 static void record(char event) {
   if (eventCount < sizeof(events) - 1) {
@@ -40,6 +43,11 @@ static void resetEnvironment() {
 }
 
 static void processInput() { record('I'); }
+static void handleApplicationInput(const ApplicationInputEvent& event) {
+  ++applicationInputCalls;
+  lastApplicationInputX = event.x;
+  lastApplicationInputY = event.y;
+}
 static uint32_t millisNow() { return clockMs; }
 
 static bool isConnectionPending() { return connectionPending; }
@@ -67,6 +75,7 @@ static void refreshStarted() { record('X'); }
 static WeatherApp::Hooks makeHooks(bool includeAssetHook = true) {
   WeatherApp::Hooks hooks;
   hooks.processInput = processInput;
+  hooks.handleInput = handleApplicationInput;
   hooks.millisNow = millisNow;
   hooks.connectionPending = isConnectionPending;
   hooks.isConnected = isConnected;
@@ -391,7 +400,41 @@ static bool testWeatherRefreshPreparesAssetsAndRetainsStaleWeather() {
   return app.isReady();
 }
 
+static bool testInputEventsAreForwardedOnlyWhileWeatherIsActive() {
+  resetEnvironment();
+  applicationInputCalls = 0;
+  lastApplicationInputX = 0;
+  lastApplicationInputY = 0;
+
+  WeatherApp app;
+  if (!app.configure(makeHooks()) || !app.begin()) {
+    fprintf(stderr, "FAIL: input-forwarding app startup\n");
+    return false;
+  }
+
+  ApplicationInputEvent event;
+  event.x = 123;
+  event.y = 45;
+  event.hasPosition = true;
+  app.handleInput(event);
+  if (applicationInputCalls != 1 ||
+      lastApplicationInputX != 123 ||
+      lastApplicationInputY != 45) {
+    fprintf(stderr, "FAIL: WeatherApp did not forward the active input event\n");
+    return false;
+  }
+
+  app.end();
+  app.handleInput(event);
+  if (applicationInputCalls != 1) {
+    fprintf(stderr, "FAIL: suspended WeatherApp accepted an input event\n");
+    return false;
+  }
+  return true;
+}
+
 int main() {
+  if (!testInputEventsAreForwardedOnlyWhileWeatherIsActive()) return EXIT_FAILURE;
   if (!testStartupAdvancesWithoutWaitingForConnection()) return EXIT_FAILURE;
   if (!testUnavailableNetworkFallsBackWithoutWaiting()) return EXIT_FAILURE;
   if (!testWeatherWaitsForPlatformSnapshotWithoutStartingAcquisition()) return EXIT_FAILURE;
