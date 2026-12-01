@@ -45,33 +45,43 @@ class RemoteControlRenderer {
     for (uint8_t index = 0;
          index < RemoteCommandCatalog::Count;
          ++index) {
-      RemoteControlLayout::Rect bounds;
-      if (!RemoteControlLayout::buttonBounds(
-              index,
-              displayManager_.width(),
-              displayManager_.height(),
-              bounds)) {
-        continue;
-      }
-
       const bool selected =
           hasLastCommand && lastSendSucceeded &&
           index == lastCommandIndex;
-      const uint16_t fill =
-          selected ? colours_.selected : colours_.buttonFill;
+      drawButton(target, index, selected);
+    }
 
-      target->fillRoundRect(
-          bounds.x, bounds.y, bounds.width, bounds.height,
-          ButtonRadius, fill);
-      target->drawRoundRect(
-          bounds.x, bounds.y, bounds.width, bounds.height,
-          ButtonRadius, colours_.ink);
+    drawStatus(
+        target,
+        lastCommandIndex,
+        hasLastCommand,
+        lastSendSucceeded,
+        serviceReady);
+  }
 
-      const RemoteCommand* command = RemoteCommandCatalog::get(index);
-      if (command != nullptr) {
-        drawCenteredLabel(
-            target, command->label, bounds, colours_.ink);
-      }
+  // Update only the two button states that may have changed and the compact
+  // status strip. The shared header and all other pixels remain untouched.
+  void updateSelection(
+      uint8_t previousCommandIndex,
+      bool hadPreviousCommand,
+      uint8_t lastCommandIndex,
+      bool hasLastCommand,
+      bool lastSendSucceeded,
+      bool serviceReady) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr) {
+      return;
+    }
+
+    if (hadPreviousCommand) {
+      drawButton(target, previousCommandIndex, false);
+    }
+
+    if (hasLastCommand) {
+      drawButton(
+          target,
+          lastCommandIndex,
+          lastSendSucceeded);
     }
 
     drawStatus(
@@ -91,6 +101,38 @@ class RemoteControlRenderer {
 
   DisplayManager& displayManager_;
   Colours colours_;
+
+  void drawButton(
+      Arduino_GFX* target,
+      uint8_t index,
+      bool selected) const {
+    if (target == nullptr) {
+      return;
+    }
+
+    RemoteControlLayout::Rect bounds;
+    if (!RemoteControlLayout::buttonBounds(
+            index,
+            displayManager_.width(),
+            displayManager_.height(),
+            bounds)) {
+      return;
+    }
+
+    const uint16_t fill =
+        selected ? colours_.selected : colours_.buttonFill;
+    target->fillRoundRect(
+        bounds.x, bounds.y, bounds.width, bounds.height,
+        ButtonRadius, fill);
+    target->drawRoundRect(
+        bounds.x, bounds.y, bounds.width, bounds.height,
+        ButtonRadius, colours_.ink);
+
+    const RemoteCommand* command = RemoteCommandCatalog::get(index);
+    if (command != nullptr) {
+      drawCenteredLabel(target, command->label, bounds, colours_.ink);
+    }
+  }
 
   static void drawCenteredLabel(
       Arduino_GFX* target,
@@ -148,6 +190,14 @@ class RemoteControlRenderer {
       bool hasLastCommand,
       bool lastSendSucceeded,
       bool serviceReady) const {
+    // Clear only the footer/status strip before writing the new message.
+    target->fillRect(
+        0,
+        StatusTop - 5,
+        displayManager_.width(),
+        displayManager_.height() - (StatusTop - 5),
+        colours_.background);
+
     char message[32];
     if (!serviceReady) {
       snprintf(message, sizeof(message), "IR SERVICE UNAVAILABLE");
