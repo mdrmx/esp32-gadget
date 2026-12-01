@@ -142,12 +142,12 @@ class WeatherInputController {
         hooks.metricsPanelBottom <= hooks.metricsPanelTop ||
         hooks.metricsRowStep <= 0 ||
         hooks.metricsItemCount < 0 ||
-        hooks.metricsVisibleCount < 0 ||
+        hooks.metricsVisibleCount <= 0 ||
         hooks.forecastViewportLeftInset < 0 ||
         hooks.forecastViewportRightInset < 0 ||
         hooks.forecastViewportBottom <= hooks.forecastViewportTop ||
         hooks.forecastRowStep <= 0 ||
-        hooks.forecastVisibleCount < 0 ||
+        hooks.forecastVisibleCount <= 0 ||
         hooks.graphPointCount <= 0 ||
         hooks.graphPointSpacing <= 0 ||
         hooks.forecastControlHitBottom <= hooks.forecastControlHitTop ||
@@ -720,8 +720,7 @@ class WeatherInputController {
     if (state.interactionArbiter.suppressesControllerGesture() ||
         graphControllerGestureSuppressed ||
         releaseGestureSuppressed) {
-      state.lastHandledGesture =
-        gesture != GestureCode::None ? gesture : GestureCode::None;
+      state.lastHandledGesture = gesture;
       return;
     }
 
@@ -738,7 +737,6 @@ class WeatherInputController {
         (gesture == GestureCode::ScreenUp ||
          gesture == GestureCode::ScreenDown) &&
         !state.metricsGestureStartedInsidePanel) {
-      state.metricsGestureStartedInsidePanel = false;
       return;
     }
 
