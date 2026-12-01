@@ -36,6 +36,21 @@ if ! grep -Fq '#define NO_LED_SEND_FEEDBACK_CODE' \
   exit 1
 fi
 
+# Keep the renderer's tested cursor-offset calculation in use.
+if ! grep -Fq 'RemoteControlLayout::centeredTextCursor(' \
+    "$ROOT_DIR/src/ui/RemoteControlRenderer.h"; then
+  echo "FAIL: Remote labels must account for getTextBounds cursor offsets"
+  exit 1
+fi
+
+# Unknown active app IDs must not fall through to Weather-specific redraws
+# when the platform Wi-Fi overlay closes.
+if ! grep -Fq 'activeId == nullptr || strcmp(activeId, "weather") != 0' \
+    "$ROOT_DIR/weatherDashboard.ino"; then
+  echo "FAIL: Wi-Fi overlay restoration must guard the Weather-only path"
+  exit 1
+fi
+
 # Keep the Remote controls free of the previous sent-command footer.
 if grep -Eq 'drawStatus|drawCenteredStatus|drawFastHLine|SENT:|TAP A BUTTON TO SEND|TRANSMIT FAILED|IR SERVICE UNAVAILABLE' \
     "$ROOT_DIR/src/ui/RemoteControlRenderer.h"; then
