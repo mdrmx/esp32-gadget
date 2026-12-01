@@ -1,7 +1,7 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.46  
+**Version:** 5.47  
 **Last reviewed:** 2026-12-01  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
@@ -1187,3 +1187,5 @@ The checked-in `sh scripts/test-forecast-mode-selector-renderer.sh` runner passe
 - **2026-12-01 — Version 5.45:** Recorded the user's successful post-review rerun of `sh scripts/test-remote-control-app.sh`: `RemoteControlApp tests passed.` This validates the strict C++11 host fixture after all three PR #68 review fixes, including the inverse command-grid map/expected geometry, text-centering offset helper and Wi-Fi restoration source guard. The focused Remote Control host-test gate is closed. The additional ApplicationManager/launcher/gesture/Weather suites remain documented as prior baseline results rather than newly rerun on this branch.
 
 - **2026-12-01 — Version 5.46:** Reconciled the canonical roadmap and handover after PR #68 merged into `main` at `5357f2d9dc4a4dcd8d604d7b4b5c11865644920d`. Recorded Remote Control as the second registered app alongside Weather, with the transmit-only GPIO 18 IR service, 15-command NEC catalogue, 3×5 UI, 120 ms post-release highlight, incremental redraw and removed command footer. Recorded the user's post-review `RemoteControlApp tests passed.` result and final firmware upload/physical validation. Replaced the pre-merge feature-branch handover with a main-based current handover. Clarified that Phase 4 remains in progress for Weather-specific state/input boundary cleanup and richer app suspend/resume policy; P2 tracking, P3 GNSS and P4 Maps remain paused pending GNSS hardware. Phase 5 cellular remains unstarted pending hardware/network/power decisions, and Phase 6 Maps remains not started. Clarified that explicitly requested documentation-only maintenance may be committed directly to `main`, while code work continues to use feature branches and PRs.
+
+- **2026-12-01 — Version 5.47:** Final documentation consistency pass after the PR #68 merge. Confirmed the post-merge `main` diff contains documentation only (`README.md`, this roadmap, `docs/PHASE4_APPLICATION_MANAGER.md` and `docs/PHASE4_LOCATION_COORDINATION.md`), removed duplicate deferred Remote Control scope wording in the Phase 4 handover, and marked the Phase 1 sequencing item (Weather remains the only registered app during Phase 1) complete while preserving the outstanding structural/memory follow-ups.
