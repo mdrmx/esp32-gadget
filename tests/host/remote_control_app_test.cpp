@@ -409,12 +409,74 @@ static bool testUnavailableServiceStillGivesTemporaryPressFeedback() {
   return true;
 }
 
+static bool testApplicationInputDispatchOwnsRemoteTapTracking() {
+  platformState.serviceReady = true;
+  platformState.nowMs = 5000;
+  platformState.sendCalls = 0;
+  platformState.drawCalls = 0;
+
+  RemoteControlApp app;
+  CHECK(app.configure(makeHooks()));
+  CHECK(app.begin());
+
+  RemoteControlLayout::Rect bounds;
+  CHECK(RemoteControlLayout::buttonBounds(4, 320, 240, bounds));
+  const int centreX = bounds.x + bounds.width / 2;
+  const int centreY = bounds.y + bounds.height / 2;
+
+  ApplicationInputEvent event;
+  event.displayWidth = 320;
+  event.displayHeight = 240;
+  event.hasPosition = true;
+  event.touchStarted = true;
+  event.touchPresent = true;
+  event.x = centreX;
+  event.y = centreY;
+  app.handleInput(event);
+  CHECK(platformState.sendCalls == 0);
+
+  event.touchStarted = false;
+  event.x = static_cast<int16_t>(centreX + 4);
+  app.handleInput(event);
+  CHECK(platformState.sendCalls == 0);
+
+  event.touchPresent = false;
+  event.touchReleased = true;
+  app.handleInput(event);
+  CHECK(platformState.sendCalls == 1);
+  CHECK(platformState.lastSentIndex == 4);
+
+  // A movement outside the tap slop cancels the contact; release must not
+  // dispatch a second IR command.
+  event = ApplicationInputEvent();
+  event.displayWidth = 320;
+  event.displayHeight = 240;
+  event.hasPosition = true;
+  event.touchStarted = true;
+  event.touchPresent = true;
+  event.x = centreX;
+  event.y = centreY;
+  app.handleInput(event);
+
+  event.touchStarted = false;
+  event.x = static_cast<int16_t>(centreX + 20);
+  app.handleInput(event);
+
+  event.touchPresent = false;
+  event.touchReleased = true;
+  app.handleInput(event);
+  CHECK(platformState.sendCalls == 1);
+  app.end();
+  return true;
+}
+
 int main() {
   if (!testCapturedCommandCatalog()) return EXIT_FAILURE;
   if (!testEveryLayoutCellMapsToExactlyOneCommand()) return EXIT_FAILURE;
   if (!testCenteredTextCursorUsesBoundsOffsets()) return EXIT_FAILURE;
   if (!testTemporaryReleaseHighlightAndCommandDispatch()) return EXIT_FAILURE;
   if (!testHighlightDeadlineAcrossMillisRollover()) return EXIT_FAILURE;
+  if (!testApplicationInputDispatchOwnsRemoteTapTracking()) return EXIT_FAILURE;
   if (!testLauncherSwitchesBetweenWeatherAndRemote()) return EXIT_FAILURE;
   if (!testUnavailableServiceStillGivesTemporaryPressFeedback()) {
     return EXIT_FAILURE;
