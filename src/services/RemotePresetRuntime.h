@@ -77,7 +77,7 @@ class RemotePresetRuntime {
     }
 
     output.id = catalogueCommand->id;
-    output.label = stored.label[0] != '\\0'
+    output.label = stored.label[0] != '\0'
         ? stored.label
         : catalogueCommand->label;
     output.address = stored.address;
