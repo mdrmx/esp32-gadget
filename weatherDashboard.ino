@@ -3527,99 +3527,6 @@ bool weatherAppPauseWorkflow() {
 // NAVIGATION
 // =====================================================
 
-void handleGesture(GestureCode gesture) {
-  unsigned long now = millis();
-  if (now - weatherApp.inputState().lastGestureTime < 250UL) return;
-  weatherApp.inputState().lastGestureTime = now;
-
-  DEBUG_PRINTF(
-    "Navigation gesture accepted: raw=0x%02X; tab=%d; offset=%d\n",
-    static_cast<uint8_t>(gesture), weatherApp.viewState().currentTab, weatherApp.viewState().scroll.forecastOffset);
-
-  // These are provisional mappings. Use the raw transition logs to verify
-  // physical directions on this particular panel before changing the codes.
-  if (gesture == GestureCode::ScreenRight) {
-    if (weatherApp.viewState().currentTab == 0) {
-      weatherApp.viewState().scroll.forecastOffset = 0;
-      animateTabTransition(1, 1);
-      if (weatherApp.forecastData().available && weatherApp.forecastData().count > 0) {
-        DEBUG_PRINTLN("Action: mapped horizontal-left gesture opened forecast");
-      } else {
-        // Show the forecast screen even when retrieval failed, so the API
-        // error message is visible instead of only a generic unavailable log.
-        DEBUG_PRINTF("Action: forecast unavailable; reason: %s\n", weatherApp.forecastData().error.length() ? weatherApp.forecastData().error.c_str() : "No hourly records");
-      }
-    } else {
-      DEBUG_PRINTLN("Action: mapped horizontal-left gesture; already on forecast");
-    }
-    return;
-  }
-
-  if (gesture == GestureCode::ScreenLeft) {
-    if (weatherApp.viewState().currentTab == 1) {
-      animateTabTransition(0, -1);
-      DEBUG_PRINTLN("Action: mapped horizontal-right gesture returned to weather");
-    } else {
-      DEBUG_PRINTLN("Action: mapped horizontal-right gesture; already on weather");
-    }
-    return;
-  }
-
-  if (weatherApp.viewState().currentTab == 0) {
-    if (gesture == GestureCode::ScreenUp) {
-      int maxOffset = WeatherScrollState::maximumOffset(WEATHER_METRIC_COUNT, WEATHER_METRICS_VISIBLE);
-      if (weatherApp.viewState().scroll.weatherMetricOffset < maxOffset) {
-        animateWeatherMetricsScroll(1);
-        DEBUG_PRINTF(
-          "Action: scrolled current-weather metrics forward; offset=%d\n",
-          weatherApp.viewState().scroll.weatherMetricOffset);
-      } else {
-        DEBUG_PRINTLN("Action: already at last current-weather metric");
-      }
-    } else if (gesture == GestureCode::ScreenDown) {
-      if (weatherApp.viewState().scroll.weatherMetricOffset > 0) {
-        animateWeatherMetricsScroll(-1);
-        DEBUG_PRINTF(
-          "Action: scrolled current-weather metrics backward; offset=%d\n",
-          weatherApp.viewState().scroll.weatherMetricOffset);
-      } else {
-        DEBUG_PRINTLN("Action: already at first current-weather metric");
-      }
-    } else {
-      DEBUG_PRINTLN("Action: vertical gesture ignored on current-weather screen");
-    }
-    return;
-  }
-
-  if (weatherApp.viewState().currentTab == 1 && weatherApp.viewState().forecastGraphView) {
-    // Graph movement is handled by coordinate-tracked hold-and-drag. Vertical
-    // controller gestures are ignored here; horizontal gestures above still switch tabs.
-    DEBUG_PRINTLN("Ignoring legacy vertical gesture in graph mode");
-    return;
-  }
-
-  if (gesture == GestureCode::ScreenUp) {
-    int maxOffset = WeatherScrollState::maximumOffset(weatherApp.forecastData().count, ITEMS_PER_PAGE);
-    if (weatherApp.viewState().scroll.forecastOffset < maxOffset) {
-      animateForecastScroll(1);
-      DEBUG_PRINTF("Action: mapped vertical-up gesture advanced one entry; offset=%d\n", weatherApp.viewState().scroll.forecastOffset);
-    } else {
-      DEBUG_PRINTLN("Action: already at end of forecast");
-    }
-    return;
-  }
-
-  if (gesture == GestureCode::ScreenDown) {
-    if (weatherApp.viewState().scroll.forecastOffset > 0) {
-      animateForecastScroll(-1);
-      DEBUG_PRINTF("Action: mapped vertical-down gesture moved back one entry; offset=%d\n", weatherApp.viewState().scroll.forecastOffset);
-    } else {
-      DEBUG_PRINTLN("Action: already at beginning of forecast");
-    }
-  }
-}
-
-
 bool processApplicationLauncherTouch(
     const TouchSample& sample,
     const GestureObservation& observation) {
@@ -3678,135 +3585,6 @@ bool processApplicationLauncherTouch(
   return true;
 }
 
-
-void processWeatherTouch(const ApplicationInputEvent& input) {
-  TouchSample sample = {};
-  sample.gesture = input.rawGesture;
-  sample.fingerCount = input.touchPresent ? 1 : 0;
-  sample.event = input.touchEvent;
-  sample.rawX = input.rawX;
-  sample.rawY = input.rawY;
-
-  GestureObservation observation = {};
-  observation.rawGesture = input.rawGesture;
-  observation.previousRawGesture = input.previousRawGesture;
-  observation.gesture = static_cast<GestureCode>(input.gestureCode);
-  observation.rawGestureChanged = input.rawGestureChanged;
-  observation.touchPresent = input.touchPresent;
-  observation.touchStarted = input.touchStarted;
-  observation.touchReleased = input.touchReleased;
-  const GestureCode gesture = observation.gesture;
-
-  // Always log raw transitions in demo mode, including the return to zero.
-  if (observation.rawGestureChanged) {
-    DEBUG_PRINTF(
-      "Touch register transition: 0x%02X -> 0x%02X\n",
-      observation.previousRawGesture,
-      observation.rawGesture);
-  }
-
-  updateTouchDrag(sample, observation);
-
-  // A drag on the metric cards is driven by coordinates. Suppress the
-  // controller's completed swipe code so the same motion is not applied twice.
-  const unsigned long nowMs = millis();
-  const bool metricReleaseGestureSuppressed =
-    weatherApp.inputState().suppressMetricGesture &&
-    (nowMs - weatherApp.inputState().metricsGestureSuppressionStartedMs < 300UL);
-  const bool forecastReleaseGestureSuppressed =
-    weatherApp.inputState().suppressForecastGesture &&
-    (nowMs - weatherApp.inputState().forecastGestureSuppressionStartedMs < 300UL);
-  const bool releaseGestureSuppressed =
-    metricReleaseGestureSuppressed || forecastReleaseGestureSuppressed;
-
-  // A graph-originated contact owns its controller gesture even if finger
-  // tracking briefly disappears. Clear this latch only after a sustained zero.
-  bool graphControllerGestureSuppressed = false;
-  if (weatherApp.inputState().suppressGraphControllerGestureAfterTouch) {
-    if (gesture == GestureCode::None) {
-      if (!weatherApp.inputState().graphGestureQuietPeriodActive) {
-        weatherApp.inputState().graphGestureQuietPeriodActive = true;
-        weatherApp.inputState().graphGestureQuietStartedMs = nowMs;
-      }
-      if (nowMs - weatherApp.inputState().graphGestureSuppressionStartedMs >= 450UL &&
-          nowMs - weatherApp.inputState().graphGestureQuietStartedMs >= 250UL) {
-        weatherApp.inputState().suppressGraphControllerGestureAfterTouch = false;
-        weatherApp.inputState().graphGestureQuietPeriodActive = false;
-      } else {
-        graphControllerGestureSuppressed = true;
-      }
-    } else {
-      weatherApp.inputState().graphGestureQuietPeriodActive = false;
-      weatherApp.inputState().graphGestureQuietStartedMs = 0;
-      graphControllerGestureSuppressed = true;
-      weatherApp.inputState().lastHandledGesture = gesture;
-    }
-  }
-
-  if (weatherApp.inputState().suppressMetricGesture && !metricReleaseGestureSuppressed) {
-    weatherApp.inputState().suppressMetricGesture = false;
-  }
-  if (weatherApp.inputState().suppressForecastGesture && !forecastReleaseGestureSuppressed) {
-    weatherApp.inputState().suppressForecastGesture = false;
-  }
-
-  if (weatherApp.inputState().interactionArbiter.suppressesControllerGesture() ||
-      graphControllerGestureSuppressed ||
-      releaseGestureSuppressed) {
-    if (gesture != GestureCode::None) weatherApp.inputState().lastHandledGesture = gesture;
-    else weatherApp.inputState().lastHandledGesture = GestureCode::None;
-    return;
-  }
-
-  if (gesture == GestureCode::None) {
-    weatherApp.inputState().lastHandledGesture = GestureCode::None;
-    return;
-  }
-
-  if (gesture == GestureCode::Unknown) return;
-  if (gesture == weatherApp.inputState().lastHandledGesture) return;
-
-  weatherApp.inputState().lastHandledGesture = gesture;
-  DEBUG_PRINTF(
-    "Touch raw gesture: 0x%02X\n",
-    static_cast<uint8_t>(gesture));
-
-  // On the current-weather screen, vertical scrolling must originate inside
-  // the metric-card panel. This also gates the old gesture-only fallback used
-  // when the buffered canvas is unavailable. Horizontal tab swipes are intact.
-  if (weatherApp.viewState().currentTab == 0 &&
-      (gesture == GestureCode::ScreenUp || gesture == GestureCode::ScreenDown) &&
-      !weatherApp.inputState().metricsGestureStartedInsidePanel) {
-    DEBUG_PRINTLN(
-      "Ignoring vertical gesture: touch started outside the metrics panel");
-    weatherApp.inputState().metricsGestureStartedInsidePanel = false;
-    return;
-  }
-
-  if (weatherApp.viewState().currentTab == 1 &&
-      (gesture == GestureCode::ScreenUp || gesture == GestureCode::ScreenDown) &&
-      weatherApp.viewState().forecastGraphView) {
-    DEBUG_PRINTLN(
-      "Ignoring vertical gesture in graph mode; use a held horizontal drag");
-    weatherApp.inputState().forecastGestureStartedInsideViewport = false;
-    weatherApp.inputState().metricsGestureStartedInsidePanel = false;
-    return;
-  }
-
-  if (weatherApp.viewState().currentTab == 1 &&
-      (gesture == GestureCode::ScreenUp || gesture == GestureCode::ScreenDown) &&
-      !weatherApp.inputState().forecastGestureStartedInsideViewport) {
-    DEBUG_PRINTLN(
-      "Ignoring vertical forecast gesture started outside the list viewport");
-    weatherApp.inputState().forecastGestureStartedInsideViewport = false;
-    weatherApp.inputState().metricsGestureStartedInsidePanel = false;
-    return;
-  }
-
-  handleGesture(gesture);
-  weatherApp.inputState().forecastGestureStartedInsideViewport = false;
-  weatherApp.inputState().metricsGestureStartedInsidePanel = false;
-}
 
 void pollTouch() {
   if (!touchReader.available()) return;
@@ -4142,8 +3920,32 @@ void weatherAppProcessInput() {
   // Weather input is delivered by ApplicationManager::handleInput().
 }
 
-void weatherAppHandleInput(const ApplicationInputEvent& event) {
-  processWeatherTouch(event);
+// WeatherInputController is hardware-neutral. These callbacks bridge its
+// policy decisions to the existing sketch-owned rendering/animation routines.
+// Coordinate-based drag hit-testing remains here for the next extraction slice.
+void weatherInputUpdateTouchDrag(
+    void*, const TouchSample& sample, const GestureObservation& observation) {
+  updateTouchDrag(sample, observation);
+}
+
+uint32_t weatherInputControllerMillisNow(void*) {
+  return (uint32_t)millis();
+}
+
+void weatherInputTransitionTab(void*, int targetTab, int direction) {
+  animateTabTransition(targetTab, direction);
+}
+
+void weatherInputAnimateMetricScroll(void*, int direction) {
+  animateWeatherMetricsScroll(direction);
+}
+
+void weatherInputAnimateForecastScroll(void*, int direction) {
+  animateForecastScroll(direction);
+}
+
+int weatherInputForecastItemCount(void*) {
+  return static_cast<int>(weatherApp.forecastData().count);
 }
 
 uint32_t weatherAppMillisNow() {
@@ -4504,9 +4306,23 @@ void setup() {
   timeService.setDemoTime(2026, 10, 28, 18, 0, 0);
   DEBUG_PRINTLN("DEMO MODE ENABLED: network and API calls are disabled.");
 #endif
+  WeatherInputController::Hooks weatherInputHooks;
+  weatherInputHooks.updateTouchDrag = weatherInputUpdateTouchDrag;
+  weatherInputHooks.millisNow = weatherInputControllerMillisNow;
+  weatherInputHooks.transitionTab = weatherInputTransitionTab;
+  weatherInputHooks.animateMetricScroll = weatherInputAnimateMetricScroll;
+  weatherInputHooks.animateForecastScroll = weatherInputAnimateForecastScroll;
+  weatherInputHooks.forecastItemCount = weatherInputForecastItemCount;
+  weatherInputHooks.metricsItemCount = WEATHER_METRIC_COUNT;
+  weatherInputHooks.metricsVisibleCount = WEATHER_METRICS_VISIBLE;
+  weatherInputHooks.forecastVisibleCount = ITEMS_PER_PAGE;
+  if (!weatherApp.configureInputController(weatherInputHooks)) {
+    Serial.println("Weather input controller failed to configure.");
+    while (true) delay(1000);
+  }
+
   WeatherApp::Hooks weatherHooks;
   weatherHooks.processInput = weatherAppProcessInput;
-  weatherHooks.handleInput = weatherAppHandleInput;
   weatherHooks.millisNow = weatherAppMillisNow;
   weatherHooks.connectionPending = weatherAppConnectionPendingForApp;
   weatherHooks.isConnected = weatherAppIsConnected;
