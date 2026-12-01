@@ -51,6 +51,14 @@ if ! grep -Fq 'activeId == nullptr || strcmp(activeId, "weather") != 0' \
   exit 1
 fi
 
+# A platform Wi-Fi modal owns the display. Do not advance foreground apps while
+# it is open, or a timed Remote highlight redraw can paint over the modal.
+if ! grep -A2 -F 'if (wifiSettingsScreen == WiFiSettingsScreen::Closed)' \
+    "$ROOT_DIR/weatherDashboard.ino" | grep -Fq 'applicationManager.update();'; then
+  echo "FAIL: foreground app updates must pause while Wi-Fi settings is open"
+  exit 1
+fi
+
 # Keep the Remote controls free of the previous sent-command footer.
 if grep -Eq 'drawStatus|drawCenteredStatus|drawFastHLine|SENT:|TAP A BUTTON TO SEND|TRANSMIT FAILED|IR SERVICE UNAVAILABLE' \
     "$ROOT_DIR/src/ui/RemoteControlRenderer.h"; then
