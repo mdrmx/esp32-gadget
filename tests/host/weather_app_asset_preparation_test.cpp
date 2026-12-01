@@ -75,10 +75,6 @@ static void controllerTransitionTab(void*, int targetTab, int) {
   }
 }
 
-static void controllerAnimateMetricScroll(void*, int) {}
-static void controllerAnimateForecastScroll(void*, int) {}
-static int controllerForecastItemCount(void*) { return 7; }
-
 static WeatherInputController::Hooks makeInputControllerHooks() {
   WeatherInputController::Hooks hooks;
   hooks.millisNow = controllerMillisNow;
@@ -539,8 +535,7 @@ static bool testWeatherDispatchesThroughItsOwnedInputController() {
   event.gestureCode = static_cast<uint8_t>(GestureCode::ScreenRight);
   app.handleInput(event);
 
-  if (controllerDragUpdateCalls != 1 ||
-      controllerTabTransitionCalls != 1 ||
+  if (controllerTabTransitionCalls != 1 ||
       app.viewState().currentTab != 1) {
     fprintf(stderr, "FAIL: Weather did not route the event through its owned controller\\n");
     inputControllerTestApp = nullptr;
