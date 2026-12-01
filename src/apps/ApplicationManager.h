@@ -96,6 +96,14 @@ class ApplicationManager {
     return true;
   }
 
+  // Input is delivered only to the foreground app; platform UI has
+  // already been handled by the composition root.
+  void handleInput(const ApplicationInputEvent& event) {
+    if (active_ != nullptr) {
+      active_->handleInput(event);
+    }
+  }
+
   void update() {
     if (active_ != nullptr) {
       active_->update();
