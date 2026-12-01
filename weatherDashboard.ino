@@ -45,6 +45,9 @@
 #include "src/services/LocationAcquisitionPolicy.h"
 #include "src/services/Esp32LocationLookupWorker.h"
 #include "src/services/IrTransceiverService.h"
+#include "src/services/PreferencesRemotePresetStorage.h"
+#include "src/services/RemotePresetStore.h"
+#include "src/services/RemotePresetRuntime.h"
 #include "src/apps/ApplicationManager.h"
 #include "src/apps/ApplicationLauncherController.h"
 #include "src/apps/weather/Esp32WeatherApp.h"
@@ -123,6 +126,10 @@ LocationSnapshotStore locationSnapshotStore;
 Esp32LocationLookupWorker locationLookupWorker;
 LocationAcquisitionPolicy locationAcquisitionPolicy;
 IRTransceiverService irTransceiverService;
+PreferencesRemotePresetStorage remotePresetStorage;
+typedef RemotePresetStore<PreferencesRemotePresetStorage> PersistentRemotePresetStore;
+PersistentRemotePresetStore remotePresetStore(remotePresetStorage);
+RemotePresetRuntime<PersistentRemotePresetStore> remotePresetRuntime(remotePresetStore);
 bool locationLookupInProgress = false;
 uint32_t appliedLocationSnapshotRevision = 0;
 
@@ -3665,11 +3672,20 @@ void weatherAppDrawError(const char* message) {
 
 
 bool remoteControlServiceReady() {
-  return irTransceiverService.isReady();
+  return irTransceiverService.isReady() && remotePresetRuntime.isReady();
 }
 
 bool remoteControlSendCommand(uint8_t commandIndex) {
-  return irTransceiverService.sendCommand(commandIndex);
+  RemoteCommand command = {};
+  if (!remotePresetRuntime.getCommand(commandIndex, command)) {
+    return false;
+  }
+  return irTransceiverService.sendNEC(
+      command.address, command.command, 0);
+}
+
+const char* remoteControlCommandLabel(uint8_t commandIndex) {
+  return remotePresetRuntime.labelAt(commandIndex);
 }
 
 uint32_t remoteControlMillisNow() {
@@ -3694,7 +3710,8 @@ void drawRemoteControlScreen(
     lastHeaderClock = clockText;
     remoteControlRenderer.draw(
         highlightedCommandIndex,
-        highlightActive);
+        highlightActive,
+        remoteControlCommandLabel);
     return;
   }
 
@@ -3702,7 +3719,8 @@ void drawRemoteControlScreen(
       previousCommandIndex,
       hadPreviousHighlight,
       highlightedCommandIndex,
-      highlightActive);
+      highlightActive,
+      remoteControlCommandLabel);
 }
 
 void weatherAppRefreshStarted() {
@@ -3802,6 +3820,19 @@ void setup() {
         (unsigned)RemoteCommandCatalog::Count);
   } else {
     Serial.println("[IR] Transmitter initialisation failed.");
+  }
+
+  const PersistentRemotePresetStore::Status presetStatus =
+      remotePresetRuntime.begin();
+  if (presetStatus == PersistentRemotePresetStore::Status::Success) {
+    Serial.printf(
+        "[IR] Active preset '%s' ready (%u commands).\n",
+        remotePresetRuntime.activeName(),
+        (unsigned)RemoteCommandCatalog::Count);
+  } else {
+    Serial.printf(
+        "[IR] Preset storage unavailable (status %u); transmission disabled.\n",
+        (unsigned)presetStatus);
   }
 
   timeService.begin();

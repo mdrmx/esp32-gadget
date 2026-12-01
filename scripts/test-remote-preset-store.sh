@@ -20,3 +20,9 @@ CXX="${CXX:-g++}"
   "$ROOT_DIR/tests/host/preferences_remote_preset_storage_test.cpp" \
   -o "$BUILD_DIR/preferences_remote_preset_storage_test"
 "$BUILD_DIR/preferences_remote_preset_storage_test"
+
+"$CXX" -std=c++11 -Wall -Wextra -Werror -pedantic -DNDEBUG \
+  -I"$ROOT_DIR" \
+  "$ROOT_DIR/tests/host/remote_preset_runtime_test.cpp" \
+  -o "$BUILD_DIR/remote_preset_runtime_test"
+"$BUILD_DIR/remote_preset_runtime_test"
