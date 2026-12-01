@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "../../input/GestureRecognizer.h"
+#include "../ApplicationInputEvent.h"
 #include "../../input/TouchSample.h"
 #include "WeatherInputState.h"
 #include "WeatherViewState.h"
