@@ -16,6 +16,10 @@ class Application {
   // Starts or resumes the application. A failed begin must leave it inactive.
   virtual bool begin() = 0;
 
+  // Delivers one normalised input sample to the foreground application.
+  // Platform-owned gestures and overlays are dispatched before this point.
+  virtual void handleInput(const ApplicationInputEvent&) {}
+
   // Advances only the active application's work.
   virtual void update() = 0;
 
