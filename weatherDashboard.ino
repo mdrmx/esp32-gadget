@@ -4597,17 +4597,16 @@ void setup() {
       ? "CST816 detected at 0x15"
       : "Touch controller not detected");
 
-  // The IR service belongs to the platform and remains alive across app
-  // switches. It uses the receiver/transmitter pins already validated on this
-  // Waveshare board (GPIO 2 receive, GPIO 18 transmit).
+  // The first Remote Control slice only sends the captured command set.
+  // Keep receive sampling disabled so the app does not start IRremote's
+  // continuously running timer interrupt in the shared touch/application loop.
   if (irTransceiverService.begin()) {
     Serial.printf(
-        "[IR] Transceiver ready (RX GPIO %u, TX GPIO %u; %u commands).\n",
-        (unsigned)IRTransceiverService::ReceiverPin,
+        "[IR] Transmitter ready (TX GPIO %u; %u commands).\\n",
         (unsigned)IRTransceiverService::TransmitterPin,
         (unsigned)RemoteCommandCatalog::Count);
   } else {
-    Serial.println("[IR] Transceiver initialisation failed.");
+    Serial.println("[IR] Transmitter initialisation failed.");
   }
 
   timeService.begin();
@@ -4702,7 +4701,6 @@ void loop() {
   updateWiFiSignalIndicator();
   updateWiFiSettings();
   pollTouch();
-  irTransceiverService.update();
   updatePlatformLocation(nowMs);
 
   // Time synchronisation and the shared header clock belong to the platform,
