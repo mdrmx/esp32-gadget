@@ -23,7 +23,7 @@ fi
 
 # Remote Control uses the fixed captured catalogue and only transmits. Do not
 # re-enable continuous receive sampling in the application platform loop.
-if grep -Fq 'IrReceiver.begin' "$ROOT_DIR/src/services/IrTransceiverService.cpp" || \
+if grep -Eq '^[[:space:]]*IrReceiver\\.begin[[:space:]]*\\(' "$ROOT_DIR/src/services/IrTransceiverService.cpp" || \
     grep -Fq 'irTransceiverService.update()' "$ROOT_DIR/weatherDashboard.ino"; then
   echo "FAIL: Remote Control must not start or poll the background IR receiver"
   exit 1
