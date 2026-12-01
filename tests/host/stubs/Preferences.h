@@ -18,6 +18,7 @@ class Preferences {
   static uint8_t storedBytes[1024];
   static size_t storedLength;
   static bool failBegin;
+  static bool namespaceExists;
   static bool failRead;
   static bool failWrite;
   static bool lastBeginReadOnly;
