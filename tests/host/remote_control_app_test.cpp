@@ -169,6 +169,7 @@ static bool testTemporaryReleaseHighlightAndCommandDispatch() {
   CHECK(app.id() != nullptr);
   CHECK(strcmp(app.id(), "remote") == 0);
   CHECK(app.configure(makeHooks()));
+  CHECK(!app.resume());
   CHECK(app.begin());
   CHECK(app.isActive());
   CHECK(platformState.drawCalls == 1);
