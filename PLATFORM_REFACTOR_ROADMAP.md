@@ -1,7 +1,7 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.37  
+**Version:** 5.38  
 **Last reviewed:** 2026-11-30  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
@@ -525,11 +525,12 @@ Branch: `phase4/06-remote-control-app`
 
 - [x] Add `RemoteCommandCatalog` with the 15 captured commands. Every entry uses NEC, 32 bits, address `0x04`; all 15 standalone transmissions were confirmed working by the user.
 - [x] Add platform-owned `IRTransceiverService` using receiver GPIO 2 and transmitter GPIO 18. The platform begins and polls it independently of the selected application; receiver sampling is paused during a send and restarted afterwards.
+- [x] Isolate the IRremote 4.7.1 implementation in `src/services/IrTransceiverService.cpp`. The initial integrated Arduino Verify exposed a `MATCH` identifier collision between IRremote's global function and PNGdec's global enum in the sketch translation unit; `IrTransceiverService.h` is now library-free, and only the dedicated `.cpp` includes IRremote. Post-fix Verify remains pending.
 - [x] Add `RemoteControlApp` with stable ID `remote`, using the existing launcher tile and the shared `Application` lifecycle contract.
 - [x] Add a dedicated 3×5 touch layout and renderer; platform touch sampling dispatches taps to Remote only while that app is active.
 - [x] Add strict C++11 host test source and runner: `sh scripts/test-remote-control-app.sh`.
 - [ ] Run the new Remote Control host suite and rerun the existing ApplicationManager, launcher renderer, bottom-edge gesture and Weather state/asset suites on this branch.
-- [ ] Arduino IDE Verify/upload the integrated firmware.
+- [ ] Rerun Arduino IDE Verify/upload after isolating the IRremote translation unit; the first Verify failed on the PNGdec/IRremote `MATCH` collision, which has now been fixed in source.
 - [ ] Validate launcher → Remote → launcher → Weather switching, all 15 on-screen commands, app re-entry, and shared clock/Wi-Fi/location service continuity on the Waveshare board.
 - [ ] Verify combined receive/transmit operation in the integrated firmware. The standalone receiver and transmitter have already been physically validated; integrated firmware validation is still pending.
 
@@ -1161,3 +1162,6 @@ The checked-in `sh scripts/test-forecast-mode-selector-renderer.sh` runner passe
 
 
 - **2026-11-30 — Version 5.37:** Started `phase4/06-remote-control-app` from the merged PR #67 baseline. Added the 15 user-captured NEC commands (32-bit, address `0x04`) as a platform-neutral catalog, a platform-owned IR receiver/transmitter service on GPIO 2/18, a `RemoteControlApp` using the existing `Application` lifecycle, a 3×5 touch layout/renderer and platform-loop touch/IR integration. Registered `remote` as the second app using the existing launcher tile. Added strict C++11 host coverage for command values, non-overlapping hit targets, service availability, app lifecycle and Weather ↔ Remote launcher switching. Corrected platform Wi-Fi overlay restoration to redraw the currently active app and defer pending Weather refresh until Weather resumes. Updated README, Phase 4 application and location records, and this handover to make clear P1 location is merged/validated and P2/P3/P4 location work is paused pending GNSS hardware. A local strict C++11 fixture covering the new app/lifecycle logic passed; execution of the checked-in host runner, Arduino IDE Verify/upload and combined device/app-switch regression remain outstanding. The standalone IR receiver/transmitter and all 15 command replays are user-confirmed working.
+
+
+- **2026-12-01 — Version 5.38:** Investigated the first integrated Arduino IDE Verify log for `phase4/06-remote-control-app`. Compilation stopped because PNGdec's `inflate.h` declares a global `MATCH` enum value while IRremote 4.7.1's `IRremoteInt.h` declares a global `MATCH(uint16_t, uint16_t)` function; both were pulled into the merged sketch translation unit through `IrTransceiverService.h`. Corrected the boundary by removing all IRremote includes from the service header and sketch implementation path, moving the IRremote calls to a new dedicated `src/services/IrTransceiverService.cpp` translation unit, and keeping only the library-free service declaration in `weatherDashboard.ino`. This avoids modifying either installed library. The initial diagnostic is addressed in source, but a post-fix Arduino Verify and integrated device regression are still required; the uploaded log contains no later successful compile result.
