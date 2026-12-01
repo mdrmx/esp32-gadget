@@ -46,7 +46,11 @@ class RemoteControlApp : public Application {
         lastSendSucceeded_(false),
         highlightActive_(false),
         highlightedCommandIndex_(NoCommand),
-        highlightUntilMs_(0),\n        touchActive_(false),\n        touchMoved_(false),\n        touchStartX_(0),\n        touchStartY_(0) {}
+        highlightUntilMs_(0),
+        touchActive_(false),
+        touchMoved_(false),
+        touchStartX_(0),
+        touchStartY_(0) {}
 
   const char* id() const override {
     return "remote";
@@ -132,6 +136,8 @@ class RemoteControlApp : public Application {
 
   void end() override {
     active_ = false;
+    touchActive_ = false;
+    touchMoved_ = false;
     highlightActive_ = false;
     highlightedCommandIndex_ = NoCommand;
   }
@@ -213,6 +219,15 @@ class RemoteControlApp : public Application {
   bool highlightActive_;
   uint8_t highlightedCommandIndex_;
   uint32_t highlightUntilMs_;
+  bool touchActive_;
+  bool touchMoved_;
+  int16_t touchStartX_;
+  int16_t touchStartY_;
+
+  static int absoluteDifference(int left, int right) {
+    const int difference = left - right;
+    return difference < 0 ? -difference : difference;
+  }
 
   void redraw(
       bool fullRedraw,
