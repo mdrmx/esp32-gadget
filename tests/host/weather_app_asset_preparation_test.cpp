@@ -433,8 +433,72 @@ static bool testInputEventsAreForwardedOnlyWhileWeatherIsActive() {
   return true;
 }
 
+static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
+  resetEnvironment();
+
+  WeatherApp app;
+  if (!app.configure(makeHooks()) || !app.begin()) {
+    fprintf(stderr, "FAIL: Weather-owned state app startup\n");
+    return false;
+  }
+
+  app.viewState().currentTab = 1;
+  app.viewState().forecastGraphView = true;
+  app.viewState().scroll.weatherMetricOffset = 2;
+  app.viewState().scroll.forecastOffset = 3;
+  app.viewState().scroll.forecastGraphOffset = 4;
+  app.viewState().scroll.forecastGraphScrollPixels = 185;
+
+  uint8_t* png = static_cast<uint8_t*>(malloc(9));
+  if (png == nullptr) {
+    fprintf(stderr, "FAIL: Weather icon test allocation\n");
+    return false;
+  }
+  memset(png, 0, 9);
+  png[0] = 0x89;
+  png[1] = 0x50;
+  png[2] = 0x4E;
+  png[3] = 0x47;
+  if (!app.assetCache().store("01d", png, 9)) {
+    free(png);
+    fprintf(stderr, "FAIL: Weather app did not accept a valid cached icon\n");
+    return false;
+  }
+
+  app.suspend();
+  if (app.viewState().currentTab != 1 ||
+      !app.viewState().forecastGraphView ||
+      app.viewState().scroll.weatherMetricOffset != 2 ||
+      app.viewState().scroll.forecastOffset != 3 ||
+      app.viewState().scroll.forecastGraphOffset != 4 ||
+      app.viewState().scroll.forecastGraphScrollPixels != 185 ||
+      !app.assetCache().contains("01d")) {
+    fprintf(stderr, "FAIL: Weather suspend discarded app-owned state/cache\n");
+    return false;
+  }
+
+  if (!app.resume()) {
+    fprintf(stderr, "FAIL: Weather app resume failed\n");
+    return false;
+  }
+  if (app.viewState().currentTab != 1 ||
+      !app.viewState().forecastGraphView ||
+      app.viewState().scroll.weatherMetricOffset != 2 ||
+      app.viewState().scroll.forecastOffset != 3 ||
+      app.viewState().scroll.forecastGraphOffset != 4 ||
+      app.viewState().scroll.forecastGraphScrollPixels != 185 ||
+      !app.assetCache().contains("01d")) {
+    fprintf(stderr, "FAIL: Weather resume did not retain app-owned state/cache\n");
+    return false;
+  }
+
+  app.suspend();
+  return true;
+}
+
 int main() {
   if (!testInputEventsAreForwardedOnlyWhileWeatherIsActive()) return EXIT_FAILURE;
+  if (!testWeatherOwnsViewAndAssetStateAcrossSuspendResume()) return EXIT_FAILURE;
   if (!testStartupAdvancesWithoutWaitingForConnection()) return EXIT_FAILURE;
   if (!testUnavailableNetworkFallsBackWithoutWaiting()) return EXIT_FAILURE;
   if (!testWeatherWaitsForPlatformSnapshotWithoutStartingAcquisition()) return EXIT_FAILURE;
