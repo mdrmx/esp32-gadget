@@ -524,10 +524,95 @@ static bool testWeatherAppWaitsForPlatformConnectionWhenOffline() {
   return true;
 }
 
+class LifecycleProbeApplication : public Application {
+ public:
+  explicit LifecycleProbeApplication(const char* id)
+      : id_(id), active_(false), beginCalls_(0), resumeCalls_(0),
+        suspendCalls_(0), endCalls_(0) {}
+
+  const char* id() const override { return id_; }
+
+  bool begin() override {
+    ++beginCalls_;
+    active_ = true;
+    return true;
+  }
+
+  bool resume() override {
+    ++resumeCalls_;
+    active_ = true;
+    return true;
+  }
+
+  void suspend() override {
+    ++suspendCalls_;
+    active_ = false;
+  }
+
+  void update() override {}
+
+  void end() override {
+    ++endCalls_;
+    active_ = false;
+  }
+
+  int beginCalls() const { return beginCalls_; }
+  int resumeCalls() const { return resumeCalls_; }
+  int suspendCalls() const { return suspendCalls_; }
+  int endCalls() const { return endCalls_; }
+  bool isActive() const { return active_; }
+
+ private:
+  const char* id_;
+  bool active_;
+  int beginCalls_;
+  int resumeCalls_;
+  int suspendCalls_;
+  int endCalls_;
+};
+
+static bool testManagerUsesBeginOnceThenResumeAndSuspend() {
+  ApplicationManager manager;
+  LifecycleProbeApplication weather("weather");
+  LifecycleProbeApplication remote("remote");
+
+  CHECK(manager.registerApplication(weather));
+  CHECK(manager.registerApplication(remote));
+  CHECK(manager.start("weather"));
+  CHECK(weather.beginCalls() == 1);
+  CHECK(weather.resumeCalls() == 0);
+  CHECK(weather.isActive());
+
+  CHECK(manager.switchTo("remote"));
+  CHECK(weather.suspendCalls() == 1);
+  CHECK(weather.endCalls() == 0);
+  CHECK(remote.beginCalls() == 1);
+  CHECK(remote.isActive());
+
+  CHECK(manager.switchTo("weather"));
+  CHECK(remote.suspendCalls() == 1);
+  CHECK(remote.endCalls() == 0);
+  CHECK(weather.beginCalls() == 1);
+  CHECK(weather.resumeCalls() == 1);
+  CHECK(weather.isActive());
+
+  CHECK(manager.stopActive());
+  CHECK(weather.suspendCalls() == 2);
+  CHECK(weather.endCalls() == 0);
+  CHECK(!weather.isActive());
+
+  CHECK(manager.start("remote"));
+  CHECK(remote.beginCalls() == 1);
+  CHECK(remote.resumeCalls() == 1);
+  CHECK(remote.isActive());
+  return true;
+}
+
 int main() {
   if (!testRegistrationIsBoundedAndRejectsDuplicateIds()) return EXIT_FAILURE;
   if (!testChangingRegisteredIdToNullIsSafe()) return EXIT_FAILURE;
   if (!testStartUpdateSwitchAndStopLifecycle()) return EXIT_FAILURE;
+  if (!testManagerUsesBeginOnceThenResumeAndSuspend()) return EXIT_FAILURE;
   if (!testFailedSwitchRestoresPreviousApplication()) return EXIT_FAILURE;
   if (!testLauncherControllerSelectsAndRestoresApplications()) return EXIT_FAILURE;
   if (!testWeatherAppResumesWithoutReconnectingWhenOnline()) return EXIT_FAILURE;
