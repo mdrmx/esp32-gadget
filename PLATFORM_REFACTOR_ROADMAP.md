@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.54  
+**Version:** 5.55  
 **Last reviewed:** 2026-12-01  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 audit/build baseline is complete, with follow-up measurements and fault-path checks retained. Phase 1 foundations and renderer extractions are substantially delivered but broader structural cleanup remains in progress. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, P1 global location coordination, Remote Control as the second managed application and PR #69 active-app input/lifecycle ownership refinement are merged into `main`. PR #69 passed all five strict C++11 host suites (GitHub Actions [run 46678291919](https://github.com/mdrmx/esp32-gadget/actions/runs/46678291919)), Arduino ESP32 build/upload (1,239,198 program bytes; 101,996 global dynamic bytes; flash hash verified) and user-confirmed Waveshare physical regression. Its Wi-Fi-modal redraw exclusion is included. The next Phase 4 slice is the app-owned `WeatherInputController`, moving detailed Weather hit-testing, drag and gesture/action policy out of sketch adapters. Lifecycle specialisation and richer Remote presets/capture follow. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending GNSS hardware. Phase 5 cellular awaits hardware and network/power decisions; Phase 6 Maps is not started.
+**Current roadmap status:** Phase 0 audit/build baseline is complete, with follow-up measurements and fault-path checks retained. Phase 1 foundations and renderer extractions are substantially delivered but broader structural cleanup remains in progress. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, P1 global location coordination, Remote Control, PR #69 foreground input/lifecycle ownership and PR #70 Weather input ownership are merged into `main`. PR #70 passed all six strict C++11 host suites (GitHub Actions [run 46743436876](https://github.com/mdrmx/esp32-gadget/actions/runs/46743436876)); the supplied Arduino build/upload log records successful flash hash verification and reset, and the user confirms physical regression passed. The next Phase 4 slice is explicit suspend/resume specialisation for Weather and Remote Control, followed by the prioritised Remote presets/editor/learning workflow. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending GNSS hardware. Phase 5 cellular awaits hardware and network/power decisions; Phase 6 Maps is not started.
 
 ---
 
@@ -506,7 +506,7 @@ The user confirmed host runner, Arduino Verify, upload/hash verification and ful
 
 ### Phase 4 — Application Manager, launcher and shared platform services
 
-**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Remote Control and PR #69 foreground input dispatch/lifecycle ownership are merged and validated on `main`. Weather and Remote Control are the two registered applications. The next Phase 4 slice is extracting detailed Weather hit-testing, drag calculations and gesture/action policy into an app-owned `WeatherInputController`; lifecycle specialisation and richer Remote workflows follow. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending the GNSS module.**
+**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Remote Control, PR #69 foreground input dispatch/lifecycle ownership and PR #70 Weather input ownership are merged into `main`. Weather and Remote Control are the two registered applications. The next Phase 4 slice is explicit suspend/resume specialisation for Weather and Remote Control, followed by the prioritised Remote presets/editor/learning workflow. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending the GNSS module.**
 
 #### Completed platform/application foundations
 
@@ -536,6 +536,19 @@ PR #66 merged the launcher catalogue into `main` at `069adcbf32fae9141d92bcf32b6
 
 The merged first version uses the fixed command catalogue and a transmit-only IR service. Persistent/user-defined remote editing, raw-code learning/capture, combined receive/transmit mode and configurable repeat/hold behaviour are later enhancements, not part of PR #68.
 
+#### Completed Weather input ownership — merged PR #70
+
+**Merge:** [PR #70 — Extract Weather input and drag ownership into app controller](https://github.com/mdrmx/esp32-gadget/pull/70), merged into `main` on 2026-12-01 at `67902e675f7c23a6b7715679dc37391d043e7ee8`.
+
+- [x] Add the Arduino-independent `WeatherInputController` as an owned member of `WeatherApp`; dispatch normalised foreground `ApplicationInputEvent` samples through it.
+- [x] Move Weather-specific metrics/List/Graph/selector hit-testing, drag-intent resolution, interaction ownership, gesture arbitration, snapping, redraw throttling and duplicate-gesture suppression out of `weatherDashboard.ino`.
+- [x] Keep CST816 sampling, raw-to-logical coordinate conversion, coarse platform gesture recognition, launcher/Wi-Fi priority and physical rendering adapters platform-owned.
+- [x] Add 13 focused strict C++11 controller tests and the WeatherApp owned-controller integration assertion.
+- [x] Pass all six strict C++11 Phase 4 host suites in GitHub Actions [run 46743436876](https://github.com/mdrmx/esp32-gadget/actions/runs/46743436876), including the Remote Control/Wi-Fi-modal regression guard.
+- [x] Complete the supplied Arduino build/upload with flash hash verification and board reset; the user confirms the physical regression tests passed. The supplied build log does not contain a source commit SHA, so it cannot independently tie the uploaded image to the exact PR head.
+
+This completes the Weather input ownership boundary. The platform delivers normalised input and owns hardware sampling/rendering; Weather owns the meaning and policy of its own interactions.
+
 #### Location work — retained and paused
 
 - [x] P1 global snapshot and background one-shot lookup from boot; Weather is a read-only snapshot consumer.
@@ -550,7 +563,7 @@ See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md) for th
 - [x] Move `WeatherViewState` (tab, scroll positions and forecast presentation mode) and `WeatherAssetCache` into `WeatherApp`; remove the former global state objects and six sketch aliases on `phase4/06-active-application-input-dispatch`.
 - [x] Move `WeatherDataService` and its current/forecast models into `Esp32WeatherApp`, an ESP32-specific subclass of the Arduino-free `WeatherApp`; remove the sketch-level service object, model references and field aliases.
 - [x] Move Weather metrics/list/graph transient gesture and drag state, control-touch state, gesture suppression/debounce state and interaction arbiter into app-owned `WeatherInputState`; reset this state on app suspension while retaining view/data/cache.
-- [ ] Move detailed Weather hit-testing, drag calculations and gesture/action policy from sketch functions into an app-owned Weather input controller.
+- [x] Move detailed Weather hit-testing, drag calculations and gesture/action policy into the app-owned `WeatherInputController` (merged PR #70).
 - [x] Complete foreground application input dispatch and explicit lifecycle work in merged PR #69; all five strict C++11 host suites, Arduino build/upload and Waveshare physical regression passed.
 - [ ] Specialise suspend/resume behaviour for long-lived Weather and Remote workflows beyond the manager's backward-compatible default hooks.
 - [ ] Implement the prioritised Remote presets/editor/detector workflow: named saved presets, NEC code capture and editing, save-current/save-as-new/discard, and common/custom button labels. Keep this behind an explicit capture mode; do not re-enable the current periodic IR receiver sampler without resolving its touch conflict.
@@ -683,19 +696,19 @@ Do not resolve these by guesswork simply to make progress. Record the evidence a
 
 ## 10. Handover instructions for future development sessions
 
-### Current handover — 2026-12-01 (PR #69 merged; validation complete)
+### Current handover — 2026-12-01 (PR #70 merged; Weather input ownership complete)
 
-Recheck GitHub before acting. PR #69 is merged into `main`; its five strict C++11 host suites passed in GitHub Actions [run 46678291919](https://github.com/mdrmx/esp32-gadget/actions/runs/46678291919). Arduino ESP32 image generation and upload/hash verification passed on the Waveshare ESP32-S3 configuration, and the user confirms the complete physical regression passed. The active implementation branch for the next slice is `phase4/07-weather-input-controller`, created from the documentation-corrected `main` baseline.
+Recheck GitHub before acting. PR #70 is merged into `main` at `67902e675f7c23a6b7715679dc37391d043e7ee8`. All six strict C++11 host suites passed in GitHub Actions [run 46743436876](https://github.com/mdrmx/esp32-gadget/actions/runs/46743436876). The supplied ESP32-S3 build/upload log records successful flash hash verification and reset; the user confirms the physical regression passed. The build log does not embed a source SHA, so its binary cannot be independently tied to the exact PR head. The next implementation slice is `phase4/08-app-lifecycle-specialisation`, based on this documentation-corrected `main` baseline.
 
 **Current application baseline:** Weather and Remote Control are registered with the fixed-capacity ApplicationManager. Remote uses stable ID `remote` and the existing launcher tile. The Map, NFC, Plant and Smart Home tiles remain artwork placeholders. The manager runs one foreground application at a time; shared display, touch, clock, Wi-Fi/connectivity, location and storage services remain platform-owned.
 
-**Merged Phase 4 input/lifecycle refinement (PR #69):** Added `ApplicationInputEvent` and manager dispatch to the active app only. Platform launcher gestures and Wi-Fi/launcher modal input retain priority. Remote tap tracking belongs to `RemoteControlApp`; Weather input is dispatched to the foreground `WeatherApp`. `WeatherApp` owns `WeatherViewState`, `WeatherAssetCache` and transient `WeatherInputState`; the ESP32-specific `Esp32WeatherApp` owns `WeatherDataService` and current/forecast models. The sketch no longer declares the former service/model objects or field/tab/scroll aliases. Weather transient gesture state resets on suspension. Detailed hit-testing, drag calculation and gesture/action policy still lives in sketch adapters and is the next extraction. The backward-compatible `resume()`/`suspend()` contract makes first activation call `begin()`, later re-entry call `resume()`, and launcher/switch transitions call `suspend()`. The platform loop pauses foreground app updates while Wi-Fi settings owns the display, preventing Remote's timed highlight redraw from overwriting the modal while connectivity, location, scan and clock services continue.
+**Merged Phase 4 input/lifecycle refinement (PRs #69 and #70):** Added `ApplicationInputEvent` and manager dispatch to the active app only. Platform launcher gestures and Wi-Fi/launcher modal input retain priority. Remote tap tracking belongs to `RemoteControlApp`; Weather input is dispatched to the foreground `WeatherApp`. `WeatherApp` owns `WeatherViewState`, `WeatherAssetCache`, transient `WeatherInputState` and the Arduino-independent `WeatherInputController`; the ESP32-specific `Esp32WeatherApp` owns `WeatherDataService` and current/forecast models. Weather-specific hit-testing, drag intent, scroll/graph interaction, selector behaviour, gesture arbitration and duplicate suppression are app-owned. CST816 sampling, raw coordinate conversion, coarse platform gesture recognition and physical render/animation adapters remain platform-owned. Weather transient gesture state resets on suspension. The manager calls `begin()` on first activation, `resume()` on re-entry and `suspend()` on launcher/switch transitions; the next implementation slice makes the two managed applications' lifecycle policies explicit rather than relying on base defaults. The platform loop pauses foreground app updates while Wi-Fi settings owns the display, preventing Remote's timed highlight redraw from overwriting the modal while connectivity, location, scan and clock services continue.
 
 **Remote Control implementation:** `RemoteCommandCatalog` contains the user's 15 captured 32-bit NEC commands (address `0x04`; command bytes `08, 56, 5C, 7C, 28, 5B, AA, 40, 41, 07, 06, 44, 09, 02, 03`). `IRTransceiverService` is platform-owned and transmit-only on GPIO 18. Arduino-IRremote is isolated in `src/services/IrTransceiverService.cpp` to avoid the PNGdec/IRremote `MATCH` collision. The receiver's recurring sampling timer is deliberately not started because it previously interfered with touch. The 3×5 Remote UI uses incremental button redraw, 120 ms post-release highlight and no sent-command footer/divider. The PR review fixes use `getTextBounds()` offsets for label centring, an O(1) inverse command-to-grid map and safe Wi-Fi overlay restoration for unknown app IDs.
 
 **Remote preset direction (prioritised, not implemented):** add Remote and Presets views. Presets list saved named remotes and their button labels. Edit mode selects an on-screen button, waits for an external remote signal, confirms capture, and supports save-current, save-as-new or discard. New-preset Detector mode captures buttons one by one, assigning a suggested common name or custom text before saving. Use a bounded fixed-capacity preset model and versioned/checksummed NVS storage, following the Wi-Fi profile-store pattern. Start with decoded NEC frames because the current captured catalogue uses NEC. Keep capture explicitly user-enabled; do not start IRremote's periodic receive sampler in normal operation without resolving the touch conflict. Validate any receiver/RMT strategy for touch coexistence on the real ESP32-S3 before treating it as complete. Combined receive/transmit, broader raw timing capture and repeat/hold remain later decisions.
 
-**Validation: PASS; PR #69 merged.** All five strict C++11 suites passed on the final PR head in GitHub Actions run [46678291919](https://github.com/mdrmx/esp32-gadget/actions/runs/46678291919): ApplicationManager, launcher renderer, bottom-edge swipe, Weather state/assets and Remote Control. Arduino ESP32 compile/image generation and upload passed on the recorded Waveshare ESP32-S3 16 MB / OPI PSRAM target. Build footprint: 1,239,198 bytes program storage (39%), 101,996 bytes global dynamic memory (31%), leaving 225,684 bytes. The application flash hash was verified and the board hard-reset via RTS. The user confirms the physical regression passes, including app switching and the Wi-Fi modal checks.
+**Validation: PASS; PR #70 merged.** All six strict C++11 suites passed on the final PR head in GitHub Actions run [46743436876](https://github.com/mdrmx/esp32-gadget/actions/runs/46743436876): ApplicationManager, launcher renderer, bottom-edge swipe, Weather state/assets, WeatherInputController and Remote Control. The supplied Arduino ESP32 build/upload log records the Waveshare ESP32-S3 16 MB / OPI PSRAM target, successful application flash hash verification and hard reset via RTS; no source SHA is embedded in that log. The user confirms physical regression passed, including app switching and the Wi-Fi modal checks.
 
 **Paused location roadmap:** P1 shared snapshot/background one-shot is complete and retained. P2 consumer one-shot demand/tracking sessions, P3 GNSS provider integration and P4 Maps remain paused pending selection and availability of the GNSS module. Do not represent Wi-Fi/IP positioning as live navigation.
 
@@ -878,13 +891,15 @@ When resuming work after a context reset:
 | 1 | Project structure and shared foundations | In progress — PRs #27–#51 merged; PR #50/#51 renderer host, firmware and physical validation complete; broader Phase 1 acceptance criteria remain |
 | 2 | Wi-Fi management and shared connectivity | Complete — PRs #52–#58 merged; provider-failure injection remains deliberately deferred/non-blocking; TLS verification and runtime memory profiling remain separate follow-ups |
 | 3 | Reusable UI and interaction components | Complete — PRs #59–#61 merged; scroll-state, range calculation and selector renderer are in the main baseline |
-| 4 | Application Manager and shared platform services | In progress — PR #69 active-app input, Weather ownership and suspend/resume are merged and validated; detailed Weather input policy is the next extraction, followed by lifecycle specialisation and richer Remote workflows; P2–P4 location/Maps remain paused pending GNSS hardware |
+| 4 | Application Manager and shared platform services | In progress — PRs #69/#70 complete foreground dispatch, Weather ownership and Weather input policy; next: explicit Weather/Remote suspend-resume specialisation, then Remote presets/editor/learning; P2–P4 location/Maps remain paused pending GNSS hardware |
 | 5 | Cellular integration | Waiting for hardware decision / purchase |
 | 6 | Maps / route-planning application | Not started |
 
 The roadmap document itself is a planning and handover artefact. Its creation does not count as completion of Phase 0.
 
 ## 12. Change history
+
+- **2026-12-01 — Version 5.55:** Reconciled Phase 4 after PR #70 merged into `main`. Marked Weather input ownership complete, recorded the six-suite strict C++11 CI run and the supplied ESP32-S3 build/upload plus user-confirmed physical regression evidence. Updated the handover and Phase 4 status. The next implementation slice is explicit Weather/Remote suspend-resume specialisation on `phase4/08-app-lifecycle-specialisation`; Remote presets/editor/learning remain the prioritised subsequent workflow.
 
 - **2026-12-01 — Version 5.54:** Reconciled the roadmap after PR #69 merged into `main`. Recorded the final five-suite CI run, successful Arduino build/upload and user-confirmed Waveshare regression; corrected the handover to the merged-main baseline. The next implementation slice is `WeatherInputController` extraction on `phase4/07-weather-input-controller`.
 
