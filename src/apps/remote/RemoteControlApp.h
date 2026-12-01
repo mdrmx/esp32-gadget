@@ -29,12 +29,23 @@ class RemoteControlApp : public Application {
         bool fullRedraw,
         uint8_t previousCommandIndex,
         bool hadPreviousHighlight);
+    bool (*editorIsOpen)();
+    bool (*openEditor)();
+    bool (*handleEditorTap)(
+        int x, int y, int displayWidth, int displayHeight);
+    void (*drawEditor)();
+    void (*discardEditor)();
 
     Hooks()
         : serviceReady(nullptr),
           sendCommand(nullptr),
           millisNow(nullptr),
-          draw(nullptr) {}
+          draw(nullptr),
+          editorIsOpen(nullptr),
+          openEditor(nullptr),
+          handleEditorTap(nullptr),
+          drawEditor(nullptr),
+          discardEditor(nullptr) {}
   };
 
   RemoteControlApp()
@@ -60,7 +71,11 @@ class RemoteControlApp : public Application {
   bool configure(const Hooks& hooks) {
     if (active_ || hooks.serviceReady == nullptr ||
         hooks.sendCommand == nullptr || hooks.millisNow == nullptr ||
-        hooks.draw == nullptr) {
+        hooks.draw == nullptr || hooks.editorIsOpen == nullptr ||
+        hooks.openEditor == nullptr ||
+        hooks.handleEditorTap == nullptr ||
+        hooks.drawEditor == nullptr ||
+        hooks.discardEditor == nullptr) {
       return false;
     }
     hooks_ = hooks;
@@ -130,7 +145,7 @@ class RemoteControlApp : public Application {
   // The platform manager calls update() once per loop. The press highlight is
   // cleared here without blocking touch sampling or delaying other services.
   void update() override {
-    if (!active_ || !highlightActive_) {
+    if (!active_ || hooks_.editorIsOpen() || !highlightActive_) {
       return;
     }
 
@@ -149,6 +164,9 @@ class RemoteControlApp : public Application {
   // Suspending Remote must never complete a partial tap or transmit a command.
   // Last-command/result history is retained for the next foreground visit.
   void suspend() override {
+    if (configured_ && hooks_.editorIsOpen()) {
+      hooks_.discardEditor();
+    }
     active_ = false;
     resetTransientInteraction();
   }
@@ -165,6 +183,31 @@ class RemoteControlApp : public Application {
       int displayWidth,
       int displayHeight) {
     if (!active_) {
+      return false;
+    }
+
+    if (hooks_.editorIsOpen()) {
+      (void)hooks_.handleEditorTap(
+          x, y, displayWidth, displayHeight);
+      if (hooks_.editorIsOpen()) {
+        hooks_.drawEditor();
+      } else {
+        redraw(true);
+      }
+      return true;
+    }
+
+    if (RemoteControlLayout::presetEditorHit(
+            x, y, displayWidth, displayHeight)) {
+      // The editor is a separate UI mode. Clear transient press feedback so
+      // the timer cannot repaint a Remote button over the editor screen.
+      highlightActive_ = false;
+      highlightedCommandIndex_ = NoCommand;
+      highlightUntilMs_ = 0;
+      if (hooks_.openEditor()) {
+        hooks_.drawEditor();
+        return true;
+      }
       return false;
     }
 
@@ -195,7 +238,12 @@ class RemoteControlApp : public Application {
   // Re-entry therefore has an explicit full-redraw path; ordinary taps and
   // highlight expiry repaint only the affected button cells.
   void refreshDisplay() {
-    if (active_) {
+    if (!active_) {
+      return;
+    }
+    if (hooks_.editorIsOpen()) {
+      hooks_.drawEditor();
+    } else {
       redraw(true);
     }
   }
