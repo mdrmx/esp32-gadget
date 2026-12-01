@@ -176,7 +176,7 @@ class RemotePresetEditorRenderer {
     drawStatus(target, editor.statusText(), 186);
     drawButton(target, "NEW", 8, Editor::PresetListActionTop, 70,
                Editor::PresetListActionHeight,
-               false, editor.presetCount() >= Editor::MaxPresets());
+               false, editor.presetCount() >= Editor::MaxPresets);
     drawButton(target, "EDIT", 86, Editor::PresetListActionTop, 72,
                Editor::PresetListActionHeight);
     drawButton(target, "USE", 164, Editor::PresetListActionTop, 72,
