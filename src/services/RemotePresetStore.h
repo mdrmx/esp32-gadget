@@ -298,7 +298,7 @@ class RemotePresetStore {
   }
 
   uint8_t activeIndex() const {
-    return loaded_ ? activeIndex_ : NoActivePreset;
+    return loaded_ ? activeIndex_ : static_cast<uint8_t>(NoActivePreset);
   }
 
   bool isLoaded() const {
