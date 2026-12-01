@@ -1,6 +1,6 @@
 # Phase 4 — Application Manager and lifecycle
 
-**Status (2026-12-01):** Phase 4 lifecycle/launcher foundations (PRs #62/#63/#66), P1 global location coordination (PR #67), Remote Control (PR #68), foreground input/lifecycle ownership (PR #69), Weather input ownership (PR #70), explicit Weather/Remote lifecycle specialisation (PR #71), Remote preset storage (PR #72) and runtime integration (PR #73) are merged into `main`. PR #73 merged at `a80d73def53663e87255045c94700e169cdc45a1`. Both final strict C++11 PR/push workflows passed all six host runners on head `81efe6c699c12e5761ed27c06cc23de42da262c4`: [run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793) and [run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798). The user confirms the `Default` preset survives reboot and all 15 Remote commands operate the TV. The serial log does not embed a source SHA, so the exact uploaded binary cannot independently be tied to the merge commit. The next active slice is the user-facing preset editor and save-current/save-as-new/discard workflow; decoded NEC learning/capture remains a separate explicit mode.
+**Status (2026-12-01):** Phase 4 lifecycle/launcher foundations (PRs #62/#63/#66), P1 global location coordination (PR #67), Remote Control (PR #68), foreground input/lifecycle ownership (PR #69), Weather input ownership (PR #70), explicit Weather/Remote lifecycle specialisation (PR #71), Remote preset storage (PR #72) and runtime integration (PR #73) are merged into `main`. PR #73 merged at `a80d73def53663e87255045c94700e169cdc45a1`. Both final strict C++11 PR/push workflows passed all seven host runners on head `81efe6c699c12e5761ed27c06cc23de42da262c4`: [run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793) and [run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798). The user confirms the `Default` preset survives reboot and all 15 Remote commands operate the TV. The serial log does not embed a source SHA, so the exact uploaded binary cannot independently be tied to the merge commit. The next active slice is the user-facing preset editor and save-current/save-as-new/discard workflow; decoded NEC learning/capture remains a separate explicit mode.
 **Base:** PR #62 merge `bf4e0120d3be330f5b4113aa5e80bb3ff3eb9f14`; launcher PR #63 merge `0af82bf94d2419f8d59be9aecb1d13f67e5d10c`.  
 **Goal:** Give the platform one bounded, transport- and hardware-neutral way to register, start, update, switch and stop applications.
 
@@ -164,7 +164,7 @@ The P1 implementation and acceptance record are in [PHASE4_LOCATION_COORDINATION
 
 ## Host validation
 
-Run the six strict C++11 Phase 4 host suites:
+Run the seven strict C++11 Phase 4 host runners:
 
 ```sh
 sh scripts/test-application-manager.sh
@@ -182,7 +182,7 @@ sh scripts/test-remote-preset-store.sh
 
 **PR #72 result: PASS.** The strict C++11 Remote preset runner passed the platform-neutral store and Preferences/NVS adapter tests in [run 46757801525](https://github.com/mdrmx/esp32-gadget/actions/runs/46757801525).
 
-**PR #73 result: PASS (6/6).** Both final-head workflows passed all six strict C++11 Phase 4 runners: [PR workflow run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793) and [push workflow run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798). The Remote preset runner executes three binaries: `RemotePresetStore tests passed.`, `PreferencesRemotePresetStorage tests passed.` and `RemotePresetRuntime tests passed.`. The three inline PR review threads concerning template-dependent `Preset` initialisation were addressed and resolved.
+**PR #73 result: PASS (7/7).** Both final-head workflows passed all seven strict C++11 Phase 4 runners: [PR workflow run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793) and [push workflow run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798). The Remote preset runner executes three binaries: `RemotePresetStore tests passed.`, `PreferencesRemotePresetStorage tests passed.` and `RemotePresetRuntime tests passed.`. The three inline PR review threads concerning template-dependent `Preset` initialisation were addressed and resolved.
 
 
 
@@ -191,7 +191,7 @@ sh scripts/test-remote-preset-store.sh
 PRs #69–#73 are merged. Foreground application input dispatch, Weather state/data/cache/input ownership, explicit Weather/Remote lifecycle policies, and persisted Remote preset storage/runtime are complete.
 
 - PR #73 merged into `main` at `a80d73def53663e87255045c94700e169cdc45a1`; final PR head `81efe6c699c12e5761ed27c06cc23de42da262c4`.
-- Both final strict C++11 workflows passed all six host runners in [run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793) and [run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798).
+- Both final strict C++11 workflows passed all seven host runners in [run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793) and [run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798).
 - The user confirms `Default` is loaded again after reboot and all 15 IR commands successfully operate the TV. The provided device serial log does not contain a source SHA.
 - Next code slice: user-facing preset list/editor, including command-label/mapping edits and save-current, save-as-new and discard flows.
 - Decoded NEC capture/learning is a later separate slice. Keep capture explicitly user-enabled and bounded; never start the periodic receiver sampler in normal operation because it previously interfered with touch.
