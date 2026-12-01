@@ -21,7 +21,10 @@ class FakeApplication : public Application {
         beginResult_(beginResult),
         beginCalls_(0),
         updateCalls_(0),
-        endCalls_(0) {}
+        endCalls_(0),
+        inputCalls_(0),
+        lastInputX_(0),
+        lastInputY_(0) {}
 
   const char* id() const override {
     return applicationId_;
@@ -30,6 +33,12 @@ class FakeApplication : public Application {
   bool begin() override {
     ++beginCalls_;
     return beginResult_;
+  }
+
+  void handleInput(const ApplicationInputEvent& event) override {
+    ++inputCalls_;
+    lastInputX_ = event.x;
+    lastInputY_ = event.y;
   }
 
   void update() override {
@@ -51,6 +60,9 @@ class FakeApplication : public Application {
   int beginCalls() const { return beginCalls_; }
   int updateCalls() const { return updateCalls_; }
   int endCalls() const { return endCalls_; }
+  int inputCalls() const { return inputCalls_; }
+  int lastInputX() const { return lastInputX_; }
+  int lastInputY() const { return lastInputY_; }
 
  private:
   const char* applicationId_;
@@ -58,6 +70,9 @@ class FakeApplication : public Application {
   int beginCalls_;
   int updateCalls_;
   int endCalls_;
+  int inputCalls_;
+  int lastInputX_;
+  int lastInputY_;
 };
 
 static bool testRegistrationIsBoundedAndRejectsDuplicateIds() {
@@ -133,6 +148,15 @@ static bool testStartUpdateSwitchAndStopLifecycle() {
 
   CHECK(manager.start("weather"));
   CHECK(manager.activeApplication() == &weather);
+  ApplicationInputEvent input;
+  input.x = 12;
+  input.y = 34;
+  input.hasPosition = true;
+  manager.handleInput(input);
+  CHECK(weather.inputCalls() == 1);
+  CHECK(weather.lastInputX() == 12);
+  CHECK(weather.lastInputY() == 34);
+  CHECK(maps.inputCalls() == 0);
   CHECK(manager.activeId() != nullptr);
   CHECK(strcmp(manager.activeId(), "weather") == 0);
   CHECK(weather.beginCalls() == 1);
@@ -157,6 +181,11 @@ static bool testStartUpdateSwitchAndStopLifecycle() {
   CHECK(weather.endCalls() == 1);
   CHECK(maps.beginCalls() == 1);
   CHECK(manager.activeApplication() == &maps);
+  manager.handleInput(input);
+  CHECK(weather.inputCalls() == 1);
+  CHECK(maps.inputCalls() == 1);
+  CHECK(maps.lastInputX() == 12);
+  CHECK(maps.lastInputY() == 34);
   manager.update();
   CHECK(weather.updateCalls() == 1);
   CHECK(maps.updateCalls() == 1);
