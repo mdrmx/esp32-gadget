@@ -36,6 +36,13 @@ if ! grep -Fq '#define NO_LED_SEND_FEEDBACK_CODE' \
   exit 1
 fi
 
+# Keep the Remote controls free of the previous sent-command footer.
+if grep -Eq 'drawStatus|drawCenteredStatus|drawFastHLine|SENT:|TAP A BUTTON TO SEND|TRANSMIT FAILED|IR SERVICE UNAVAILABLE' \
+    "$ROOT_DIR/src/ui/RemoteControlRenderer.h"; then
+  echo "FAIL: Remote Control renderer must not draw a command-status footer"
+  exit 1
+fi
+
 CXX="${CXX:-g++}"
 "$CXX" -std=c++11 -Wall -Wextra -Werror -pedantic \
   -DNDEBUG \
