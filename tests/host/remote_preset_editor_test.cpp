@@ -157,6 +157,7 @@ static void editLabelAndNecMappingThenSaveCurrent() {
   tap(editor, 120, TestEditor::FieldLabelTop + 10);
   CHECK(editor.page() == TestEditor::Page::TextInput);
   CHECK(editor.field() == TestEditor::Field::CommandLabel);
+  tap(editor, 258, TestEditor::TextFunctionTop + 10);
   addText(editor, "vol");
   CHECK(strcmp(editor.inputText(), "vol") == 0);
   tap(editor, 200, TestEditor::InputFooterTop + 10);
@@ -220,6 +221,8 @@ static void saveAsNewCreatesAndActivatesDistinctPreset() {
   tap(editor, 120, TestEditor::FieldLabelTop + 10);
   addText(editor, "film");
   tap(editor, 200, TestEditor::InputFooterTop + 10);
+  tap(editor, 120, TestEditor::FieldBackTop + 5);
+  CHECK(editor.page() == TestEditor::Page::Commands);
   tap(editor, 160, TestEditor::CommandActionTop + 8);
   CHECK(editor.page() == TestEditor::Page::TextInput);
   CHECK(editor.field() == TestEditor::Field::PresetName);

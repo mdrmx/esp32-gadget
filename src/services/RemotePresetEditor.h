@@ -52,23 +52,23 @@ class RemotePresetEditor {
     FieldBackTop = 207,
     FieldBackHeight = 26,
     TextKeyboardX = 8,
-    TextKeyboardY = 87,
+    TextKeyboardY = 99,
     TextKeyWidth = 28,
     TextKeyHeight = 20,
     TextKeyGapX = 3,
     TextKeyGapY = 2,
-    TextFunctionTop = 180,
-    TextFunctionHeight = 23,
-    InputFooterTop = 208,
+    TextFunctionTop = 190,
+    TextFunctionHeight = 20,
+    InputFooterTop = 214,
     InputFooterHeight = 25,
     HexKeyboardX = 8,
-    HexKeyboardY = 88,
+    HexKeyboardY = 98,
     HexKeyWidth = 72,
-    HexKeyHeight = 22,
+    HexKeyHeight = 18,
     HexKeyGapX = 8,
     HexKeyGapY = 4,
-    HexFunctionTop = 192,
-    HexFunctionHeight = 14
+    HexFunctionTop = 188,
+    HexFunctionHeight = 18
   };
 
   explicit RemotePresetEditor(Store& store, Runtime& runtime)
@@ -81,11 +81,10 @@ class RemotePresetEditor {
         selectedCommandIndex_(0),
         isNewDraft_(false),
         shifted_(false),
+        workingPreset_{},
+        inputBuffer_{},
         inputLength_(0),
-        lastStatus_(Status::Success) {
-    memset(&workingPreset_, 0, sizeof(workingPreset_));
-    memset(inputBuffer_, 0, sizeof(inputBuffer_));
-  }
+        lastStatus_(Status::Success) {}
 
   bool open() {
     if (!store_.isLoaded() || !runtime_.isReady() ||
@@ -115,7 +114,7 @@ class RemotePresetEditor {
     isNewDraft_ = false;
     shifted_ = false;
     clearInput();
-    memset(&workingPreset_, 0, sizeof(workingPreset_));
+    workingPreset_ = Preset();
     lastStatus_ = Status::Success;
   }
 
@@ -405,6 +404,7 @@ class RemotePresetEditor {
     if (initial != nullptr) {
       const size_t maximum = inputLimit();
       while (inputLength_ < maximum &&
+             inputLength_ < InputBufferCapacity - 1 &&
              initial[inputLength_] != '\0') {
         inputBuffer_[inputLength_] = initial[inputLength_];
         ++inputLength_;
@@ -547,7 +547,7 @@ class RemotePresetEditor {
   void appendCharacter(char character) {
     const size_t maximum = inputLimit();
     if (inputLength_ >= maximum ||
-        inputLength_ >= InputBufferCapacity) {
+        inputLength_ >= InputBufferCapacity - 1) {
       return;
     }
     if (field_ == Field::CommandLabel ||
