@@ -10,7 +10,7 @@
 - `ApplicationManager` (`src/apps/ApplicationManager.h`) stores non-owning application pointers in a fixed-capacity array of four entries and records whether each app has completed its first start. It performs no heap allocation and does not own or initialise display, touch, connectivity, location, time or storage services.
 - The sketch remains the composition root. It constructs platform services and application instances, configures each application's borrowed callbacks, registers applications and starts the initial app.
 - `ApplicationLauncherController` coordinates launcher open/select/return lifecycle through the manager; it owns no application instances or platform services. The visible launcher has no BACK control; the previously active app is resumed by selecting its icon again. `ApplicationLauncherRenderer` owns a fixed visual catalogue that is independent of manager registration, while touch selection is limited to catalogue IDs that are actually registered.
-- `WeatherApp` implements `Application`. Its state machine still owns Weather startup/refresh sequencing. Weather-specific data, view state, aliases and detailed gesture policy remain partially composed in the sketch and are the next ownership-extraction target.
+- `WeatherApp` implements `Application`. Its state machine owns Weather startup/refresh sequencing, and it now owns `WeatherViewState` plus `WeatherAssetCache`. The sketch no longer owns or aliases Weather tab/scroll state or the decoded icon cache. The Arduino-backed `WeatherDataService` and its current/forecast model references, plus transient drag/gesture state, are still composed in the sketch.
 
 ## Lifecycle semantics
 
@@ -92,7 +92,8 @@ The strict C++11 host runner is `sh scripts/test-remote-control-app.sh`; the use
 - Moved Remote Control's stable-tap tracking from `weatherDashboard.ino` into `RemoteControlApp::handleInput()`. The existing 12 px tap slop, release-triggered send and button feedback are retained.
 - Weather receives the event through `WeatherApp::handleInput()`. The adapter still invokes the existing sketch implementation; moving Weather's detailed hit-testing, drag state and gesture policy into an app-owned controller remains follow-up work.
 - Added explicit `resume()` and `suspend()` lifecycle hooks. `ApplicationManager` tracks which registered objects have completed their first `begin()`, resumes previously started apps, and suspends rather than treating every launcher transition as a permanent stop. Default hooks preserve compatibility with existing app implementations.
-- Added regression assertions for active-only manager input dispatch, Weather's input hook, Remote tap/drag handling and begin-once/resume-after-suspend lifecycle behaviour.
+- Moved `WeatherViewState` and `WeatherAssetCache` into `WeatherApp` as app-owned members, exposed through narrow accessors used by the sketch adapters. Removed the former global objects and all six sketch-level tab/scroll reference aliases; existing renderer and gesture calculations now access the state through `weatherApp.viewState()`.
+- Added regression assertions for active-only manager input dispatch, Weather's input hook, Remote tap/drag handling, begin-once/resume-after-suspend lifecycle behaviour, and retention of Weather view/cache state across suspension and resume.
 
 **Validation pending:** run the strict C++11 host runners listed below on this branch, then Arduino IDE Verify and a Waveshare touch/UI regression. This branch's new tests have not yet been executed.
 
