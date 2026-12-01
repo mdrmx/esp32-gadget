@@ -189,7 +189,7 @@ class WeatherApp : public Application {
     return configure(hooks) && begin();
   }
 
-  // Called from the device loop while Weather is active. Platform connectivity,
+  // Receives normalised samples only while Weather is the foreground app.\n  // The sketch adapter currently owns the legacy detailed Weather gesture\n  // policy; this boundary lets that policy move behind Weather incrementally.\n  void handleInput(const ApplicationInputEvent& event) override {\n    if (active_ && hooks_.handleInput != nullptr) {\n      hooks_.handleInput(event);\n    }\n  }\n\n  // Called from the device loop while Weather is active. Platform connectivity,
   // time synchronisation, shared-header refresh and touch sampling are advanced
   // independently by loop(), regardless of the active application. Each
   // Weather startup/refresh stage advances separately without waiting here.
