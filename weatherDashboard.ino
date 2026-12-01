@@ -340,11 +340,6 @@ int applicationLauncherTouchStartX = 0;
 int applicationLauncherTouchStartY = 0;
 String applicationLauncherMessage = "";
 
-bool remoteControlTouchActive = false;
-bool remoteControlTouchMoved = false;
-int remoteControlTouchStartX = 0;
-int remoteControlTouchStartY = 0;
-
 bool wifiPendingWeatherRefresh = false;
 
 WiFiSettingsRenderer wifiSettingsRenderer(
@@ -2864,8 +2859,6 @@ bool openApplicationLauncher() {
   applicationLauncherMessage = "";
   applicationLauncherTouchActive = false;
   applicationLauncherTouchMoved = false;
-  remoteControlTouchActive = false;
-  remoteControlTouchMoved = false;
   drawApplicationLauncherScreen();
   return true;
 }
@@ -3797,129 +3790,23 @@ bool processApplicationLauncherTouch(
 }
 
 
-bool processRemoteControlTouch(
-    const TouchSample& sample,
-    const GestureObservation& observation) {
-  const char* activeApplicationId = applicationManager.activeId();
-  if (activeApplicationId == nullptr ||
-      strcmp(activeApplicationId, "remote") != 0) {
-    remoteControlTouchActive = false;
-    remoteControlTouchMoved = false;
-    return false;
-  }
+void processWeatherTouch(const ApplicationInputEvent& input) {
+  TouchSample sample = {};
+  sample.gesture = input.rawGesture;
+  sample.fingerCount = input.touchPresent ? 1 : 0;
+  sample.event = input.touchEvent;
+  sample.rawX = input.rawX;
+  sample.rawY = input.rawY;
 
-  int x = 0;
-  int y = 0;
-  if (observation.touchPresent) {
-    touchCoordinatesToScreen(sample, x, y);
-  }
-
-  if (observation.touchStarted) {
-    remoteControlTouchActive = true;
-    remoteControlTouchMoved = false;
-    remoteControlTouchStartX = x;
-    remoteControlTouchStartY = y;
-  }
-
-  // Require a stable tap. A swipe or long drag across the remote must not
-  // accidentally trigger a command when the contact is released.
-  if (remoteControlTouchActive && observation.touchPresent &&
-      (abs(x - remoteControlTouchStartX) > 12 ||
-       abs(y - remoteControlTouchStartY) > 12)) {
-    remoteControlTouchMoved = true;
-  }
-
-  if (remoteControlTouchActive && observation.touchReleased) {
-    if (!remoteControlTouchMoved) {
-      remoteControlApp.handleTap(
-          remoteControlTouchStartX,
-          remoteControlTouchStartY,
-          displayManager.width(),
-          displayManager.height());
-    }
-    remoteControlTouchActive = false;
-    remoteControlTouchMoved = false;
-  }
-
-  return true;
-}
-
-void pollTouch() {
-  if (!touchReader.available()) return;
-
-  TouchSample sample;
-  if (!touchReader.readSample(sample)) return;
-  const GestureObservation observation = gestureRecognizer.update(sample);
+  GestureObservation observation = {};
+  observation.rawGesture = input.rawGesture;
+  observation.previousRawGesture = input.previousRawGesture;
+  observation.gesture = static_cast<GestureCode>(input.gestureCode);
+  observation.rawGestureChanged = input.rawGestureChanged;
+  observation.touchPresent = input.touchPresent;
+  observation.touchStarted = input.touchStarted;
+  observation.touchReleased = input.touchReleased;
   const GestureCode gesture = observation.gesture;
-
-  // The bottom-edge swipe is a platform gesture, so it takes precedence over
-  // app gestures and modal touches. Use the release sample's final coordinates
-  // even though the recognizer marks that sample as no longer touching.
-  int launcherGestureX = 0;
-  int launcherGestureY = 0;
-  if (observation.touchStarted || observation.touchPresent ||
-      observation.touchReleased) {
-    touchCoordinatesToScreen(sample, launcherGestureX, launcherGestureY);
-  }
-
-  bool launcherGestureRecognised = false;
-  const bool wifiSettingsOverlayOpen =
-      wifiSettingsScreen != WiFiSettingsScreen::Closed;
-  if (!applicationLauncherController.isOpen() || wifiSettingsOverlayOpen) {
-    launcherGestureRecognised = applicationLauncherGesture.update(
-        observation.touchStarted,
-        observation.touchPresent,
-        observation.touchReleased,
-        launcherGestureX,
-        launcherGestureY,
-        millis(),
-        displayManager.width(),
-        displayManager.height());
-  } else {
-    applicationLauncherGesture.reset();
-  }
-
-  const bool consumeBottomEdgeTouch =
-      applicationLauncherGesture.consumeTouchSample();
-  if (launcherGestureRecognised) {
-    if (wifiSettingsOverlayOpen) {
-      closeWiFiSettings();
-    }
-    if (!applicationLauncherController.isOpen()) {
-      openApplicationLauncher();
-    }
-    return;
-  }
-  if (consumeBottomEdgeTouch) {
-    return;
-  }
-
-  // Wi-Fi settings owns its header hit target even when the modal is
-  // closed. Dispatch it before the launcher captures all remaining contacts;
-  // otherwise a launcher-screen tap on the signal icon is swallowed as a
-  // harmless background touch.
-  if (processWiFiSettingsTouch(sample, observation)) {
-    return;
-  }
-
-  // The launcher is platform-level input: it remains usable while the active
-  // application is stopped and the manager has no app receiving updates.
-  if (processApplicationLauncherTouch(sample, observation)) {
-    return;
-  }
-
-  // Remote Control owns only its button taps; all platform gestures above
-  // remain available regardless of the selected application.
-  if (processRemoteControlTouch(sample, observation)) {
-    return;
-  }
-
-  // Weather-specific gestures run only while Weather is the active app.
-  const char* activeApplicationId = applicationManager.activeId();
-  if (activeApplicationId == nullptr ||
-      strcmp(activeApplicationId, "weather") != 0) {
-    return;
-  }
 
   // Always log raw transitions in demo mode, including the return to zero.
   if (observation.rawGestureChanged) {
@@ -4031,6 +3918,97 @@ void pollTouch() {
   forecastGestureStartedInsideViewport = false;
   metricsGestureStartedInsidePanel = false;
 }
+
+void pollTouch() {
+  if (!touchReader.available()) return;
+
+  TouchSample sample;
+  if (!touchReader.readSample(sample)) return;
+  const GestureObservation observation = gestureRecognizer.update(sample);
+  // The bottom-edge swipe is a platform gesture, so it takes precedence over
+  // app gestures and modal touches. Use the release sample's final coordinates
+  // even though the recognizer marks that sample as no longer touching.
+  int launcherGestureX = 0;
+  int launcherGestureY = 0;
+  if (observation.touchStarted || observation.touchPresent ||
+      observation.touchReleased) {
+    touchCoordinatesToScreen(sample, launcherGestureX, launcherGestureY);
+  }
+
+  bool launcherGestureRecognised = false;
+  const bool wifiSettingsOverlayOpen =
+      wifiSettingsScreen != WiFiSettingsScreen::Closed;
+  if (!applicationLauncherController.isOpen() || wifiSettingsOverlayOpen) {
+    launcherGestureRecognised = applicationLauncherGesture.update(
+        observation.touchStarted,
+        observation.touchPresent,
+        observation.touchReleased,
+        launcherGestureX,
+        launcherGestureY,
+        millis(),
+        displayManager.width(),
+        displayManager.height());
+  } else {
+    applicationLauncherGesture.reset();
+  }
+
+  const bool consumeBottomEdgeTouch =
+      applicationLauncherGesture.consumeTouchSample();
+  if (launcherGestureRecognised) {
+    if (wifiSettingsOverlayOpen) {
+      closeWiFiSettings();
+    }
+    if (!applicationLauncherController.isOpen()) {
+      openApplicationLauncher();
+    }
+    return;
+  }
+  if (consumeBottomEdgeTouch) {
+    return;
+  }
+
+  // Wi-Fi settings owns its header hit target even when the modal is
+  // closed. Dispatch it before the launcher captures all remaining contacts;
+  // otherwise a launcher-screen tap on the signal icon is swallowed as a
+  // harmless background touch.
+  if (processWiFiSettingsTouch(sample, observation)) {
+    return;
+  }
+
+  // The launcher is platform-level input: it remains usable while the active
+  // application is stopped and the manager has no app receiving updates.
+  if (processApplicationLauncherTouch(sample, observation)) {
+    return;
+  }
+
+  // Platform-owned launcher gestures and Wi-Fi overlays have already had
+  // first refusal. The remaining sample belongs to the foreground app only.
+  ApplicationInputEvent input;
+  input.timestampMs = millis();
+  input.rawX = sample.rawX;
+  input.rawY = sample.rawY;
+  input.displayWidth = static_cast<uint16_t>(displayManager.width());
+  input.displayHeight = static_cast<uint16_t>(displayManager.height());
+  input.touchEvent = sample.event;
+  input.rawGesture = observation.rawGesture;
+  input.previousRawGesture = observation.previousRawGesture;
+  input.gestureCode = static_cast<uint8_t>(observation.gesture);
+  input.rawGestureChanged = observation.rawGestureChanged;
+  input.touchPresent = observation.touchPresent;
+  input.touchStarted = observation.touchStarted;
+  input.touchReleased = observation.touchReleased;
+  if (observation.touchStarted || observation.touchPresent ||
+      observation.touchReleased) {
+    int logicalX = 0;
+    int logicalY = 0;
+    touchCoordinatesToScreen(sample, logicalX, logicalY);
+    input.x = static_cast<int16_t>(logicalX);
+    input.y = static_cast<int16_t>(logicalY);
+    input.hasPosition = true;
+  }
+  applicationManager.handleInput(input);
+}
+
 
 // =====================================================
 // WI-FI
@@ -4272,8 +4250,11 @@ bool fetchForecast() {
 // these adapters connect it to connectivity, location, data and rendering.
 // Shared touch sampling and TimeService remain platform-loop responsibilities.
 void weatherAppProcessInput() {
-  // Touch sampling is promoted to loop() so the platform launcher remains
-  // available even while ApplicationManager has no active application.
+  // Weather input is delivered by ApplicationManager::handleInput().
+}
+
+void weatherAppHandleInput(const ApplicationInputEvent& event) {
+  processWeatherTouch(event);
 }
 
 uint32_t weatherAppMillisNow() {
@@ -4636,6 +4617,7 @@ void setup() {
 #endif
   WeatherApp::Hooks weatherHooks;
   weatherHooks.processInput = weatherAppProcessInput;
+  weatherHooks.handleInput = weatherAppHandleInput;
   weatherHooks.millisNow = weatherAppMillisNow;
   weatherHooks.connectionPending = weatherAppConnectionPendingForApp;
   weatherHooks.isConnected = weatherAppIsConnected;
