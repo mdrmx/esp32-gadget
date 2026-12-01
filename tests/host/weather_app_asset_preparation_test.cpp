@@ -564,8 +564,16 @@ static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
   resetEnvironment();
 
   WeatherApp app;
-  if (!app.configure(makeHooks()) || !app.begin()) {
+  if (!app.configure(makeHooks())) {
     fprintf(stderr, "FAIL: Weather-owned state app startup\n");
+    return false;
+  }
+  if (app.resume()) {
+    fprintf(stderr, "FAIL: Weather resumed before its first begin\n");
+    return false;
+  }
+  if (!app.begin() || app.begin()) {
+    fprintf(stderr, "FAIL: Weather first-start lifecycle was not enforced\n");
     return false;
   }
 
@@ -577,6 +585,8 @@ static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
   app.viewState().scroll.forecastGraphScrollPixels = 185;
 
   app.inputState().metricsTouchDragActive = true;
+  app.inputState().metricsTouchCandidate = true;
+  app.inputState().suppressMetricGesture = true;
   app.inputState().forecastTouchDragActive = true;
   app.inputState().forecastGraphTouchOwned = true;
   app.inputState().forecastGraphDragActive = true;
@@ -604,6 +614,8 @@ static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
 
   app.suspend();
   if (app.inputState().metricsTouchDragActive ||
+      app.inputState().metricsTouchCandidate ||
+      app.inputState().suppressMetricGesture ||
       app.inputState().forecastTouchDragActive ||
       app.inputState().forecastGraphTouchOwned ||
       app.inputState().forecastGraphDragActive ||
@@ -623,11 +635,17 @@ static bool testWeatherOwnsViewAndAssetStateAcrossSuspendResume() {
     return false;
   }
 
+  if (app.begin()) {
+    fprintf(stderr, "FAIL: Weather begin restarted an already-started app\n");
+    return false;
+  }
   if (!app.resume()) {
     fprintf(stderr, "FAIL: Weather app resume failed\n");
     return false;
   }
   if (app.inputState().metricsTouchDragActive ||
+      app.inputState().metricsTouchCandidate ||
+      app.inputState().suppressMetricGesture ||
       app.inputState().forecastTouchDragActive ||
       app.inputState().forecastGraphTouchOwned ||
       app.inputState().forecastGraphDragActive ||
