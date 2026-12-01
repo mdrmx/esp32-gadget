@@ -196,7 +196,16 @@ class RemotePresetEditorRenderer {
     const char* name = preset.name[0] != '\0'
         ? preset.name
         : "NEW PRESET";
+    // Keep the preset name and any save error on the header row above the
+    // 3x5 grid; status text must never overwrite the bottom command buttons.
     drawText(target, name, 10, 42, 1, colours_.ink);
+    const char* status = editor.statusText();
+    if (status != nullptr && status[0] != '\\0') {
+      RemoteControlLayout::Rect statusBounds = {
+        145, 39, displayManager_.width() - 153, 16
+      };
+      drawCentered(target, status, statusBounds, 1, colours_.muted);
+    }
 
     for (uint8_t index = 0; index < RemoteCommandCatalog::Count; ++index) {
       RemoteControlLayout::Rect bounds;
@@ -222,7 +231,6 @@ class RemotePresetEditorRenderer {
       drawCentered(target, label, labelBounds, 1, colours_.ink);
     }
 
-    drawStatus(target, editor.statusText(), 190);
     drawButton(
         target,
         editor.isNewDraft() ? "NAME" : "SAVE",
@@ -249,7 +257,7 @@ class RemotePresetEditorRenderer {
 
     drawCentered(
         target, label,
-        RemoteControlLayout::Rect{8, 42, displayManager_.width() - 16, 22},
+        RemoteControlLayout::Rect{8, 40, displayManager_.width() - 16, 14},
         1, colours_.ink);
     char address[7] = "0x0000";
     char value[7] = "0x0000";
