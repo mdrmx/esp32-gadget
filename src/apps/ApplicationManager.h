@@ -14,7 +14,7 @@ class ApplicationManager {
   static const uint8_t MaxApplications = 4;
 
   ApplicationManager()
-      : applications_(), count_(0), active_(nullptr) {}
+      : applications_(), hasStarted_(), count_(0), active_(nullptr) {}
 
   // Registration is bounded and rejects null/empty or duplicate identifiers.
   // The manager does not take ownership of the supplied application.
@@ -33,7 +33,9 @@ class ApplicationManager {
       }
     }
 
-    applications_[count_++] = &application;
+    applications_[count_] = &application;
+    hasStarted_[count_] = false;
+    ++count_;
     return true;
   }
 
@@ -47,7 +49,7 @@ class ApplicationManager {
     if (active_ != nullptr) {
       return active_ == target;
     }
-    if (!target->begin()) {
+    if (!activate(target)) {
       return false;
     }
 
@@ -69,16 +71,16 @@ class ApplicationManager {
 
     Application* previous = active_;
     if (previous != nullptr) {
-      previous->end();
+      previous->suspend();
       active_ = nullptr;
     }
 
-    if (target->begin()) {
+    if (activate(target)) {
       active_ = target;
       return true;
     }
 
-    if (previous != nullptr && previous->begin()) {
+    if (previous != nullptr && previous->resume()) {
       active_ = previous;
     }
     return false;
@@ -91,7 +93,7 @@ class ApplicationManager {
       return false;
     }
 
-    active_->end();
+    active_->suspend();
     active_ = nullptr;
     return true;
   }
@@ -134,8 +136,33 @@ class ApplicationManager {
 
  private:
   Application* applications_[MaxApplications];
+  bool hasStarted_[MaxApplications];
   uint8_t count_;
   Application* active_;
+
+  uint8_t indexOf(const Application* application) const {
+    for (uint8_t i = 0; i < count_; ++i) {
+      if (applications_[i] == application) {
+        return i;
+      }
+    }
+    return 0xFF;
+  }
+
+  bool activate(Application* application) {
+    const uint8_t index = indexOf(application);
+    if (index == 0xFF) {
+      return false;
+    }
+
+    const bool succeeded = hasStarted_[index]
+        ? application->resume()
+        : application->begin();
+    if (succeeded) {
+      hasStarted_[index] = true;
+    }
+    return succeeded;
+  }
 
   static bool isValidId(const char* applicationId) {
     return applicationId != nullptr && applicationId[0] != '\0';
