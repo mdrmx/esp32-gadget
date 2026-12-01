@@ -490,6 +490,7 @@ static bool testWeatherDispatchesThroughItsOwnedInputController() {
     return false;
   }
 
+  clearEvents();
   clockMs = 1000;
   ApplicationInputEvent event;
   event.rawGesture = static_cast<uint8_t>(GestureCode::ScreenRight);
