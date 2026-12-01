@@ -45,19 +45,12 @@
 #include "src/services/LocationAcquisitionPolicy.h"
 #include "src/services/Esp32LocationLookupWorker.h"
 #include "src/services/IrTransceiverService.h"
-#include "src/services/WeatherDataService.h"
 #include "src/apps/ApplicationManager.h"
 #include "src/apps/ApplicationLauncherController.h"
-#include "src/apps/weather/WeatherApp.h"
+#include "src/apps/weather/Esp32WeatherApp.h"
 #include "src/apps/weather/WeatherMetricCatalog.h"
 #include "src/apps/remote/RemoteControlApp.h"
 #include "src/ui/RemoteControlRenderer.h"
-
-// The service owns these models. Temporary references keep the existing
-// Weather renderers readable while data ownership moves out of the sketch.
-WeatherDataService weatherDataService;
-WeatherCurrentData& weatherCurrentData = weatherDataService.current();
-WeatherForecastData& weatherForecastData = weatherDataService.forecast();
 
 // Owns registered application lifecycles; the sketch remains the composition root.
 ApplicationManager applicationManager;
@@ -65,7 +58,7 @@ ApplicationLauncherController applicationLauncherController(applicationManager);
 
 // Weather is the first registered application. Its shared services and
 // renderers remain owned by the platform composition root below.
-WeatherApp weatherApp;
+Esp32WeatherApp weatherApp;
 RemoteControlApp remoteControlApp;
 
 // =====================================================
@@ -360,32 +353,6 @@ const WeatherConditionsRenderer::Colours WEATHER_CONDITIONS_COLOURS = {
 // WEATHER DATA
 // =====================================================
 
-// These aliases are a temporary compatibility facade for the existing Weather
-// presentation code. The service owns the actual current/forecast objects.
-String& weatherCity = weatherCurrentData.city;
-String& weatherDescription = weatherCurrentData.description;
-String& weatherIcon = weatherCurrentData.icon;
-bool& weatherAvailable = weatherCurrentData.available;
-
-float& temperature = weatherCurrentData.temperature;
-float& feelsLike = weatherCurrentData.feelsLike;
-int& humidity = weatherCurrentData.humidity;
-int& pressure = weatherCurrentData.pressure;
-float& windSpeedKmh = weatherCurrentData.windSpeedKmh;
-int& cloudCover = weatherCurrentData.cloudCover;
-int& visibilityMeters = weatherCurrentData.visibilityMeters;
-float& rainLastHourMm = weatherCurrentData.rainLastHourMm;
-bool& visibilityAvailable = weatherCurrentData.visibilityAvailable;
-
-String& forecastError = weatherForecastData.error;
-float& currentUvIndex = weatherForecastData.currentUvIndex;
-float& currentRainProbability = weatherForecastData.currentRainProbability;
-bool& uvIndexAvailable = weatherForecastData.uvIndexAvailable;
-bool& rainProbabilityAvailable = weatherForecastData.rainProbabilityAvailable;
-bool& forecastAvailable = weatherForecastData.available;
-int& forecastCount = weatherForecastData.count;
-
-
 bool loadDemoWeatherData();
 
 const int ITEMS_PER_PAGE = 3;
@@ -517,7 +484,7 @@ String getWeatherLocationText() {
   // Prefer the resolved IP location in the content area. The weather provider's
   // name may identify a nearby reporting station or a larger city.
   String label =
-    locationDisplayName.length() > 0 ? locationDisplayName : weatherCity;
+    locationDisplayName.length() > 0 ? locationDisplayName : weatherApp.currentWeather().city;
 
   // Before either response arrives, use the configured city.
   if (label.length() == 0) {
@@ -1109,12 +1076,12 @@ bool prepareWeatherIconAsset() {
   return false;
 #endif
 
-  if (weatherIcon.length() != WeatherAssetCache::IconCodeLength) {
-    DEBUG_PRINTF("Invalid OpenWeather icon code: %s\n", weatherIcon.c_str());
+  if (weatherApp.currentWeather().icon.length() != WeatherAssetCache::IconCodeLength) {
+    DEBUG_PRINTF("Invalid OpenWeather icon code: %s\n", weatherApp.currentWeather().icon.c_str());
     return false;
   }
 
-  if (weatherApp.assetCache().contains(weatherIcon.c_str())) {
+  if (weatherApp.assetCache().contains(weatherApp.currentWeather().icon.c_str())) {
     return true;
   }
 
@@ -1127,12 +1094,12 @@ bool prepareWeatherIconAsset() {
   uint8_t* downloadedData = nullptr;
   size_t downloadedLength = 0;
   if (!downloadOpenWeatherIconPNG(
-        weatherIcon, &downloadedData, &downloadedLength)) {
+        weatherApp.currentWeather().icon, &downloadedData, &downloadedLength)) {
     return false;
   }
 
   if (!weatherApp.assetCache().store(
-        weatherIcon.c_str(), downloadedData, downloadedLength)) {
+        weatherApp.currentWeather().icon.c_str(), downloadedData, downloadedLength)) {
     DEBUG_PRINTLN("OpenWeather icon response was not a valid PNG asset");
     free(downloadedData);
     return false;
@@ -1140,7 +1107,7 @@ bool prepareWeatherIconAsset() {
 
   DEBUG_PRINTF(
     "Cached OpenWeather icon %s (%u bytes)\n",
-    weatherIcon.c_str(),
+    weatherApp.currentWeather().icon.c_str(),
     (unsigned)downloadedLength);
   return true;
 }
@@ -1150,7 +1117,7 @@ bool prepareWeatherIconAsset() {
 int drawOpenWeatherIcon(int x, int y, int displaySize) {
   size_t iconLength = 0;
   uint8_t* iconData = weatherApp.assetCache().get(
-    weatherIcon.c_str(), &iconLength);
+    weatherApp.currentWeather().icon.c_str(), &iconLength);
   if (iconData == nullptr || iconLength == 0) {
     return 0;
   }
@@ -1262,30 +1229,30 @@ int weatherMetricsPanelWidth() {
 String weatherMetricValue(WeatherMetricCatalog::MetricId metric) {
   switch (metric) {
     case WeatherMetricCatalog::RainChance:
-      return rainProbabilityAvailable
-        ? String((int)(currentRainProbability * 100.0f + 0.5f)) + "%"
+      return weatherApp.forecastData().rainProbabilityAvailable
+        ? String((int)(weatherApp.forecastData().currentRainProbability * 100.0f + 0.5f)) + "%"
         : "--";
     case WeatherMetricCatalog::Wind:
       // Keep the shared size-2 card value within its 114 px inner width.
       // Decimal precision is retained for normal speeds and dropped above
       // 99.9 km/h so a three-digit value still fits without shrinking type.
-      return windSpeedKmh >= 100.0f
-        ? String(windSpeedKmh, 0) + " km/h"
-        : String(windSpeedKmh, 1) + " km/h";
+      return weatherApp.currentWeather().windSpeedKmh >= 100.0f
+        ? String(weatherApp.currentWeather().windSpeedKmh, 0) + " km/h"
+        : String(weatherApp.currentWeather().windSpeedKmh, 1) + " km/h";
     case WeatherMetricCatalog::UvIndex:
-      return uvIndexAvailable ? String(currentUvIndex, 1) : "--";
+      return weatherApp.forecastData().uvIndexAvailable ? String(weatherApp.forecastData().currentUvIndex, 1) : "--";
     case WeatherMetricCatalog::Humidity:
-      return String(humidity) + "%";
+      return String(weatherApp.currentWeather().humidity) + "%";
     case WeatherMetricCatalog::Pressure:
-      return String(pressure) + " hPa";
+      return String(weatherApp.currentWeather().pressure) + " hPa";
     case WeatherMetricCatalog::CloudCover:
-      return String(cloudCover) + "%";
+      return String(weatherApp.currentWeather().cloudCover) + "%";
     case WeatherMetricCatalog::Visibility:
-      return visibilityAvailable
-        ? String(visibilityMeters / 1000.0f, 1) + " km"
+      return weatherApp.currentWeather().visibilityAvailable
+        ? String(weatherApp.currentWeather().visibilityMeters / 1000.0f, 1) + " km"
         : "--";
     case WeatherMetricCatalog::RainLastHour:
-      return String(rainLastHourMm, 1) + " mm";
+      return String(weatherApp.currentWeather().rainLastHourMm, 1) + " mm";
     case WeatherMetricCatalog::Invalid:
     default:
       return "--";
@@ -1458,9 +1425,9 @@ void drawWeather() {
     WEATHER_CONDITION_ICON_SIZE);
   weatherConditionsRenderer.draw(
     getWeatherLocationText(),
-    weatherDescription,
-    String(temperature, 1) + " C",
-    "Feels: " + String(feelsLike, 1) + " C",
+    weatherApp.currentWeather().description,
+    String(weatherApp.currentWeather().temperature, 1) + " C",
+    "Feels: " + String(weatherApp.currentWeather().feelsLike, 1) + " C",
     WEATHER_CONDITIONS_COLOURS);
 
   drawWeatherMetricsPanel(weatherApp.viewState().scroll.weatherMetricOffset, 0);
@@ -1525,7 +1492,7 @@ void drawForecastControls() {
 
 int maxForecastGraphScrollPixels() {
   return WeatherScrollState::maximumScrollPixels(
-    forecastCount,
+    weatherApp.forecastData().count,
     FORECAST_GRAPH_POINTS,
     FORECAST_GRAPH_POINT_SPACING);
 }
@@ -1534,7 +1501,7 @@ void syncForecastGraphOffsetFromScroll() {
   weatherApp.viewState().scroll.forecastGraphOffset =
     WeatherScrollState::forecastGraphOffsetForPixels(
       weatherApp.viewState().scroll.forecastGraphScrollPixels,
-      forecastCount,
+      weatherApp.forecastData().count,
       FORECAST_GRAPH_POINTS,
       FORECAST_GRAPH_POINT_SPACING);
 }
@@ -1561,7 +1528,7 @@ bool readForecastGraphItem(
 }
 
 void drawForecastGraph(Arduino_GFX* target, int originY) {
-  if (target == nullptr || forecastCount <= 0) return;
+  if (target == nullptr || weatherApp.forecastData().count <= 0) return;
 
   // Weather owns the current pixel offset and elastic-scroll policy. The
   // renderer receives the resulting position and owns only chart composition.
@@ -1575,9 +1542,9 @@ void drawForecastGraph(Arduino_GFX* target, int originY) {
     target,
     displayManager.width(),
     originY,
-    forecastCount,
+    weatherApp.forecastData().count,
     scroll,
-    &weatherForecastData,
+    &weatherApp.forecastData(),
     readForecastGraphItem);
 }
 
@@ -1609,7 +1576,7 @@ void redrawForecastGraphAtCurrentScroll() {
 
   if (displayManager.forecastCanvas() != nullptr && !displayManager.renderingTabTransition()) {
     displayManager.forecastCanvas()->fillScreen(BG);
-    if (forecastAvailable && forecastCount > 0) {
+    if (weatherApp.forecastData().available && weatherApp.forecastData().count > 0) {
       drawForecastGraph(
         displayManager.forecastCanvas(),
         FORECAST_GRAPH_CANVAS_ORIGIN_Y);
@@ -1626,7 +1593,7 @@ void redrawForecastGraphAtCurrentScroll() {
   displayManager.target()->fillRect(
     0, graphRedrawTop, displayManager.width(),
     FORECAST_VIEWPORT_BOTTOM - graphRedrawTop, BG);
-  if (forecastAvailable && forecastCount > 0) {
+  if (weatherApp.forecastData().available && weatherApp.forecastData().count > 0) {
     drawForecastGraph(
       displayManager.target(),
       FORECAST_GRAPH_DISPLAY_ORIGIN_Y);
@@ -1690,7 +1657,7 @@ void drawForecastFooter() {
 void drawForecastViewport(int baseOffset, int scrollPixels) {
   // Keep every renderer entry point safe, including touch-drag frames and
   // redraws immediately after a forecast refresh changes the record count.
-  const int maxOffset = WeatherScrollState::maximumOffset(forecastCount, ITEMS_PER_PAGE);
+  const int maxOffset = WeatherScrollState::maximumOffset(weatherApp.forecastData().count, ITEMS_PER_PAGE);
   baseOffset = constrain(baseOffset, 0, maxOffset);
   // Negative scrollPixels is allowed only for a small resisted pull-down at
   // the first row; the item renderer clips the partially visible edge card.
@@ -1712,7 +1679,7 @@ void drawForecastViewport(int baseOffset, int scrollPixels) {
     }
 
     const ForecastListViewportRenderer::Layout layout = {
-      forecastCount,
+      weatherApp.forecastData().count,
       ITEMS_PER_PAGE,
       FORECAST_ROW_TOP,
       FORECAST_ROW_STEP,
@@ -1724,7 +1691,7 @@ void drawForecastViewport(int baseOffset, int scrollPixels) {
       layout,
       baseOffset,
       scrollPixels,
-      &weatherForecastData,
+      &weatherApp.forecastData(),
       readForecastListItem);
 
     displayManager.forecastCanvas()->flush();
@@ -1748,7 +1715,7 @@ void drawForecastViewport(int baseOffset, int scrollPixels) {
   }
 
   const ForecastListViewportRenderer::Layout layout = {
-    forecastCount,
+    weatherApp.forecastData().count,
     ITEMS_PER_PAGE,
     FORECAST_ROW_TOP,
     FORECAST_ROW_STEP,
@@ -1759,7 +1726,7 @@ void drawForecastViewport(int baseOffset, int scrollPixels) {
     displayManager.target(),
     layout,
     baseOffset,
-    &weatherForecastData,
+    &weatherApp.forecastData(),
     readForecastListItem);
 }
 
@@ -1768,8 +1735,8 @@ void drawForecast() {
   displayManager.target()->fillScreen(BG);
   drawHeader();
 
-  if (!forecastAvailable || forecastCount == 0) {
-    textRenderer.drawCenteredText(forecastError.length() ? forecastError : "No hourly data", 100, 1, MUTED);
+  if (!weatherApp.forecastData().available || weatherApp.forecastData().count == 0) {
+    textRenderer.drawCenteredText(weatherApp.forecastData().error.length() ? weatherApp.forecastData().error : "No hourly data", 100, 1, MUTED);
     drawForecastControls();
     drawForecastFooter();
     return;
@@ -1873,7 +1840,7 @@ void animateTabTransition(int targetTab, int direction) {
 // through its off-screen canvas. The single bitmap flush prevents the tearing
 // caused by clearing the LCD and painting each card in separate operations.
 void animateForecastScroll(int direction) {
-  const int maxOffset = WeatherScrollState::maximumOffset(forecastCount, ITEMS_PER_PAGE);
+  const int maxOffset = WeatherScrollState::maximumOffset(weatherApp.forecastData().count, ITEMS_PER_PAGE);
   const int targetOffset = weatherApp.viewState().scroll.forecastOffset + direction;
   if (targetOffset < 0 || targetOffset > maxOffset) return;
 
@@ -1887,7 +1854,7 @@ void animateForecastScroll(int direction) {
 // viewport and a single bitmap flush.
 int maxForecastScrollPixels() {
   return WeatherScrollState::maximumScrollPixels(
-    forecastCount,
+    weatherApp.forecastData().count,
     ITEMS_PER_PAGE,
     FORECAST_ROW_STEP);
 }
@@ -1898,7 +1865,7 @@ void drawForecastAtScrollPosition(int pixels) {
   const WeatherScrollState::ViewportPosition position =
     WeatherScrollState::forecastListViewportPosition(
       pixels,
-      forecastCount,
+      weatherApp.forecastData().count,
       ITEMS_PER_PAGE,
       FORECAST_ROW_STEP,
       SCROLL_OVERSCROLL_MAX_PX);
@@ -1908,7 +1875,7 @@ void drawForecastAtScrollPosition(int pixels) {
 }
 
 void animateForecastSnap(int startPixels, int targetOffset) {
-  const int maxOffset = WeatherScrollState::maximumOffset(forecastCount, ITEMS_PER_PAGE);
+  const int maxOffset = WeatherScrollState::maximumOffset(weatherApp.forecastData().count, ITEMS_PER_PAGE);
   targetOffset = constrain(targetOffset, 0, maxOffset);
   const int targetPixels = targetOffset * FORECAST_ROW_STEP;
 
@@ -2108,8 +2075,8 @@ void updateTouchDrag(const TouchSample& sample, const GestureObservation& observ
       touchJustStarted &&
       weatherApp.viewState().currentTab == 1 &&
       displayManager.forecastCanvas() != nullptr &&
-      forecastAvailable &&
-      forecastCount > ITEMS_PER_PAGE &&
+      weatherApp.forecastData().available &&
+      weatherApp.forecastData().count > ITEMS_PER_PAGE &&
       touchX >= 8 &&
       touchX < displayManager.width() - 8 &&
       touchY >= FORECAST_VIEWPORT_TOP &&
@@ -3636,12 +3603,12 @@ void handleGesture(GestureCode gesture) {
     if (weatherApp.viewState().currentTab == 0) {
       weatherApp.viewState().scroll.forecastOffset = 0;
       animateTabTransition(1, 1);
-      if (forecastAvailable && forecastCount > 0) {
+      if (weatherApp.forecastData().available && weatherApp.forecastData().count > 0) {
         DEBUG_PRINTLN("Action: mapped horizontal-left gesture opened forecast");
       } else {
         // Show the forecast screen even when retrieval failed, so the API
         // error message is visible instead of only a generic unavailable log.
-        DEBUG_PRINTF("Action: forecast unavailable; reason: %s\n", forecastError.length() ? forecastError.c_str() : "No hourly records");
+        DEBUG_PRINTF("Action: forecast unavailable; reason: %s\n", weatherApp.forecastData().error.length() ? weatherApp.forecastData().error.c_str() : "No hourly records");
       }
     } else {
       DEBUG_PRINTLN("Action: mapped horizontal-left gesture; already on forecast");
@@ -3693,7 +3660,7 @@ void handleGesture(GestureCode gesture) {
   }
 
   if (gesture == GestureCode::ScreenUp) {
-    int maxOffset = WeatherScrollState::maximumOffset(forecastCount, ITEMS_PER_PAGE);
+    int maxOffset = WeatherScrollState::maximumOffset(weatherApp.forecastData().count, ITEMS_PER_PAGE);
     if (weatherApp.viewState().scroll.forecastOffset < maxOffset) {
       animateForecastScroll(1);
       DEBUG_PRINTF("Action: mapped vertical-up gesture advanced one entry; offset=%d\n", weatherApp.viewState().scroll.forecastOffset);
@@ -4092,7 +4059,7 @@ bool fetchWeather() {
   return loadDemoWeatherData();
 #endif
   if (!weatherAppHasConnection()) {
-    if (weatherAvailable) drawWeather();
+    if (weatherApp.currentWeather().available) drawWeather();
     else drawError("Wi-Fi unavailable");
     return false;
   }
@@ -4108,7 +4075,7 @@ bool fetchWeather() {
   const float queryLongitude =
     hasMeasuredLocation ? location.longitude : locationLon;
   const WeatherDataService::FetchResult result =
-    weatherDataService.fetchCurrentWeather(
+    weatherApp.dataService().fetchCurrentWeather(
       queryLatitude, queryLongitude, apiKey, hasMeasuredLocation);
 
   if (!result.success) {
@@ -4116,7 +4083,7 @@ bool fetchWeather() {
       "Weather request failed (HTTP %d): %s\n",
       result.httpStatus, result.detail.c_str());
 
-    if (weatherAvailable) {
+    if (weatherApp.currentWeather().available) {
       drawWeather();
     } else if (result.errorCode ==
                WeatherDataService::ErrorCode::RequestInitializationFailed) {
@@ -4145,25 +4112,25 @@ bool fetchWeather() {
 
   DEBUG_PRINTF(
     "%s: %.1f C, %s, humidity %d%%, pressure %d hPa\n",
-    weatherCity.c_str(), temperature, weatherDescription.c_str(),
-    humidity, pressure);
+    weatherApp.currentWeather().city.c_str(), weatherApp.currentWeather().temperature, weatherApp.currentWeather().description.c_str(),
+    weatherApp.currentWeather().humidity, weatherApp.currentWeather().pressure);
   return true;
 }
 
 // Deterministic UI fixture for feature development. The service owns the data;
 // the sketch applies the fixture's location and clamps view-specific offsets.
 bool loadDemoWeatherData() {
-  const bool loaded = weatherDataService.loadDemoData(time(nullptr));
+  const bool loaded = weatherApp.dataService().loadDemoData(time(nullptr));
   if (!loaded) return false;
 
   locationLat = 53.4808f;
   locationLon = -2.2426f;
   weatherApp.viewState().scroll.forecastOffset = (std::min)(
     weatherApp.viewState().scroll.forecastOffset,
-    WeatherScrollState::maximumOffset(forecastCount, ITEMS_PER_PAGE));
+    WeatherScrollState::maximumOffset(weatherApp.forecastData().count, ITEMS_PER_PAGE));
   weatherApp.viewState().scroll.forecastGraphOffset = (std::min)(
     (std::max)(weatherApp.viewState().scroll.forecastGraphOffset, 0),
-    WeatherScrollState::maximumOffset(forecastCount, FORECAST_GRAPH_POINTS));
+    WeatherScrollState::maximumOffset(weatherApp.forecastData().count, FORECAST_GRAPH_POINTS));
   weatherApp.viewState().scroll.forecastGraphScrollPixels =
     weatherApp.viewState().scroll.forecastGraphOffset * FORECAST_GRAPH_POINT_SPACING;
   return true;
@@ -4174,7 +4141,7 @@ bool fetchForecast() {
   return loadDemoWeatherData();
 #endif
   if (!weatherAppHasConnection()) {
-    weatherDataService.setForecastUnavailable("Wi-Fi unavailable");
+    weatherApp.dataService().setForecastUnavailable("Wi-Fi unavailable");
     return false;
   }
 
@@ -4188,7 +4155,7 @@ bool fetchForecast() {
   const float queryLongitude =
     hasMeasuredLocation ? location.longitude : locationLon;
   const WeatherDataService::FetchResult result =
-    weatherDataService.fetchHourlyForecast(
+    weatherApp.dataService().fetchHourlyForecast(
       queryLatitude, queryLongitude, apiKey);
 
   // View offsets and graph pixels are Weather presentation state, not data
@@ -4197,12 +4164,12 @@ bool fetchForecast() {
   if (result.success || result.pagesFetched > 0) {
     weatherApp.viewState().scroll.forecastGraphOffset = (std::min)(
       (std::max)(weatherApp.viewState().scroll.forecastGraphOffset, 0),
-      WeatherScrollState::maximumOffset(forecastCount, FORECAST_GRAPH_POINTS));
+      WeatherScrollState::maximumOffset(weatherApp.forecastData().count, FORECAST_GRAPH_POINTS));
     weatherApp.viewState().scroll.forecastGraphScrollPixels =
       weatherApp.viewState().scroll.forecastGraphOffset * FORECAST_GRAPH_POINT_SPACING;
     weatherApp.viewState().scroll.forecastOffset = (std::min)(
       (std::max)(weatherApp.viewState().scroll.forecastOffset, 0),
-      WeatherScrollState::maximumOffset(forecastCount, ITEMS_PER_PAGE));
+      WeatherScrollState::maximumOffset(weatherApp.forecastData().count, ITEMS_PER_PAGE));
   }
 
   if (!result.success) {
@@ -4215,14 +4182,14 @@ bool fetchForecast() {
   if (result.partial) {
     DEBUG_PRINTF(
       "Hourly forecast retained %d record(s) after a later page failed: %s\n",
-      forecastCount, result.detail.c_str());
+      weatherApp.forecastData().count, result.detail.c_str());
   } else {
     DEBUG_PRINTF(
       "Hourly forecast records received: %d across %d page(s)\n",
-      forecastCount, result.pagesFetched);
+      weatherApp.forecastData().count, result.pagesFetched);
   }
 
-  return forecastAvailable;
+  return weatherApp.forecastData().available;
 }
 
 // =====================================================
@@ -4419,13 +4386,13 @@ void weatherAppFetchForecast() {
 }
 
 void weatherAppPrepareWeatherAssets() {
-  if (weatherAvailable) {
+  if (weatherApp.currentWeather().available) {
     (void)prepareWeatherIconAsset();
   }
 }
 
 bool weatherAppWeatherAvailable() {
-  return weatherAvailable;
+  return weatherApp.currentWeather().available;
 }
 
 WeatherApp::View weatherAppActiveView() {
