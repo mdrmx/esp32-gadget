@@ -156,8 +156,24 @@ static bool testApplicationLifecycleAndCommandDispatch() {
   CHECK(platformState.lastDrawSucceeded);
   CHECK(platformState.lastDrawIndex == 11);
 
+  // A subsequent command must repaint only the old and new selection states.
+  RemoteControlLayout::Rect nextBounds;
+  CHECK(RemoteControlLayout::buttonBounds(4, 320, 240, nextBounds));
+  CHECK(app.handleTap(
+      nextBounds.x + nextBounds.width / 2,
+      nextBounds.y + nextBounds.height / 2,
+      320, 240));
+  CHECK(platformState.sendCalls == 2);
+  CHECK(platformState.lastSentIndex == 4);
+  CHECK(platformState.drawCalls == 3);
+  CHECK(!platformState.lastDrawFullRedraw);
+  CHECK(platformState.previousDrawHadCommand);
+  CHECK(platformState.previousDrawIndex == 11);
+  CHECK(platformState.lastDrawIndex == 4);
+  CHECK(platformState.lastDrawSucceeded);
+
   CHECK(!app.handleTap(109, 50, 320, 240));
-  CHECK(platformState.sendCalls == 1);
+  CHECK(platformState.sendCalls == 2);
 
   app.update();
   CHECK(app.isActive());
