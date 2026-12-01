@@ -1,7 +1,7 @@
 # Phase 4 — Platform location coordination
 
-**Status:** P1 global snapshot and boot-time background one-shot are merged into `main` in PR #67 and fully validated. All 13 reported host suites, Arduino Verify, the physical hardware regression and successful-path runtime memory/stack profiling are user-confirmed. Deliberate provider-failure injection and a pre/post worker-allocation heap comparison are deferred, non-blocking follow-ups. P2 tracking sessions, P3 GNSS and P4 Maps are explicitly paused while Phase 4 app-lifecycle work proceeds with Remote Control as the second app; the GNSS module is not yet available.  
-**Reviewed:** 2026-11-30  
+**Status:** P1 global snapshot and boot-time background one-shot are merged into `main` in PR #67 and fully validated. All 13 reported host suites, Arduino Verify, the physical hardware regression and successful-path runtime memory/stack profiling are user-confirmed. Deliberate provider-failure injection and a pre/post worker-allocation heap comparison remain deferred, non-blocking follow-ups. Remote Control is now merged as the second managed app through PR #68 at `5357f2d9dc4a4dcd8d604d7b4b5c11865644920d`; its final firmware upload, post-review host suite and physical validation are user-confirmed complete. P2 tracking sessions, P3 GNSS and P4 Maps remain paused pending the GNSS module.  
+**Reviewed:** 2026-12-01  
 **Merged baseline:** `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`  
 **Canonical roadmap:** [`PLATFORM_REFACTOR_ROADMAP.md`](../PLATFORM_REFACTOR_ROADMAP.md)
 
@@ -78,7 +78,7 @@ A GNSS provider is not yet integrated in the current hardware baseline. The sess
 
 ## 5. Concurrency and resource rules
 
-- The current `LocationService::resolve()` path is synchronous: ESP32 passive Wi-Fi scanning and HTTPS requests can hold the caller for several seconds. Moving the call into `loop()` does not make it asynchronous.
+- The provider operations remain synchronous within the dedicated location worker: ESP32 passive Wi-Fi scanning and HTTPS requests can take several seconds. Running them in the platform-owned worker rather than on the main-loop task is what keeps the UI and touch processing responsive.
 - The first background implementation uses one low-priority, platform-owned worker. It runs the existing synchronous provider sequence off the UI/main-loop task and sends bounded result messages back to the loop. The loop alone mutates the snapshot.
 - Do not parallelise Google, IP and reverse-geocoding requests. Preserve the existing fallback order and execute them sequentially.
 - Coordinate the worker's passive Wi-Fi scan with the user-facing Wi-Fi network scanner. They must not call the Wi-Fi scan API concurrently. If the scan resource is busy, defer the location request or the user-facing scan using a bounded policy; do not silently overlap them.
@@ -115,7 +115,7 @@ Maps receives the same read-only snapshot reference and requests active tracking
 | P3 | GNSS provider integration | Hardware-backed location updates, source/accuracy/freshness metadata, power/lifecycle and device tests |
 | P4 | Maps application integration | First non-Weather app consumes snapshot and requests tracking; validate app switching and shared services end-to-end |
 
-P1 is the current branch scope. The existing launcher and lifecycle manager remain in place; this work extends the platform-service layer and does not add a Maps application or change the launcher catalogue.
+P1 was the scope of the location-coordination implementation and is now complete and validated on `main` through PR #67. PR #68 subsequently added Remote Control as the second managed application. The existing launcher catalogue is unchanged; the Map tile remains a placeholder until the GNSS and Maps work is resumed.
 
 ## 8. P1 implementation and acceptance checklist
 
@@ -135,7 +135,7 @@ P1 is the current branch scope. The existing launcher and lifecycle manager rema
 - [x] User-reported adjacent Wi-Fi/transport host suites (2026-11-30): `sh scripts/test-wifi-backend.sh`, `sh scripts/test-wifi-geolocation-scanner.sh`, `sh scripts/test-wifi-network-scanner.sh` and `sh scripts/test-network-transport-boundary.sh` all passed.
 - [x] User confirms the physical hardware regression passes on the Waveshare device, including the background location behaviour: acquisition does not freeze the UI, and Weather skips its location-wait stage when a usable snapshot is already available.
 - [x] Record normal successful-path runtime heap/PSRAM and worker stack values from the Serial Monitor (2026-11-30; see measurements below).
-**Deferred, non-blocking follow-ups:** capture worker heap/stack measurements during deliberately slow or failed provider requests, and add provider-failure fault injection when that becomes a priority. These are not required to close the current P1 scope. The ordinary physical hardware regression is already passed and does not need to be repeated.
+**Deferred, non-blocking P1 follow-ups:** capture worker heap/stack measurements during deliberately slow or failed provider requests, isolate the worker's incremental heap cost using pre-worker/post-create checkpoints, and add provider-failure fault injection when that becomes a priority. These are not required to close the accepted P1 scope. The ordinary physical hardware regression is already passed and does not need to be repeated.
 
 **Memory-profile instrumentation:** the live-data build compiles out `DEBUG_PRINTF`, so the worker's stack line was already visible but the old heap summary was not. The branch now prints sparse `[MEMORY]` diagnostics directly through `Serial.printf`. Successful-path measurements have been collected and recorded below. The same output includes before-worker and after-worker-creation checkpoints, which can be retained during a future routine startup capture if the incremental allocation delta becomes useful; this comparison is not a current P1 blocker. The worker stack line reports minimum unused stack during the lookup; larger is better.
 
@@ -149,7 +149,7 @@ Provider-failure and deliberately slow-response fault injection are intentionall
 
 ### P1 implementation notes (2026-11-30)
 
-The first implementation slice is present on `phase4/05-platform-location-coordinator`:
+The P1 implementation was developed on `phase4/05-platform-location-coordinator` and merged into `main` through PR #67:
 
 - `src/services/LocationSnapshot.h` defines the shared fixed-size snapshot and revision/provenance rules.
 - `src/services/Esp32LocationLookupWorker.h` owns a single background task and bounded FreeRTOS request/result queues. Provider work remains sequential and synchronous inside that task; only the main loop publishes messages into the snapshot.
@@ -159,7 +159,7 @@ The first implementation slice is present on `phase4/05-platform-location-coordi
 - `WeatherApp` now has a `WaitingForLocation` state, receives `const LocationSnapshotStore*` in its hooks and exposes a read-only `sharedLocationSnapshot()` accessor. It no longer calls a geolocation provider. Weather's data adapters obtain measured coordinates from the shared snapshot; station coordinates returned by Weather remain Weather-local fallback query state.
 - The coordinate snapshot becomes readable before reverse geocoding completes. Weather waits until the worker releases its network work before starting its own HTTP stages, avoiding simultaneous location and Weather TLS requests. Other future apps can read the snapshot as soon as the coordinate message is published.
 
-The user has reported all 13 P1/adjacent host suites passing on 2026-11-30. The first ApplicationManager run exposed a stale fixture using the removed `Hooks::resolveLocation` field and `State::ResolvingLocation`; the fixture was updated to supply a configured-fallback `LocationSnapshotStore`, a platform acquisition-complete callback and the current `WaitingForLocation` state, then `sh scripts/test-application-manager.sh` passed. The user also confirms the physical hardware regression passes: acquisition proceeds in the background without freezing the interface, and Weather bypasses its location-wait stage once a usable shared snapshot is available. Successful-path runtime internal-heap/PSRAM and worker-stack measurements are recorded above. Remaining device evidence is limited to the two startup heap checkpoints and the targeted provider-outage check; do not repeat the general physical regression.
+The user reported all 13 P1/adjacent host suites passing on 2026-11-30. The first ApplicationManager run exposed a stale fixture using the removed `Hooks::resolveLocation` field and `State::ResolvingLocation`; the fixture was updated to supply a configured-fallback `LocationSnapshotStore`, a platform acquisition-complete callback and the current `WaitingForLocation` state, then `sh scripts/test-application-manager.sh` passed. The user also confirmed the physical hardware regression: acquisition proceeds in the background without freezing the interface, and Weather bypasses its location-wait stage once a usable shared snapshot is available. Successful-path runtime internal-heap/PSRAM and worker-stack measurements are recorded above. Remaining P1 evidence is optional additional profiling (the pre-worker/post-create heap delta and deliberately slow/failing provider measurements) plus the deliberately deferred provider-outage/failure injection; do not repeat the general physical regression.
 
 ## 9. Follow-up decisions
 
