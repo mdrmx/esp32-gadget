@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.45  
+**Version:** 5.46  
 **Last reviewed:** 2026-12-01  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 source/runtime/build baseline is complete; retained security and fault-injection follow-ups are tracked. Phase 1 foundations, Phase 2 connectivity and Phase 3 reusable UI/interaction extractions are merged. Phase 4 lifecycle/launcher work through PR #66 is merged, and P1 global location coordination is merged in PR #67 at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. The P1 boot-time location snapshot and background lookup service are validated and retained. Further location tracking sessions (P2), GNSS integration (P3) and Maps (P4) are deliberately paused until the GNSS module is available. Current development is `phase4/06-remote-control-app`, with the user-confirmed touch/IR integration and incremental redraw working on hardware. The user confirms the 120 ms post-release highlight and footer removal are physically validated. Three PR #68 review refinements are implemented with added regression coverage, and the user has rerun the focused host suite successfully (`RemoteControlApp tests passed.`).
+**Current roadmap status:** Phase 0 audit/build baseline is complete, with follow-up measurements and fault-path checks retained. Phase 1 foundations and renderer extractions are substantially delivered but the broader structural cleanup remains in progress. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 now has the application manager, launcher, six-tile catalogue, validated P1 global location snapshot/background one-shot (PR #67) and Remote Control as the second managed application (PR #68). PR #68 merged into `main` on 2026-12-01 at `5357f2d9dc4a4dcd8d604d7b4b5c11865644920d`; final firmware upload, physical validation and the post-review strict C++11 Remote Control host suite are user-confirmed passed. Remaining Phase 4 work is Weather-specific sketch-state/input boundary cleanup and richer app suspend/resume policy. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending GNSS hardware. Phase 5 cellular is not started pending hardware and network/power decisions; Phase 6 Maps is not started.
 
 ---
 
@@ -358,7 +358,7 @@ These limitations are documented in the relevant audit and checklist. They shoul
 
 The Arduino `src/` layout has passed a compile/link spike using the recorded board configuration. The `TouchSample`, display ownership, CST816 reader, typed gesture-code, controller-level gesture-recognition, interaction-ownership, scroll-calculation and TimeService extractions are merged. PR #31 and PR #32 were verified, uploaded and physically regression-tested successfully. PR #32 adds a small `InteractionArbiter` for the active contact owner and the decision to suppress a duplicate controller gesture. Weather continues to choose the owner through its existing hit-tests and retains all view-specific drag, timing, graph and navigation policies. PR #33 adds a stateless `ScrollController` math helper; the user confirmed Arduino IDE Verify, upload/boot and physical metric-card, forecast-list and graph scroll regression on 2026-11-02. PR #34 moves system clock validity, UK timezone setup, TimeAPI synchronisation and retry policy into `src/services/TimeService.h`; the user confirmed its physical test, while IDE Verify remains unconfirmed. Weather retains the header redraw cache and forecast timezone offset. PR #35 moves Google Wi-Fi positioning, IP fallback and reverse-geocoding into `src/services/LocationService.h`, returning an explicit source/accuracy/timestamp-bearing fix while retaining Weather-facing coordinates and display behaviour. The user confirmed the physical provider/fallback and Weather regression passed before merge.
 
-**Current task:**
+**Phase 1 extraction record and remaining acceptance criteria:**
 
 - [x] **PR #27 — Extract `TouchSample`:** the five-field data-only type now lives in `src/input/TouchSample.h`. The firmware compiled, uploaded and passed physical input regression on the Waveshare board before merge.
 - [x] **PR #28 — Extract display ownership:** `src/hardware/DisplayManager.h` owns ST7789 initialisation, logical dimensions, the three existing canvases and tab-transition render-target selection. It is merged at `31029cc4f3b9902bdc038ad1aab721b397ef4bc6` after the extraction and resource-lifecycle review fixes passed compile, upload and physical display/input regression.
@@ -506,7 +506,7 @@ The user confirmed host runner, Arduino Verify, upload/hash verification and ful
 
 ### Phase 4 — Application Manager, launcher and shared platform services
 
-**Status: P1 global location snapshot/background one-shot is complete and validated on `main` through PR #67. The P1 service remains enabled from boot. Location tracking sessions, GNSS integration and Maps are paused pending the GNSS module. Current app-lifecycle work is branch `phase4/06-remote-control-app`, registering Remote Control as the second managed application.**
+**Status: Phase 4 lifecycle/launcher and second-app integration are merged and validated on `main` through PRs #62, #63, #66 and #68. P1 global location snapshot/background one-shot is merged and validated through PR #67 and remains enabled from boot. Weather and Remote Control are the two registered applications. Remaining Phase 4 work is Weather-specific sketch-state/input boundary cleanup and richer state-preservation/suspend/resume policy. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending the GNSS module.**
 
 #### Completed platform/application foundations
 
@@ -519,9 +519,9 @@ The user confirmed host runner, Arduino Verify, upload/hash verification and ful
 
 PR #66 merged the launcher catalogue into `main` at `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. PR #67 then merged the global location service into `main` at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. The shared location service is a completed platform capability, not a trigger to continue GNSS/Maps work without the required module.
 
-#### Current app-lifecycle slice — Remote Control
+#### Completed second application — Remote Control (merged PR #68)
 
-Branch: `phase4/06-remote-control-app`
+**Merge:** [PR #68 — Add Remote Control as second managed application](https://github.com/mdrmx/esp32-gadget/pull/68), merged into `main` on 2026-12-01 at `5357f2d9dc4a4dcd8d604d7b4b5c11865644920d`.
 
 - [x] Add `RemoteCommandCatalog` with the 15 captured commands. Every entry uses NEC, 32 bits, address `0x04`; all 15 standalone transmissions were confirmed working by the user.
 - [x] Add platform-owned transmit-only `IRTransceiverService` on GPIO 18. The fixed-catalogue app does not start or poll the IR receiver; this avoids the recurring receiver timer that previously interfered with touch. IR learning/capture is intentionally deferred to a separately designed mode.
@@ -532,16 +532,16 @@ Branch: `phase4/06-remote-control-app`
 - [x] Run `sh scripts/test-remote-control-app.sh` after the PR review fixes; the user confirms `RemoteControlApp tests passed.` The suite covers command-grid coordinates, text cursor offsets and the guarded Wi-Fi restoration path in addition to existing catalogue, lifecycle, touch and timing coverage.
 - [x] Complete final Arduino IDE firmware upload and physical validation on the Waveshare ESP32-S3; the user confirms the finished Remote Control UI works, with responsive touch, all 15 commands, 120 ms post-release highlight, no sent-command footer and incremental redraw.
 - [x] Keep the integrated service transmit-only. The standalone receiver/transmitter tests remain confirmed; combined receive/transmit operation is not part of this slice, and receiver learning/capture remains deferred.
-- [ ] Rerun the existing ApplicationManager, launcher renderer, bottom-edge gesture and Weather state/asset host suites on this branch as an additional regression check; prior passing results on the refinement baseline are recorded separately.
+- [ ] Optional additional regression: rerun the existing ApplicationManager, launcher renderer, bottom-edge gesture and Weather state/asset host suites on the PR #68 merged `main` baseline. Prior passing results on `refinement/phase4-cleanup` are recorded separately; these four suites are not reported as rerun on the PR #68 merge head.
 
-The current first version uses the fixed command catalogue. Persistent remote editing, raw-code learning, and configurable repeat/hold behaviour are later enhancements, not part of this slice.
+The merged first version uses the fixed command catalogue and a transmit-only IR service. Persistent/user-defined remote editing, raw-code learning/capture, combined receive/transmit mode and configurable repeat/hold behaviour are later enhancements, not part of PR #68.
 
 #### Location work — retained and paused
 
 - [x] P1 global snapshot and background one-shot lookup from boot; Weather is a read-only snapshot consumer.
 - [ ] P2 bounded consumer one-shot demand and tracking-session management — paused pending GNSS hardware.
 - [ ] P3 GNSS provider — paused until the selected receiver is available.
-- [ ] P4 Maps app integration — paused; Maps is not the second app in this development slice.
+- [ ] P4 Maps app integration — paused pending GNSS hardware; Remote Control, not Maps, is the second registered application. The Map launcher tile remains a placeholder.
 
 See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md) for the completed P1 contract, measurements and explicitly deferred follow-ups.
 
@@ -649,9 +649,9 @@ Use the offline demo mode for UI and interaction work where possible. Use live A
 
 ## 8. Development workflow and change control
 
-- Work from a dedicated feature branch created from an up-to-date main.
-- Keep changes grouped into small, understandable PRs.
-- Do not push directly to main.
+- Work from a dedicated feature branch created from an up-to-date `main` for code and feature work.
+- Keep code changes grouped into small, understandable PRs.
+- Do not push code changes directly to `main`. Documentation-only status/handover maintenance may be committed directly to `main` when the user explicitly instructs it; in that case, do not create a separate documentation branch.
 - Do not merge a PR unless the user explicitly asks.
 - Preserve a known-good firmware baseline and make rollback straightforward.
 - Each PR should state what changed, what did not change, what was tested and any manual hardware checks still required.
@@ -677,19 +677,21 @@ Do not resolve these by guesswork simply to make progress. Record the evidence a
 
 ## 10. Handover instructions for future development sessions
 
-### Current handover — 2026-11-30 (PR #67 main baseline; Remote Control second app)
+### Current handover — 2026-12-01 (PR #68 merged into main)
 
-Recheck GitHub before acting. The latest merged `main` baseline is PR #67 at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. PR #66's six-icon launcher catalogue and PR #67's platform-owned, boot-time global location snapshot/background one-shot are on `main`. P1 location implementation and current-stage validation are complete. The user has explicitly paused location tracking sessions (P2), GNSS integration (P3) and Maps (P4) until the GNSS module is available.
+Recheck GitHub before acting. The latest feature integration described here is PR #68, merged into `main` on 2026-12-01 at `5357f2d9dc4a4dcd8d604d7b4b5c11865644920d`. The PR adds Remote Control as the second managed application. PR #66's six-tile launcher catalogue and PR #67's platform-owned boot-time global location snapshot/background one-shot are also on `main`. PR #68 did not change the P1 location service. The documentation status updates for this handover are committed directly to `main` at the user's explicit request; no documentation branch is being used.
 
-**Current task branch:** `phase4/06-remote-control-app`, created directly from the PR #67 main baseline (zero commits behind main at the last comparison). It registers Remote Control as the second app under the existing stable launcher ID `remote`. The branch adds the captured 15-command NEC catalogue, a platform-owned IR transceiver service on receiver GPIO 2 / transmitter GPIO 18, the Remote app lifecycle implementation, 3×5 button layout/renderer, touch dispatch, and a strict C++11 host runner. It also keeps the completed P1 location service unchanged.
+**Current application baseline:** Weather and Remote Control are registered with the fixed-capacity ApplicationManager. Remote uses stable ID `remote` and the existing launcher tile. The Map, NFC, Plant and Smart Home tiles remain artwork placeholders. The manager continues to run one foreground application at a time; shared display, touch, clock, Wi-Fi/connectivity, location and storage services remain platform-owned.
 
-**Hardware already validated independently:** the user has confirmed that the IR receiver and transmitter work on the Waveshare ESP32-S3 and all 15 captured NEC commands replay successfully. Every command is a 32-bit NEC frame, address `0x04`, using command bytes `08, 56, 5C, 7C, 28, 5B, AA, 40, 41, 07, 06, 44, 09, 02, 03`. This confirms the standalone IR path; it does not establish that the integrated platform firmware has passed Verify/upload or multi-app hardware regression.
+**Remote Control implementation:** `RemoteCommandCatalog` contains the user's 15 captured 32-bit NEC commands (address `0x04`; command bytes `08, 56, 5C, 7C, 28, 5B, AA, 40, 41, 07, 06, 44, 09, 02, 03`). `IRTransceiverService` is platform-owned and transmit-only on GPIO 18. Arduino-IRremote is isolated in `src/services/IrTransceiverService.cpp` to avoid the PNGdec/IRremote `MATCH` collision. The receiver's recurring sampling timer is deliberately not started because it previously interfered with touch. The 3×5 Remote UI uses incremental button redraw, 120 ms post-release highlight and no sent-command footer/divider. The PR review fixes use `getTextBounds()` offsets for label centring, an O(1) inverse command-to-grid map and safe Wi-Fi overlay restoration for unknown app IDs.
 
-**Host validation:** a local strict C++11 fixture covering the command catalogue, layout, Remote app dispatch and Weather ↔ Remote lifecycle path passed during implementation. The checked-in runner is `sh scripts/test-remote-control-app.sh`; the exact repository runner and the existing ApplicationManager/launcher/gesture/Weather host suites still need to be run in the full checkout.
+**Validation:** the user reran `sh scripts/test-remote-control-app.sh` after all three review fixes and reported `RemoteControlApp tests passed.` The user also confirms final Arduino firmware upload and successful physical Waveshare ESP32-S3 validation: touch is responsive, all 15 commands operate the TV, the highlight clears after release, the footer is absent and incremental redraw works. The historical pre-final-UI build record (1,240,454 program bytes; 102,076 global dynamic bytes) is not a measurement of the final merged firmware. The standalone receiver/transmitter and 15-command replay tests are separately confirmed; combined receive/transmit is not part of this fixed-catalogue slice.
 
-**Device validation still required:** run Arduino IDE Verify and upload the integrated firmware. Then test launcher → Remote, tap all 15 controls, open the launcher from Remote, select Weather, and switch back to Remote. Confirm that the shared clock, Wi-Fi indicator/settings, platform connectivity and already-completed boot-time location service continue across app switches. The platform IR receiver is polled outside app lifecycle; validate combined receive/transmit operation after its receiver restart path in the integrated build.
+**Next Phase 4 work:** move remaining Weather-specific sketch aliases, presentation state and input handling behind the Weather application boundary; refine state-preservation and suspend/resume policy for longer-lived apps. The ApplicationManager, launcher-renderer, bottom-edge-gesture and Weather state/asset suites have prior passing results on `refinement/phase4-cleanup`, but a separate rerun of those four suites on the PR #68 merge head is not recorded. This is optional additional regression coverage, not an outstanding PR #68 acceptance gate.
 
-**Current implementation boundaries:** the first Remote app is a fixed command remote. User-created remotes, NVS persistence/editing, raw timing capture/learning and configurable repeat/hold semantics are not implemented. The service retains a latest decoded-frame record for later capture work but does not yet expose a learning UI.
+**Paused location roadmap:** P1 shared snapshot/background one-shot is complete and retained. P2 consumer one-shot demand/tracking sessions, P3 GNSS provider integration and P4 Maps remain paused pending selection and availability of the GNSS module. Do not represent Wi-Fi/IP positioning as live navigation.
+
+**Later phases and standing follow-ups:** Phase 1's broader sketch/module-boundary cleanup remains in progress; Phase 2 TLS certificate verification, runtime heap/largest-block/PSRAM profiling and credential-at-rest encryption remain separate security/performance work; Phase 5 cellular integration is not started until modem hardware, bands, networking mode and safe power design are decided; Phase 6 Maps is not started and still needs map/routing/geocoding provider, licensing, data-cache, renderer and offline decisions. Recheck the live repository, open PRs and current hardware before selecting the next small slice.
 
 ### Completed P1 location coordination — historical implementation record
 
@@ -869,7 +871,7 @@ When resuming work after a context reset:
 | 1 | Project structure and shared foundations | In progress — PRs #27–#51 merged; PR #50/#51 renderer host, firmware and physical validation complete; broader Phase 1 acceptance criteria remain |
 | 2 | Wi-Fi management and shared connectivity | Complete — PRs #52–#58 merged; provider-failure injection remains deliberately deferred/non-blocking; TLS verification and runtime memory profiling remain separate follow-ups |
 | 3 | Reusable UI and interaction components | Complete — PRs #59–#61 merged; scroll-state, range calculation and selector renderer are in the main baseline |
-| 4 | Application Manager and shared platform services | In progress — lifecycle/launcher merged through PR #66; P1 shared location snapshot/background one-shot is the active slice, followed by tracking sessions, GNSS and Maps |
+| 4 | Application Manager and shared platform services | In progress — lifecycle/launcher, P1 location and Remote Control second app are merged/validated (PRs #62/#63/#66/#67/#68); Weather-boundary cleanup and suspend/resume policy remain; P2–P4 location/Maps work is paused pending GNSS hardware |
 | 5 | Cellular integration | Waiting for hardware decision / purchase |
 | 6 | Maps / route-planning application | Not started |
 
@@ -1183,3 +1185,5 @@ The checked-in `sh scripts/test-forecast-mode-selector-renderer.sh` runner passe
 - **2026-12-01 — Version 5.44:** Addressed the three inline review comments on PR #68. `RemoteControlLayout` now uses a bounds-checked inverse command-index-to-grid-position array instead of a linear search; the host fixture asserts the expected grid coordinates for every command. Text centring now subtracts both `getTextBounds` offsets (`x1` and `y1`) via a hardware-neutral geometry helper, with host coverage for positive, negative and zero offsets. `restoreActiveApplicationScreenAfterWiFiSettings()` now lets only the `weather` ID enter the Weather-specific redraw path; a null or unrecognised ID returns to the launcher. The focused test runner guards this restoration rule. Rerun `sh scripts/test-remote-control-app.sh` after these review changes.
 
 - **2026-12-01 — Version 5.45:** Recorded the user's successful post-review rerun of `sh scripts/test-remote-control-app.sh`: `RemoteControlApp tests passed.` This validates the strict C++11 host fixture after all three PR #68 review fixes, including the inverse command-grid map/expected geometry, text-centering offset helper and Wi-Fi restoration source guard. The focused Remote Control host-test gate is closed. The additional ApplicationManager/launcher/gesture/Weather suites remain documented as prior baseline results rather than newly rerun on this branch.
+
+- **2026-12-01 — Version 5.46:** Reconciled the canonical roadmap and handover after PR #68 merged into `main` at `5357f2d9dc4a4dcd8d604d7b4b5c11865644920d`. Recorded Remote Control as the second registered app alongside Weather, with the transmit-only GPIO 18 IR service, 15-command NEC catalogue, 3×5 UI, 120 ms post-release highlight, incremental redraw and removed command footer. Recorded the user's post-review `RemoteControlApp tests passed.` result and final firmware upload/physical validation. Replaced the pre-merge feature-branch handover with a main-based current handover. Clarified that Phase 4 remains in progress for Weather-specific state/input boundary cleanup and richer app suspend/resume policy; P2 tracking, P3 GNSS and P4 Maps remain paused pending GNSS hardware. Phase 5 cellular remains unstarted pending hardware/network/power decisions, and Phase 6 Maps remains not started. Clarified that explicitly requested documentation-only maintenance may be committed directly to `main`, while code work continues to use feature branches and PRs.
