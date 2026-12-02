@@ -3,7 +3,7 @@
 **Decision status:** Agreed architectural direction  
 **Recorded:** 2026-12-02  
 **Scope:** ESP32 Gadget, Raspberry Pi Home Portal and the connected device ecosystem  
-**Implementation status:** Architecture agreed; Home Portal implementation not yet started
+**Implementation status (2026-12-02):** Raspberry Pi 3B+ is running (user-confirmed). The Home Portal software, authoritative home-state service, household interface, device adapters and Gadget client/remote-access path remain to be implemented. Exact Raspberry Pi OS/version and touchscreen validation have not yet been recorded.
 
 ## 1. Purpose
 
@@ -15,119 +15,139 @@ The central idea is that the ESP32 Gadget is the user's personal **skeleton key 
 
 ### 2.1 ESP32 Gadget — personal skeleton key
 
-The ESP32 Gadget is the user's portable, personal controller.
-
-Its responsibilities and intended characteristics are:
+The ESP32 Gadget is the user's portable personal controller and privileged interface to their wider personal ecosystem.
 
 - It travels with the user and remains the primary personal interface across locations.
-- It provides privileged access to the user's personal device and service ecosystem.
-- At home, it can access the home's available device capabilities, either directly or through an appropriate home gateway.
-- It can communicate directly with networked devices when that is the appropriate route; it is not required to route every command through the Home Portal.
-- It can communicate with the Home Portal over the home network to use home-scoped integrations that are hosted there.
-- Its personal capabilities and private domain must remain independent of the Home Portal.
-- It should remain useful when the Home Portal is offline, rebooting or unavailable, to the extent that the relevant device or service can be reached directly or through another available route.
+- For **home-scoped devices registered with the Home Portal**, it is a client of the Pi: it sends home commands to the Pi and reads the Pi's authoritative home state. It does not bypass the Pi with a parallel direct command path to a registered home device.
+- The same Home Portal API is used whether the Gadget reaches the Pi over the home LAN or through the approved secure remote-access path while away.
+- Its personal capabilities, services, credentials and private domain remain independent of the Home Portal.
+- It remains useful for personal functions when the Home Portal is offline or unreachable; home control is unavailable through the central route until the Pi can be reached again.
 
-The gadget is the user's personal controller. The Home Portal is not its parent controller and does not become the authority over the gadget's private services, credentials, applications or wider ecosystem.
+The Gadget is the user's personal controller. The Home Portal is authoritative for the home domain, not for the Gadget's private services or wider personal ecosystem.
 
-### 2.2 Raspberry Pi Home Portal — household-facing home gateway
+### 2.2 Raspberry Pi Home Portal — the brain of the home
 
-The Home Portal is a stationary Raspberry Pi 3B+ with the official Raspberry Pi touchscreen attached. The user already owns the Pi and CC1101 radio module. The last recorded preparation state was writing an operating-system image to an SD card; the current first-boot state is not confirmed here.
+The Home Portal is a Raspberry Pi 3B+ with the official Raspberry Pi touchscreen attached. The user confirms that the Pi is now running. The exact OS/version and touchscreen validation are not yet recorded; the CC1101 module is already owned.
 
-The Home Portal is the shared, household-facing interface and integration point for the home environment.
+The Home Portal is the shared, household-facing interface and **authoritative control plane for all home-scoped devices registered with it**.
 
-Its intended responsibilities include:
+Its responsibilities are:
 
-- Providing the main touchscreen interface that household members use to interact with home systems.
-- Providing home-scoped device integrations and protocol adapters.
-- Maintaining a home device registry and the capabilities each registered device exposes.
-- Coordinating commands and publishing home-device state and events where the relevant integration supports them.
-- Hosting home automations and other shared home services as those needs are established.
-- Exposing a documented local interface to authorised clients, including the ESP32 Gadget.
-- Continuing to provide the family-facing home interface when the user's personal gadget is elsewhere or switched off.
+- Providing the definitive household touchscreen interface used by the family, including when the ESP32 Gadget is absent.
+- Maintaining the canonical home-device registry, device identities, locations and exposed capabilities.
+- Owning the command path for registered home devices: validate, authorise, dispatch and track commands through the appropriate device adapters.
+- Maintaining the authoritative digital record of home state and distributing changes to all connected interfaces.
+- Ingesting device-originated events, telemetry, polling results and observed changes so that manual/device-side changes are reflected in the same home state where the device integration exposes them.
+- Separating requested/desired state from device-reported/observed state, including freshness and confirmation status. A one-way device protocol must not be presented as confirmed state merely because a command was transmitted.
+- Hosting home automations and shared home services as those needs are established.
+- Exposing one documented, authenticated Home API to the household UI and authorised clients such as the ESP32 Gadget.
+- Continuing to coordinate the home when the user's personal gadget is elsewhere or switched off.
 
-The Home Portal is a gateway to **the home's systems**, not a gateway to the user's entire personal ecosystem.
+The Home Portal is the authority for the **home domain**, not for the user's entire personal ecosystem.
 
 ### 2.3 Meaning of “public-facing”
 
-In this decision, “public-facing” means the interface intended for ordinary household use by the family, as distinct from the user's privileged personal gadget interface. It does **not** mean that the Home Portal should be exposed directly to the public internet.
+“Public-facing” means the interface intended for ordinary household use by the family, not an internet-public service. The Home Portal touchscreen is the household's primary interface. The ESP32 Gadget is a second, privileged client interface.
 
-Remote access, if introduced later, must be a separately designed and secured capability. The default design is local/home-network operation, with no assumed public internet exposure.
+Remote Gadget access is an explicit requirement: when away from home, the Gadget must reach the same Home API through a separately secured remote-access path. The Pi's Home API must not be exposed directly to the public internet by default; remote access must use authenticated, encrypted ingress with device/user identity and capability-level authorisation. The remote transport technology is deliberately not selected yet.
 
 ## 3. Authority, identity and permissions
 
-The systems have different scopes rather than a parent/child relationship.
+The systems have distinct scopes. The Home Portal is the authority for the home domain; the Gadget remains independently authoritative for its own personal domain.
 
 | Principal or system | Scope and authority |
 |---|---|
-| ESP32 Gadget | The user's personal controller, with elevated personal permissions and access to authorised home capabilities |
-| Home Portal | Shared home services, household interface, home device registry and home-scoped integrations |
-| Household users | Access to the home capabilities explicitly made available to them |
-| Home devices | Expose only the commands, state and events supported by their own integration |
+| ESP32 Gadget | Privileged personal controller and authenticated client of the Home Portal for home-scoped capabilities; may issue authorised commands locally or remotely |
+| Home Portal | Authoritative home control plane and system of record for registered home devices, capabilities, commands and shared home state |
+| Household users | Use the Home Portal touchscreen and receive the home capabilities explicitly assigned to them |
+| Home devices | Physical endpoints; report commands, state, telemetry and events only to the extent supported by their own integration |
 
 Rules:
 
-1. The Home Portal must not acquire access to the gadget's private domain merely because both are on the same network.
-2. The gadget may have broader permissions than the family-facing Home Portal UI, but those permissions should be represented explicitly.
-3. Use device identity and capability-level authorisation rather than one universal, unrestricted credential shared by every component.
-4. Home API access must be authenticated and authorised even on the local network.
-5. Do not expose the Home Portal API to the public internet by default.
-6. Preserve an audit trail for consequential home commands where practical.
-7. Keep boiler and other safety-critical systems within their existing manufacturer safety arrangements.
+1. The Home Portal is authoritative for the home domain only; it must not acquire access to the Gadget's private domain merely because both are on the same network.
+2. Every command to a home-scoped device registered with the Pi must pass through the Home Portal command service. The Gadget must not maintain an alternative direct-control path to those registered home devices.
+3. The household touchscreen and the Gadget are clients of the same Home API and shared home-state service; neither interface has its own competing copy of home truth.
+4. Use separate user/device identities and capability-level authorisation rather than one universal, unrestricted credential. The household UI must support ordinary household access; the Gadget may receive the user's explicitly granted privileged permissions.
+5. Authenticate and authorise Home API access on the local network as well as over remote access.
+6. Do not expose the Home API directly to the public internet or rely on unauthenticated port forwarding. Select a secure remote ingress/tunnel design before enabling away-from-home control.
+7. Preserve an audit trail for consequential home commands where practical.
+8. Keep boiler and other safety-critical systems within their existing manufacturer safety arrangements.
 
-The “skeleton key” describes the gadget's role as the user's privileged, portable controller. It is not a reason to remove authentication, authorisation or safety boundaries.
+The “skeleton key” describes the Gadget's role as the user's privileged, portable controller. It is not a reason to remove authentication, authorisation or safety boundaries.
 
 ## 4. Device connectivity and command routing
 
-The ecosystem must support more than one communication path.
+The Home Portal is the single command and state coordination point for the home domain. There are two network paths from the Gadget to the same Home API, but not two competing control planes.
 
 ~~~text
-                         PERSONAL DOMAIN
-                  ┌──────────────────────────┐
-                  │       ESP32 Gadget       │
-                  │  Personal skeleton key   │
-                  └────────────┬─────────────┘
-                               │
-                 Direct device │      Home Portal API
-                 communication │      over home LAN
-                       ┌───────┘          │
-                       ▼                  ▼
-             ┌────────────────┐  ┌──────────────────────┐
-             │ Directly       │  │ Raspberry Pi        │
-             │ reachable      │  │ Home Portal         │
-             │ devices        │  │                      │
-             └────────────────┘  │ Household touchscreen│
-                                 │ Home device services │
-                                 │ Device registry      │
-                                 │ CC1101 adapter       │
-                                 └──────────┬───────────┘
-                                            │
-                                            ▼
-                                   ┌──────────────────┐
-                                   │ Boiler / heating │
-                                   │ RF receiver      │
-                                   └──────────────────┘
+                 ESP32 GADGET — PERSONAL DOMAIN
+                 ┌──────────────────────────────┐
+                 │ Personal apps and services   │
+                 │ Smart Home client (planned)  │
+                 └──────────────┬───────────────┘
+                                │
+                  ┌─────────────┴──────────────┐
+                  │                           │
+             At home                     Away from home
+             Home LAN                    Secure remote ingress
+                  │                     (encrypted + authenticated)
+                  └─────────────┬─────────────┘
+                                │
+                         Same Home API
+                                │
+             ┌──────────────────▼──────────────────┐
+             │       RASPBERRY PI HOME PORTAL      │
+             │                                    │
+             │  Command service + permissions    │
+             │  Device registry + capability map  │
+             │  Authoritative home-state manager  │
+             │  Event/state distribution          │
+             │  Home automations                  │
+             │                                    │
+             │  Household touchscreen UI          │
+             └──────────────────┬──────────────────┘
+                                │
+                    Home device adapters
+                     ┌─────────┴─────────┐
+                     │                   │
+               CC1101 / heating     Lights / future
+               adapter              home integrations
+
+       Device observations/events ──► Home-state manager
+       Home-state changes ───────────► Household UI + Gadget client
 ~~~
+
+The Smart Home tile already appears in the ESP32 launcher artwork, but current firmware documentation records it as a visual placeholder rather than a registered working application. The intended next client is the Home/Smart Home app behind that existing tile.
 
 ### 4.1 Direct communication
 
-Where a device offers an appropriate network or local interface, the gadget may communicate with it directly. The Home Portal may also integrate with the same device so that the shared household interface can observe or control it.
+Direct Gadget-to-device communication remains valid for the user's personal devices and services that are **not registered as home-scoped assets**. Once a device is registered as part of the home domain and managed by the Home Portal, all Gadget control of that device goes through the Pi. This keeps household controls, automation, permissions and displayed state coherent.
 
-The choice of route should be based on device capability, reliability, security and the role of each interface. Direct communication must not be prohibited simply to make every interaction pass through the Pi.
+### 4.2 Home API routing: local and remote
 
-### 4.2 Gateway-mediated communication
+The Home Portal exposes one logical Home API. The Gadget uses the same authentication, command semantics, state model and event contract through either route:
+
+- **At home:** the Gadget reaches the Pi directly over the home LAN.
+- **Away from home:** the Gadget reaches the Pi through a secure remote ingress/tunnel. The transport must be encrypted, authenticated and restricted to authorised Gadget/user identities and home capabilities. It must not create a second command or state implementation.
+
+The remote-access technology remains an open implementation decision. Do not expose the Home API directly to the public internet or treat a successful tunnel connection as authorisation by itself.
+
+The current ESP32 Gadget network implementation is Wi-Fi-based; cellular support remains deferred. The first away-from-home implementation therefore needs an available Wi-Fi uplink (for example, a phone hotspot) unless a later cellular transport is implemented.
+
+### 4.3 Gateway-mediated device communication
 
 Some devices require hardware or protocol adapters that are better hosted by a stationary system. The initial boiler integration is this type:
 
 - The CC1101 is attached to the Raspberry Pi 3B+.
 - The Pi is located near the thermostat / heating receiver.
 - The Pi owns the CC1101 hardware interface and the relevant RF protocol adapter.
-- The ESP32 Gadget sends an authenticated home-control request to the Home Portal over the home network.
+- The ESP32 Gadget sends an authenticated home-control request to the Home Portal over the home network or its secure remote path.
 - The Pi validates the request and carries out the relevant radio operation.
 - The Pi reports the strongest truthful result available from the underlying protocol.
 
-The gadget does not need a CC1101 for this initial boiler-control path.
+The Gadget does not need a CC1101 for this initial boiler-control path.
 
-### 4.3 Command result semantics
+### 4.4 Command result semantics
 
 Do not treat a successful API response or radio transmission as proof that a boiler receiver accepted a command.
 
@@ -140,16 +160,27 @@ Where the underlying protocol permits, distinguish:
 
 Some RF protocols are one-way and cannot provide acknowledgement. In that case, report transmission as transmission; do not invent a confirmed boiler state.
 
+### 4.5 Home-state authority and consistency
+
+The Pi is the authoritative **digital record** for the home, rather than a claim that every physical device can always be observed perfectly.
+
+- The Home Portal stores the canonical state for each registered device/capability, together with its source, last observation/update time, freshness and confidence/confirmation status.
+- A command changes the requested/desired state first. The adapter then reports whether it was accepted, transmitted, acknowledged or confirmed/observed. Requested state and reported physical state must remain separate until evidence supports reconciliation.
+- Device-originated events, telemetry, polling results and changes made through local device controls feed back into the same Home-state manager whenever the device exposes a way to observe them.
+- The Home Portal touchscreen and the Gadget subscribe to the same state changes. A command or observation arriving from either side updates one shared model and is distributed to all connected clients.
+- When a device cannot report state (for example, a one-way RF receiver), show the last requested/commanded value as unconfirmed or stale. Do not silently promote it to confirmed physical state.
+- On reconnect, clients obtain a fresh snapshot/version from the Pi and then resume event updates; they do not treat an old cached Gadget state as authoritative.
+
 ## 5. Availability and resilience
 
 Neither system should unnecessarily become a single point of failure for the other.
 
 - The Home Portal must continue to provide household home controls when the ESP32 Gadget is absent.
-- The ESP32 Gadget must continue to provide personal and direct-device functions when the Home Portal is unavailable.
-- A Pi reboot must not disable devices that can operate independently through their own controls or direct network interfaces.
+- The ESP32 Gadget must continue to provide personal functions when the Home Portal is unavailable. Home-scoped commands and the authoritative home-state service are unavailable until the Pi can be reached again.
+- A Pi reboot must not disable devices that can operate independently through their own controls. Those manual controls remain possible, but changes can only be reflected by the Home Portal when its adapter can observe them after recovery.
 - A home device that genuinely depends on the Pi-hosted adapter, such as the initial CC1101 boiler path, may be unavailable through that route when the Pi or adapter is down. The original thermostat and boiler safety arrangements remain in place.
 - The user interface should distinguish unavailable, stale, requested and confirmed state rather than presenting an assumed state as fact.
-- Prefer local-first operation for home controls. Cloud access is not a prerequisite for the initial Home Portal.
+- Prefer local-first operation for home controls. Cloud access is not a prerequisite for local household operation.
 
 ## 6. Home Portal software responsibilities
 
@@ -160,14 +191,16 @@ Candidate responsibilities:
 - **Device Registry:** stable device identity, type, location and exposed capabilities.
 - **Device Adapters:** implementation of each device's protocol or transport, including CC1101.
 - **Command Service:** authentication, authorisation, validation, dispatch and result reporting.
-- **State Manager:** latest known state, provenance, freshness and revision.
-- **Event Service:** state changes, device events and notifications to connected clients.
+- **Authoritative Home State Manager:** canonical home state, desired vs reported values, source/provenance, revision, freshness and confirmation quality.
+- **Event Service:** device-originated events and state changes distributed to the household UI and Gadget clients from one shared model.
 - **Automation Service:** household-defined rules and coordinated actions.
 - **User / Permission Service:** household users and privileged personal-gadget access.
-- **Local API:** documented command, query and subscription interfaces.
-- **Home Portal UI:** the family-facing touchscreen interface.
+- **Home API:** documented authenticated command, query and subscription interfaces used by the touchscreen and Gadget clients locally or remotely.
+- **Remote Access Gateway:** secure ingress/tunnel to the same Home API; no parallel API or publicly exposed unauthenticated listener.
+- **Home Portal UI:** the definitive household-facing touchscreen interface, usable without the Gadget.
+- **Gadget Smart Home client:** a planned application behind the existing launcher tile; it is not implemented just because the icon artwork is present.
 
-HTTP-style request/response APIs are a candidate for commands. MQTT, WebSocket or another event mechanism may be suitable for state changes and events. These are options to evaluate, not technology choices made by this document.
+HTTP-style request/response APIs are a candidate for commands. MQTT, WebSocket or another event mechanism may be suitable for state changes and events. These remain options to evaluate; the key constraint is that the household UI and Gadget consume one authoritative Pi-owned home-state model.
 
 ## 7. First Home Portal integration — boiler control
 
@@ -258,6 +291,15 @@ Broader RF exploration — additional devices, sensor networking, generic sub-GH
 10. **Incremental delivery:** the ESP32 Remote Control application-ownership boundary is complete and validated. The next implementation workstream is the Home Portal foundation and its first boiler/thermostat device integration.
 
 ## 10. Current agreed implementation order
+
+1. Implement the Home Portal as the authoritative home control plane and shared state service; use the existing Pi touchscreen as the household interface.
+2. Integrate the existing boiler/thermostat system through the Pi's CC1101 adapter as the first device capability.
+3. Implement the Gadget Smart Home client behind the existing launcher tile, using the Home API over the home LAN.
+4. Add secure away-from-home Gadget access to that same Home API. Initially the Gadget needs a Wi-Fi uplink (such as a phone hotspot); cellular remains deferred.
+5. Resume GNSS, NFC and integrated IR hardware work as the selected modules are purchased and available. Resume Maps after GNSS and map-data decisions. Keep broader RF/audio expansion separate.
+
+This sequencing does not make the Pi the authority over the Gadget's personal domain. It makes the Pi the authority for registered home devices and shared home state.
+
 
 1. Build the Raspberry Pi Home Portal and integrate the CC1101 boiler gateway as its first real device integration. The ESP32 Remote Control application-ownership boundary is complete; Phase 1 remains in progress for broader module-structure and memory follow-ups.
 2. Resume GNSS, NFC and integrated IR hardware work as the selected modules are purchased and available. Their exact implementation order can be adjusted to hardware availability.

@@ -672,36 +672,40 @@ The existing Remote Control application sends the 15 captured NEC commands, pers
 
 Keep normal Remote operation transmit-only. Do not add raw timing capture, arbitrary protocol decoding, continuous receive, combined receive/transmit or repeat/hold transmitter behaviour to this MVP. Those remain separate future decisions.
 
-### Phase 6 — Raspberry Pi Home Portal and CC1101 boiler gateway
+### Phase 6 — Raspberry Pi Home Portal, household interface and remote home control
 
-**Status: NEXT MAJOR WORKSTREAM — the Remote Control application-ownership boundary is complete (PR #76); Pi 3B+, official touchscreen and CC1101 are already owned. Confirm current OS imaging / first-boot state at bring-up.**
+**Status: NEXT MAJOR WORKSTREAM — the Raspberry Pi 3B+ is running (user-confirmed 2026-12-02). Home Portal software, household UI, home-state service, device adapters and Gadget connectivity remain to be implemented. Exact OS/version and touchscreen validation are still to be recorded.**
 
-This phase establishes the stationary, household-facing Home Portal and integrates the existing boiler/thermostat RF system as its first real device capability. It is not a generic RF experimentation phase.
+This phase establishes the Pi as the **authoritative home control plane and shared home-state service**, with the attached touchscreen as the household's definitive interface and the ESP32 Gadget as an authenticated client. The existing boiler/thermostat RF system via CC1101 is the first device integration. This is not a generic RF experimentation phase.
 
-**Confirmed user hardware and current preparation:**
+**Confirmed hardware and preparation:**
 
-- Raspberry Pi 3B+ — already owned.
-- Official Raspberry Pi touchscreen — attached to the Pi.
+- Raspberry Pi 3B+ — running, user-confirmed 2026-12-02.
+- Official Raspberry Pi touchscreen — attached; display/touch validation remains to be recorded.
 - CC1101 radio module — already owned.
-- The last recorded preparation state was writing an operating-system image to an SD card. The selected OS/version and current first-boot state remain to be confirmed.
-- The Pi is intended to be located beside the thermostat / heating controls, with the CC1101 and appropriate antenna connected locally.
+- Exact Raspberry Pi OS/distribution and version — not yet recorded.
+- Pi placement is intended to be near the thermostat/heating receiver, with the CC1101 and suitable antenna connected locally.
 
-**Product boundary:** the ESP32 Gadget remains the user's portable personal skeleton key and primary personal controller. The Home Portal is a separate household-facing gateway to home systems. The Pi does not own or govern the gadget's personal domain. Family-facing permissions expose home capabilities only. See [Personal Gadget and Home Portal Architecture](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md).
+**Product and authority boundary:** the Pi is the brain of the home. All home-scoped devices registered with it are controlled through the Pi's command service and represented in its shared home state. The home touchscreen is the family-facing definitive interface, usable whether or not the Gadget is present. The Gadget is a client of the same Home API. It remains independently authoritative for its personal domain and may communicate directly with personal/non-home devices that are not registered as home assets.
 
-**Phase 6A — Pi and Home Portal foundation:**
+**Phase 6A — Pi, Home Portal and authoritative home-state foundation:**
 
-- [ ] Complete OS imaging and first boot; record OS image and version.
-- [ ] Validate official touchscreen display and touch input.
+- [x] Raspberry Pi boots and is running — user-confirmed 2026-12-02.
+- [ ] Record the exact Raspberry Pi OS/distribution and version.
+- [ ] Validate the official touchscreen display and touch input.
 - [ ] Establish reliable home-LAN networking and administrative access.
 - [ ] Establish service startup, restart and logging conventions.
 - [ ] Create a modular Home Portal service/application structure.
-- [ ] Define stable device identity and capability descriptions.
-- [ ] Define authenticated local command/query APIs.
+- [ ] Define stable home-device identities and capability descriptions.
+- [ ] Implement the authoritative Home State Manager, including desired vs reported state, provenance, last-updated time, freshness and confirmation status.
+- [ ] Define the authenticated Home API for command, query and state subscription; the household touchscreen and Gadget must use the same API/state model.
 - [ ] Select and document an event/state distribution mechanism; MQTT, WebSocket or another option remains open until evaluated.
-- [ ] Implement a first household touchscreen view.
-- [ ] Keep the Home Portal home-scoped and do not expose it to the public internet by default.
-- [ ] Preserve direct gadget-to-device paths where appropriate; do not force every interaction through the Pi.
-- [ ] Establish capability-level access for household members and the user's privileged personal gadget identity.
+- [ ] Implement the household touchscreen interface as the definitive family control surface, independent of the Gadget.
+- [ ] Ensure changes from the local UI, Gadget commands and device-originated/manual state observations converge on the same Pi-owned home state and are distributed to all connected clients.
+- [ ] Establish separate household-user and privileged Gadget identities with capability-level permissions.
+- [ ] Design secure remote ingress/tunnel to the same Home API. Do not expose the API directly to the public internet or use unauthenticated port forwarding.
+- [ ] Keep the Home Portal home-scoped; it does not own the Gadget's personal domain.
+- [ ] Route all Gadget commands for registered home devices through the Pi. Keep direct Gadget routes only for personal/non-home devices.
 
 **Phase 6B — CC1101 and target boiler system:**
 
@@ -717,19 +721,24 @@ This phase establishes the stationary, household-facing Home Portal and integrat
 - [ ] Implement the minimum target-specific protocol adapter needed for the existing heating system.
 - [ ] Preserve the original thermostat, boiler receiver and manufacturer safety controls; do not bypass safety circuitry.
 
-**Phase 6C — Gadget integration and end-to-end acceptance:**
+**Phase 6C — Gadget Home client and local/remote end-to-end acceptance:**
 
-- [ ] Expose the boiler capability through the Home Portal's authenticated local API.
-- [ ] Connect the ESP32 Gadget to that API over the home LAN.
+- [ ] Register the Gadget-facing Home/Smart Home app behind the existing Smart Home launcher tile (the tile is currently artwork-only, not a working registered application).
+- [ ] Expose the boiler capability and later home devices through the Home Portal's authenticated Home API.
+- [ ] Connect the Gadget to the Home API over the home LAN when at home.
+- [ ] Connect the Gadget to the same Home API through secure remote ingress when away from home; do not implement a separate remote-only command/state path.
+- [ ] Validate the away-from-home route using an available Wi-Fi uplink (for example, a phone hotspot) while cellular remains unimplemented.
 - [ ] Distinguish command accepted, RF transmitted, protocol acknowledged and state confirmed/observed.
 - [ ] Do not report confirmed boiler state when the underlying one-way protocol cannot prove it.
-- [ ] Handle Home Portal restart, API timeout and LAN loss gracefully.
+- [ ] Handle Home Portal restart, API timeout and LAN/WAN loss gracefully.
 - [ ] Validate control from the Home Portal touchscreen.
-- [ ] Validate control from the ESP32 Gadget through the Pi.
-- [ ] Confirm the Home Portal remains useful when the gadget is absent.
-- [ ] Confirm the gadget's direct and personal functions remain independent when the Pi is unavailable.
+- [ ] Validate local control from the ESP32 Gadget through the Pi.
+- [ ] Validate remote/away-from-home control through the secured path to the same Pi Home API.
+- [ ] Confirm both the touchscreen and Gadget display the same updated Pi-owned home state after a command or device-originated state change.
+- [ ] Confirm the Home Portal remains useful when the Gadget is absent.
+- [ ] Confirm the Gadget's personal functions remain independent when the Pi is unavailable.
 
-**Acceptance criteria:** the Pi boots reliably with its touchscreen; its local services and API work independently; it communicates reliably with the CC1101 over SPI; the target thermostat protocol and frequency are verified before transmission; compatible commands operate the existing receiver repeatably; status reporting reflects what can actually be confirmed; the gadget can invoke the home capability over the LAN; and original heating safety arrangements remain intact.
+**Acceptance criteria:** the running Pi is identified/configured and its touchscreen is validated; Home Portal services start reliably; the Pi owns one authoritative home-state/command model used by the household UI and Gadget; home-device observations reconcile into that model; registered home commands always route through the Pi; local Gadget access works over the LAN; away-from-home Gadget access reaches the same API through secure authenticated ingress (initially over Wi-Fi/hotspot unless cellular is added); the CC1101 and target heating protocol are verified before transmission; status reporting reflects what can actually be confirmed; and original heating safety arrangements remain intact.
 
 ### Phase 7 — GNSS provider integration
 
