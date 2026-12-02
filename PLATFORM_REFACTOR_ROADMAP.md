@@ -684,38 +684,6 @@ The A7670E Cat-1 / GNSS HAT has been discussed as a candidate, but cellular inte
 
 The strategic direction discussed is an OpenStreetMap-based data foundation with a lightweight custom renderer designed for the small ESP32 display. Maps remains paused while GNSS hardware is pending and until map/routing/geocoding provider, licensing, data-cache, renderer and offline decisions are made.
 
-
-
-The A7670E Cat-1 / GNSS HAT has been discussed as a budget candidate, but it is not a final hardware decision. Confirm the exact board revision, modem variant, regional bands, interface and library support before implementation.
-
-Tasks:
-
-- Verify the purchased modem's supported LTE bands for intended networks and region.
-- Confirm UART / USB wiring, logic levels, antenna requirements and control pins.
-- Decide between supported AT-based networking and PPP / data-session integration.
-- Design and validate the battery and power arrangement before connecting the modem.
-- Implement the cellular backend behind Connectivity Manager.
-- Add connection status, signal information, reconnection and fallback policy.
-- Integrate GNSS as an optional Location Service provider if the chosen hardware supports it and the antenna setup permits it.
-- Test TLS / HTTPS behaviour through the cellular path.
-
-**Power constraint:** the currently reported 2,000mAh battery and Adafruit PowerBoost 1000C supply the existing Waveshare board at 5V. Do not assume this arrangement can also supply a cellular modem. Cellular transmit bursts can require substantial peak current. Confirm battery discharge rating, regulator capability, wiring, protection, charging behaviour and thermal constraints. Do not connect the modem directly to a battery or existing rail until the design is verified.
-
-**Acceptance criteria:**
-
-- Wi-Fi and cellular are both represented by the shared connectivity layer.
-- Weather works without app-specific cellular code.
-- Wi-Fi failure can fall back to cellular as configured.
-- Reconnection and network switching do not freeze touch interaction.
-- GNSS fixes, when available, are reported with source, accuracy and freshness.
-- Battery operation is stable under cellular transmission and the charging arrangement is safe.
-
-### Phase 6 — Maps / route-planning application
-
-**Status: NOT STARTED**
-
-The strategic direction discussed is an OpenStreetMap-based data foundation with a lightweight custom renderer designed for the small ESP32 display, rather than attempting to run the Google Maps application/SDK on the device.
-
 Tasks to investigate and implement:
 
 - Consume the shared Location Service.
