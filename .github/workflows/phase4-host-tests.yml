@@ -61,3 +61,6 @@ jobs:
 
       - name: NEC frame decoder
         run: sh scripts/test-nec-frame-decoder.sh
+
+      - name: IR NEC capture service
+        run: sh scripts/test-ir-nec-capture-service.sh
