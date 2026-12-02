@@ -48,9 +48,6 @@
 #include "src/services/IRNecCaptureService.h"
 #include "src/hardware/IRHardwareConfig.h"
 #include "src/services/PreferencesRemotePresetStorage.h"
-#include "src/services/RemotePresetStore.h"
-#include "src/services/RemotePresetRuntime.h"
-#include "src/services/RemotePresetEditor.h"
 #include "src/apps/ApplicationManager.h"
 #include "src/apps/ApplicationLauncherController.h"
 #include "src/apps/weather/Esp32WeatherApp.h"
@@ -66,7 +63,6 @@ ApplicationLauncherController applicationLauncherController(applicationManager);
 // Weather is the first registered application. Its shared services and
 // renderers remain owned by the platform composition root below.
 Esp32WeatherApp weatherApp;
-RemoteControlApp remoteControlApp;
 
 // =====================================================
 // CONFIGURATION
@@ -132,15 +128,11 @@ LocationAcquisitionPolicy locationAcquisitionPolicy;
 IRTransceiverService irTransceiverService;
 IRNecCaptureService irNecCaptureService;
 PreferencesRemotePresetStorage remotePresetStorage;
-typedef RemotePresetStore<PreferencesRemotePresetStorage> PersistentRemotePresetStore;
-PersistentRemotePresetStore remotePresetStore(remotePresetStorage);
-RemotePresetRuntime<PersistentRemotePresetStore> remotePresetRuntime(remotePresetStore);
-RemotePresetEditor<
-    PersistentRemotePresetStore,
-    RemotePresetRuntime<PersistentRemotePresetStore>,
-    IRNecCaptureService >
-    remotePresetEditor(
-        remotePresetStore, remotePresetRuntime, irNecCaptureService);
+typedef RemoteControlApp<
+    PreferencesRemotePresetStorage,
+    IRNecCaptureService> Esp32RemoteControlApp;
+Esp32RemoteControlApp remoteControlApp(
+    remotePresetStorage, irNecCaptureService);
 bool locationLookupInProgress = false;
 uint32_t appliedLocationSnapshotRevision = 0;
 
@@ -3688,56 +3680,45 @@ void weatherAppDrawError(const char* message) {
 }
 
 
-bool remoteControlServiceReady() {
-  return irTransceiverService.isReady() && remotePresetRuntime.isReady();
+bool remoteControlTransmitterReady() {
+  return irTransceiverService.isReady();
 }
 
-bool remoteControlSendCommand(uint8_t commandIndex) {
-  RemoteCommand command = {};
-  if (!remotePresetRuntime.getCommand(commandIndex, command)) {
-    return false;
-  }
-  return irTransceiverService.sendNEC(
-      command.address, command.command, 0);
+bool remoteControlSendNEC(uint16_t address, uint16_t command) {
+  return irTransceiverService.sendNEC(address, command, 0);
 }
 
 const char* remoteControlCommandLabel(uint8_t commandIndex) {
-  return remotePresetRuntime.labelAt(commandIndex);
+  return remoteControlApp.commandLabel(commandIndex);
 }
 
 uint32_t remoteControlMillisNow() {
   return static_cast<uint32_t>(millis());
 }
 
-bool remotePresetEditorIsOpen() {
-  return remotePresetEditor.isOpen();
-}
-
-bool remotePresetEditorOpen() {
-  return remotePresetEditor.open();
-}
-
-bool remotePresetEditorHandleTap(
-    int x, int y, int displayWidth, int displayHeight) {
-  return remotePresetEditor.handleTap(
-      x, y, displayWidth, displayHeight);
-}
-
-void remotePresetEditorDraw() {
-  remotePresetEditorRenderer.draw(
-      remotePresetEditor, timeService.headerClockText());
+void drawRemotePresetEditor(Esp32RemoteControlApp::PresetEditor& editor) {
+  remotePresetEditorRenderer.draw(editor, timeService.headerClockText());
   lastHeaderClock = timeService.headerClockText();
 }
 
-void remotePresetEditorUpdate() {
-  remotePresetEditor.update();
+void updateRemotePresetEditor(Esp32RemoteControlApp::PresetEditor& editor) {
   remotePresetEditorRenderer.updateAfterTap(
-      remotePresetEditor, timeService.headerClockText());
-  remotePresetEditor.clearViewChanges();
+      editor, timeService.headerClockText());
 }
 
-void remotePresetEditorDiscard() {
-  remotePresetEditor.discardAndClose();
+void remoteControlPresetStatusChanged(
+    uint8_t status, const char* activeName) {
+  if (status == static_cast<uint8_t>(
+          Esp32RemoteControlApp::PresetStatus::Success)) {
+    Serial.printf(
+        "[IR] Active preset '%s' ready (%u commands).\n",
+        activeName != nullptr ? activeName : "Unknown",
+        (unsigned)RemoteCommandCatalog::Count);
+  } else {
+    Serial.printf(
+        "[IR] Preset storage unavailable (status %u); transmission disabled.\n",
+        (unsigned)status);
+  }
 }
 
 void drawRemoteControlScreen(
@@ -3760,7 +3741,7 @@ void drawRemoteControlScreen(
         highlightedCommandIndex,
         highlightActive,
         remoteControlCommandLabel);
-    remoteControlRenderer.drawPresetFooter(remotePresetRuntime.activeName());
+    remoteControlRenderer.drawPresetFooter(remoteControlApp.activePresetName());
     return;
   }
 
@@ -3881,19 +3862,6 @@ void setup() {
         "[IR] NEC learning disabled: configure IR_RECEIVER_INPUT_PIN after wiring the receiver OUT pin.");
   }
 
-  const PersistentRemotePresetStore::Status presetStatus =
-      remotePresetRuntime.begin();
-  if (presetStatus == PersistentRemotePresetStore::Status::Success) {
-    Serial.printf(
-        "[IR] Active preset '%s' ready (%u commands).\n",
-        remotePresetRuntime.activeName(),
-        (unsigned)RemoteCommandCatalog::Count);
-  } else {
-    Serial.printf(
-        "[IR] Preset storage unavailable (status %u); transmission disabled.\n",
-        (unsigned)presetStatus);
-  }
-
   timeService.begin();
   locationSnapshotStore.initialiseFallback(
     locationLat, locationLon, millis());
@@ -3997,17 +3965,14 @@ void setup() {
     while (true) delay(1000);
   }
 
-  RemoteControlApp::Hooks remoteHooks;
-  remoteHooks.serviceReady = remoteControlServiceReady;
-  remoteHooks.sendCommand = remoteControlSendCommand;
+  Esp32RemoteControlApp::Hooks remoteHooks;
+  remoteHooks.transmitterReady = remoteControlTransmitterReady;
+  remoteHooks.sendNEC = remoteControlSendNEC;
   remoteHooks.millisNow = remoteControlMillisNow;
   remoteHooks.draw = drawRemoteControlScreen;
-  remoteHooks.editorIsOpen = remotePresetEditorIsOpen;
-  remoteHooks.openEditor = remotePresetEditorOpen;
-  remoteHooks.handleEditorTap = remotePresetEditorHandleTap;
-  remoteHooks.drawEditor = remotePresetEditorDraw;
-  remoteHooks.updateEditor = remotePresetEditorUpdate;
-  remoteHooks.discardEditor = remotePresetEditorDiscard;
+  remoteHooks.drawPresetEditor = drawRemotePresetEditor;
+  remoteHooks.updatePresetEditor = updateRemotePresetEditor;
+  remoteHooks.presetStatusChanged = remoteControlPresetStatusChanged;
   if (!remoteControlApp.configure(remoteHooks)) {
     Serial.println("Remote Control application failed to configure.");
     while (true) delay(1000);

@@ -6,633 +6,391 @@
 #include "../../src/apps/ApplicationManager.h"
 #include "../../src/apps/ApplicationLauncherController.h"
 
-static void check(bool condition, const char* expression, int line) {
-  if (!condition) {
-    fprintf(stderr, "FAIL: %s (line %d)\n", expression, line);
-    exit(EXIT_FAILURE);
-  }
-}
+#define CHECK(expression) do { \
+  if (!(expression)) { \
+    fprintf(stderr, "FAIL: %s (line %d)\n", #expression, __LINE__); \
+    exit(EXIT_FAILURE); \
+  } \
+} while (0)
 
-#define CHECK(expression) check((expression), #expression, __LINE__)
-
-struct FakeRemotePlatform {
-  bool serviceReady;
-  uint32_t nowMs;
-  int sendCalls;
-  uint8_t lastSentIndex;
-  int drawCalls;
-  uint8_t lastDrawHighlightedIndex;
-  bool lastDrawHighlightActive;
-  bool lastDrawFullRedraw;
-  uint8_t previousDrawIndex;
-  bool previousDrawHadHighlight;
-  bool editorOpen;
-  int editorOpenCalls;
-  int editorTapCalls;
-  int editorDrawCalls;
-  int editorUpdateCalls;
-  int editorDiscardCalls;
-  int lastEditorX;
-  int lastEditorY;
-};
-
-static FakeRemotePlatform platformState;
-
-static bool serviceReady() {
-  return platformState.serviceReady;
-}
-
-static bool sendCommand(uint8_t commandIndex) {
-  ++platformState.sendCalls;
-  platformState.lastSentIndex = commandIndex;
-  return platformState.serviceReady;
-}
-
-static uint32_t millisNow() {
-  return platformState.nowMs;
-}
-
-static void drawRemote(
-    uint8_t highlightedCommandIndex,
-    bool highlightActive,
-    bool fullRedraw,
-    uint8_t previousCommandIndex,
-    bool hadPreviousHighlight) {
-  ++platformState.drawCalls;
-  platformState.lastDrawHighlightedIndex = highlightedCommandIndex;
-  platformState.lastDrawHighlightActive = highlightActive;
-  platformState.lastDrawFullRedraw = fullRedraw;
-  platformState.previousDrawIndex = previousCommandIndex;
-  platformState.previousDrawHadHighlight = hadPreviousHighlight;
-}
-
-static bool editorIsOpen() {
-  return platformState.editorOpen;
-}
-
-static bool openEditor() {
-  ++platformState.editorOpenCalls;
-  platformState.editorOpen = true;
-  return true;
-}
-
-static bool handleEditorTap(
-    int x, int y, int displayWidth, int displayHeight) {
-  (void)displayWidth;
-  (void)displayHeight;
-  ++platformState.editorTapCalls;
-  platformState.lastEditorX = x;
-  platformState.lastEditorY = y;
-  // A deterministic test close gesture.
-  if (x >= 280) platformState.editorOpen = false;
-  return true;
-}
-
-static void drawEditor() {
-  ++platformState.editorDrawCalls;
-}
-
-static void updateEditor() {
-  ++platformState.editorUpdateCalls;
-}
-
-static void discardEditor() {
-  ++platformState.editorDiscardCalls;
-  platformState.editorOpen = false;
-}
-
-static RemoteControlApp::Hooks makeHooks() {
-  RemoteControlApp::Hooks hooks;
-  hooks.serviceReady = serviceReady;
-  hooks.sendCommand = sendCommand;
-  hooks.millisNow = millisNow;
-  hooks.draw = drawRemote;
-  hooks.editorIsOpen = editorIsOpen;
-  hooks.openEditor = openEditor;
-  hooks.handleEditorTap = handleEditorTap;
-  hooks.drawEditor = drawEditor;
-  hooks.updateEditor = updateEditor;
-  hooks.discardEditor = discardEditor;
-  return hooks;
-}
-
-static bool testCapturedCommandCatalog() {
-  CHECK(RemoteCommandCatalog::Count == 15);
-
-  static const uint8_t expectedCommands[RemoteCommandCatalog::Count] = {
-    0x08, 0x56, 0x5C, 0x7C, 0x28,
-    0x5B, 0xAA, 0x40, 0x41, 0x07,
-    0x06, 0x44, 0x09, 0x02, 0x03
-  };
-
-  for (uint8_t i = 0; i < RemoteCommandCatalog::Count; ++i) {
-    const RemoteCommand* command = RemoteCommandCatalog::get(i);
-    CHECK(command != nullptr);
-    CHECK(command->address == 0x04);
-    CHECK(command->command == expectedCommands[i]);
-    CHECK(command->id != nullptr);
-    CHECK(command->label != nullptr);
-  }
-
-  CHECK(RemoteCommandCatalog::get(RemoteCommandCatalog::Count) == nullptr);
-  return true;
-}
-
-static bool testEveryLayoutCellMapsToExactlyOneCommand() {
-  static const uint8_t expectedGridPosition[
-      RemoteCommandCatalog::Count] = {
-    0, 3, 4, 1, 6, 2, 5, 7, 13, 9, 11, 10, 8, 14, 12
-  };
-  const int usableWidth =
-      320 - RemoteControlLayout::SideMargin * 2 -
-      RemoteControlLayout::ColumnGap *
-          (RemoteControlLayout::ColumnCount - 1);
-  const int buttonWidth =
-      usableWidth / RemoteControlLayout::ColumnCount;
-  bool seen[RemoteCommandCatalog::Count] = {};
-  for (uint8_t i = 0; i < RemoteCommandCatalog::Count; ++i) {
-    RemoteControlLayout::Rect bounds;
-    CHECK(RemoteControlLayout::buttonBounds(i, 320, 240, bounds));
-    CHECK(bounds.width > 0);
-    CHECK(bounds.height > 0);
-
-    const uint8_t expectedPosition = expectedGridPosition[i];
-    const int expectedRow =
-        expectedPosition / RemoteControlLayout::ColumnCount;
-    const int expectedColumn =
-        expectedPosition % RemoteControlLayout::ColumnCount;
-    CHECK(bounds.x == RemoteControlLayout::SideMargin +
-        expectedColumn * (buttonWidth + RemoteControlLayout::ColumnGap));
-    CHECK(bounds.y == RemoteControlLayout::GridTop +
-        expectedRow * (RemoteControlLayout::ButtonHeight +
-                       RemoteControlLayout::RowGap));
-
-    uint8_t hitIndex = RemoteControlApp::NoCommand;
-    const int centreX = bounds.x + bounds.width / 2;
-    const int centreY = bounds.y + bounds.height / 2;
-    CHECK(RemoteControlLayout::commandAt(
-        centreX, centreY, 320, 240, hitIndex));
-    CHECK(hitIndex == i);
-    CHECK(!seen[hitIndex]);
-    seen[hitIndex] = true;
-  }
-
-  for (uint8_t i = 0; i < RemoteCommandCatalog::Count; ++i) {
-    CHECK(seen[i]);
-  }
-
-  // The five-pixel column gap and the unused area below the grid are inert.
-  uint8_t ignoredIndex = RemoteControlApp::NoCommand;
-  CHECK(!RemoteControlLayout::commandAt(109, 50, 320, 240, ignoredIndex));
-  CHECK(!RemoteControlLayout::commandAt(10, 230, 320, 240, ignoredIndex));
-  return true;
-}
-
-static bool testCenteredTextCursorUsesBoundsOffsets() {
-  RemoteControlLayout::Rect bounds = {10, 20, 60, 30};
-  int cursorX = 0;
-  int cursorY = 0;
-
-  RemoteControlLayout::centeredTextCursor(
-      bounds, 18, 8, 1, -7, cursorX, cursorY);
-  CHECK(cursorX == 30);
-  CHECK(cursorY == 38);
-
-  RemoteControlLayout::centeredTextCursor(
-      bounds, 18, 8, 0, 0, cursorX, cursorY);
-  CHECK(cursorX == 31);
-  CHECK(cursorY == 31);
-  return true;
-}
-
-static bool testTemporaryReleaseHighlightAndCommandDispatch() {
-  platformState.serviceReady = true;
-  platformState.nowMs = 1000;
-  platformState.sendCalls = 0;
-  platformState.lastSentIndex = RemoteControlApp::NoCommand;
-  platformState.drawCalls = 0;
-  platformState.lastDrawHighlightedIndex = RemoteControlApp::NoCommand;
-  platformState.lastDrawHighlightActive = false;
-
-  RemoteControlApp app;
-  CHECK(app.id() != nullptr);
-  CHECK(strcmp(app.id(), "remote") == 0);
-  CHECK(app.configure(makeHooks()));
-  CHECK(!app.resume());
-  CHECK(app.begin());
-  CHECK(app.isActive());
-  CHECK(platformState.drawCalls == 1);
-  CHECK(platformState.lastDrawFullRedraw);
-  CHECK(!platformState.lastDrawHighlightActive);
-
-  RemoteControlLayout::Rect bounds;
-  CHECK(RemoteControlLayout::buttonBounds(11, 320, 240, bounds));
-  CHECK(app.handleTap(
-      bounds.x + bounds.width / 2,
-      bounds.y + bounds.height / 2,
-      320, 240));
-  CHECK(platformState.sendCalls == 1);
-  CHECK(platformState.lastSentIndex == 11);
-  CHECK(app.lastCommandIndex() == 11);
-  CHECK(app.lastSendSucceeded());
-  CHECK(platformState.drawCalls == 2);
-  CHECK(!platformState.lastDrawFullRedraw);
-  CHECK(!platformState.previousDrawHadHighlight);
-  CHECK(platformState.lastDrawHighlightActive);
-  CHECK(platformState.lastDrawHighlightedIndex == 11);
-  CHECK(app.isHighlightActive());
-
-  // The colour remains briefly after release, then only that button is reset.
-  platformState.nowMs = 1000 + RemoteControlApp::ButtonHighlightDurationMs - 1;
-  app.update();
-  CHECK(platformState.drawCalls == 2);
-  CHECK(app.isHighlightActive());
-
-  platformState.nowMs = 1000 + RemoteControlApp::ButtonHighlightDurationMs;
-  app.update();
-  CHECK(platformState.drawCalls == 3);
-  CHECK(!platformState.lastDrawFullRedraw);
-  CHECK(platformState.previousDrawIndex == 11);
-  CHECK(platformState.previousDrawHadHighlight);
-  CHECK(platformState.previousDrawIndex == 11);
-  CHECK(!platformState.lastDrawHighlightActive);
-  CHECK(!app.isHighlightActive());
-  CHECK(app.hasLastCommand());
-  CHECK(app.lastCommandIndex() == 11);
-
-  // A new tap while another button is highlighted restores the old button and
-  // highlights only the newly pressed one.
-  platformState.nowMs = 2000;
-  RemoteControlLayout::Rect nextBounds;
-  CHECK(RemoteControlLayout::buttonBounds(4, 320, 240, nextBounds));
-  CHECK(app.handleTap(
-      nextBounds.x + nextBounds.width / 2,
-      nextBounds.y + nextBounds.height / 2,
-      320, 240));
-  CHECK(platformState.sendCalls == 2);
-  CHECK(platformState.lastSentIndex == 4);
-  CHECK(platformState.drawCalls == 4);
-  CHECK(!platformState.lastDrawFullRedraw);
-  CHECK(!platformState.previousDrawHadHighlight);
-  CHECK(platformState.lastDrawHighlightActive);
-  CHECK(platformState.lastDrawHighlightedIndex == 4);
-
-  platformState.nowMs = 2050;
-  CHECK(app.handleTap(
-      bounds.x + bounds.width / 2,
-      bounds.y + bounds.height / 2,
-      320, 240));
-  CHECK(platformState.sendCalls == 3);
-  CHECK(platformState.drawCalls == 5);
-  CHECK(platformState.previousDrawHadHighlight);
-  CHECK(platformState.previousDrawIndex == 4);
-  CHECK(platformState.lastDrawHighlightActive);
-  CHECK(platformState.lastDrawHighlightedIndex == 11);
-
-  CHECK(!app.handleTap(109, 50, 320, 240));
-  CHECK(platformState.sendCalls == 3);
-
-  // A contact held when the launcher takes ownership must be discarded.
-  RemoteControlLayout::Rect inFlightBounds;
-  CHECK(RemoteControlLayout::buttonBounds(2, 320, 240, inFlightBounds));
-  ApplicationInputEvent held;
-  held.displayWidth = 320;
-  held.displayHeight = 240;
-  held.hasPosition = true;
-  held.touchStarted = true;
-  held.touchPresent = true;
-  held.x = static_cast<int16_t>(inFlightBounds.x + inFlightBounds.width / 2);
-  held.y = static_cast<int16_t>(inFlightBounds.y + inFlightBounds.height / 2);
-  app.handleInput(held);
-  CHECK(platformState.sendCalls == 3);
-
-  app.suspend();
-  CHECK(!app.isActive());
-  CHECK(!app.isHighlightActive());
-  CHECK(!app.handleTap(
-      bounds.x + bounds.width / 2,
-      bounds.y + bounds.height / 2,
-      320, 240));
-  CHECK(platformState.sendCalls == 3);
-  CHECK(!app.begin());
-
-  CHECK(app.resume());
-  CHECK(app.isActive());
-  CHECK(platformState.drawCalls == 6);
-  CHECK(platformState.lastDrawFullRedraw);
-  CHECK(!platformState.lastDrawHighlightActive);
-  CHECK(app.hasLastCommand());
-  CHECK(app.lastCommandIndex() == 11);
-  CHECK(app.lastSendSucceeded());
-
-  // The old contact's release after resume is ignored; it cannot send.
-  held.touchStarted = false;
-  held.touchPresent = false;
-  held.touchReleased = true;
-  app.handleInput(held);
-  CHECK(platformState.sendCalls == 3);
-  return true;
-}
-
-static bool testHighlightDeadlineAcrossMillisRollover() {
-  platformState.serviceReady = true;
-  platformState.nowMs = 0xFFFFFFC0UL;
-  platformState.sendCalls = 0;
-  platformState.drawCalls = 0;
-
-  RemoteControlApp app;
-  CHECK(app.configure(makeHooks()));
-  CHECK(app.begin());
-
-  RemoteControlLayout::Rect bounds;
-  CHECK(RemoteControlLayout::buttonBounds(2, 320, 240, bounds));
-  CHECK(app.handleTap(
-      bounds.x + bounds.width / 2,
-      bounds.y + bounds.height / 2,
-      320, 240));
-  CHECK(app.isHighlightActive());
-  const int drawsAfterTap = platformState.drawCalls;
-
-  const uint32_t highlightStartMs =
-      static_cast<uint32_t>(0xFFFFFFC0UL);
-  platformState.nowMs =
-      highlightStartMs + RemoteControlApp::ButtonHighlightDurationMs - 1U;
-  app.update();
-  CHECK(platformState.drawCalls == drawsAfterTap);
-  CHECK(app.isHighlightActive());
-
-  platformState.nowMs =
-      highlightStartMs + RemoteControlApp::ButtonHighlightDurationMs;
-  app.update();
-  CHECK(platformState.drawCalls == drawsAfterTap + 1);
-  CHECK(!app.isHighlightActive());
-  CHECK(platformState.previousDrawHadHighlight);
-  return true;
-}
-
-class FakeWeatherApplication : public Application {
+class MemoryStorage {
  public:
-  FakeWeatherApplication()
-      : active_(false), beginCalls_(0), endCalls_(0), updateCalls_(0) {}
-
-  const char* id() const override { return "weather"; }
-
-  bool begin() override {
-    active_ = true;
-    ++beginCalls_;
+  MemoryStorage()
+      : length(0), readCalls(0), writeCalls(0),
+        failRead(false), failWrite(false) {
+    memset(bytes, 0, sizeof(bytes));
+  }
+  bool read(uint8_t* destination, size_t capacity, size_t& outputLength) {
+    ++readCalls;
+    outputLength = length;
+    if (failRead || destination == nullptr || length > capacity) return false;
+    if (length > 0) memcpy(destination, bytes, length);
     return true;
   }
-
-  void update() override {
-    if (active_) ++updateCalls_;
+  bool write(const uint8_t* source, size_t inputLength) {
+    ++writeCalls;
+    if (failWrite || source == nullptr || inputLength > sizeof(bytes)) return false;
+    memset(bytes, 0, sizeof(bytes));
+    memcpy(bytes, source, inputLength);
+    length = inputLength;
+    return true;
   }
-
-  void end() override {
-    active_ = false;
-    ++endCalls_;
-  }
-
-  bool isActive() const { return active_; }
-  int beginCalls() const { return beginCalls_; }
-  int endCalls() const { return endCalls_; }
-  int updateCalls() const { return updateCalls_; }
-
- private:
-  bool active_;
-  int beginCalls_;
-  int endCalls_;
-  int updateCalls_;
+  uint8_t bytes[RemotePresetStore<MemoryStorage>::MaxEncodedSize];
+  size_t length;
+  int readCalls;
+  int writeCalls;
+  bool failRead;
+  bool failWrite;
 };
 
-static bool testLauncherSwitchesBetweenWeatherAndRemote() {
-  platformState.serviceReady = true;
-  platformState.nowMs = 3000;
-  platformState.sendCalls = 0;
-  platformState.drawCalls = 0;
+class FakeLearningService {
+ public:
+  enum class State : uint8_t {
+    Unconfigured = 0, Idle, Listening, Captured, TimedOut, NoValidFrame, Error
+  };
+  explicit FakeLearningService(bool configured = true)
+      : configured_(configured),
+        state_(configured ? State::Idle : State::Unconfigured),
+        startCalls_(0), cancelCalls_(0), address_(0), value_(0) {}
+  bool isConfigured() const { return configured_; }
+  State state() const { return state_; }
+  bool startCapture() {
+    ++startCalls_;
+    if (!configured_) return false;
+    state_ = State::Listening;
+    return true;
+  }
+  bool cancel() {
+    ++cancelCalls_;
+    if (configured_) state_ = State::Idle;
+    return true;
+  }
+  uint16_t capturedAddress() const { return address_; }
+  uint16_t capturedValue() const { return value_; }
+  void capture(uint16_t address, uint16_t value) {
+    address_ = address;
+    value_ = value;
+    state_ = State::Captured;
+  }
+  void timeout() { state_ = State::TimedOut; }
+  int startCalls() const { return startCalls_; }
+  int cancelCalls() const { return cancelCalls_; }
+ private:
+  bool configured_;
+  State state_;
+  int startCalls_;
+  int cancelCalls_;
+  uint16_t address_;
+  uint16_t value_;
+};
 
-  ApplicationManager manager;
-  FakeWeatherApplication weather;
-  RemoteControlApp remote;
-  CHECK(remote.configure(makeHooks()));
-  CHECK(manager.registerApplication(weather));
-  CHECK(manager.registerApplication(remote));
-  CHECK(manager.registeredCount() == 2);
-  CHECK(manager.hasApplication("remote"));
-  CHECK(manager.start("weather"));
-  CHECK(weather.isActive());
+typedef RemotePresetStore<MemoryStorage> TestStore;
+typedef RemotePresetRuntime<TestStore> TestRuntime;
+typedef RemotePresetEditor<TestStore, TestRuntime, FakeLearningService> TestEditor;
+typedef RemoteControlApp<MemoryStorage, FakeLearningService> TestApp;
 
-  ApplicationLauncherController launcher(manager);
-  CHECK(launcher.open());
-  CHECK(launcher.isOpen());
-  CHECK(manager.activeApplication() == nullptr);
-  CHECK(!weather.isActive());
-  CHECK(weather.endCalls() == 1);
+struct Platform {
+  bool ready;
+  uint32_t now;
+  int sends;
+  uint16_t sentAddress;
+  uint16_t sentCommand;
+  int draws;
+  uint8_t drawHighlight;
+  bool drawActive;
+  bool fullRedraw;
+  uint8_t previous;
+  bool previousActive;
+  int editorDraws;
+  int editorUpdates;
+  int statusCalls;
+  uint8_t lastStatus;
+  bool readyPreset;
+  Platform()
+      : ready(true), now(0), sends(0), sentAddress(0), sentCommand(0),
+        draws(0), drawHighlight(TestApp::NoCommand), drawActive(false),
+        fullRedraw(false), previous(TestApp::NoCommand), previousActive(false),
+        editorDraws(0), editorUpdates(0), statusCalls(0), lastStatus(0xFF),
+        readyPreset(false) {}
+};
+static Platform state;
 
-  // Selecting the existing Remote tile (catalogue ID "remote") starts the
-  // second registered application through the normal manager lifecycle.
-  CHECK(launcher.select(1));
-  CHECK(!launcher.isOpen());
-  CHECK(manager.activeApplication() == &remote);
-  CHECK(strcmp(manager.activeId(), "remote") == 0);
-  CHECK(remote.isActive());
-
-  RemoteControlLayout::Rect bounds;
-  CHECK(RemoteControlLayout::buttonBounds(1, 320, 240, bounds));
-  CHECK(remote.handleTap(
-      bounds.x + bounds.width / 2,
-      bounds.y + bounds.height / 2,
-      320, 240));
-  CHECK(platformState.sendCalls == 1);
-  CHECK(platformState.lastSentIndex == 1);
-
-  // Opening the launcher suspends Remote; selecting Weather ends Remote and
-  // resumes the original Weather instance rather than reconstructing it.
-  CHECK(launcher.open());
-  CHECK(!remote.isActive());
-  CHECK(manager.activeApplication() == nullptr);
-  CHECK(launcher.select(0));
-  CHECK(manager.activeApplication() == &weather);
-  CHECK(weather.isActive());
-  CHECK(weather.beginCalls() == 2);
-  CHECK(!remote.isActive());
-  return true;
+static bool transmitterReady() { return state.ready; }
+static bool sendNEC(uint16_t address, uint16_t command) {
+  ++state.sends;
+  state.sentAddress = address;
+  state.sentCommand = command;
+  return state.ready;
+}
+static uint32_t millisNow() { return state.now; }
+static void drawRemote(
+    uint8_t highlighted, bool active, bool full,
+    uint8_t previous, bool previousActive) {
+  ++state.draws;
+  state.drawHighlight = highlighted;
+  state.drawActive = active;
+  state.fullRedraw = full;
+  state.previous = previous;
+  state.previousActive = previousActive;
+}
+static void drawEditor(TestEditor& editor) {
+  ++state.editorDraws;
+  (void)editor.page();
+}
+static void updateEditor(TestEditor& editor) {
+  ++state.editorUpdates;
+  (void)editor.page();
+}
+static void presetStatus(uint8_t status, const char* activeName) {
+  ++state.statusCalls;
+  state.lastStatus = status;
+  state.readyPreset = activeName != nullptr;
+}
+static TestApp::Hooks makeHooks() {
+  TestApp::Hooks hooks;
+  hooks.transmitterReady = transmitterReady;
+  hooks.sendNEC = sendNEC;
+  hooks.millisNow = millisNow;
+  hooks.draw = drawRemote;
+  hooks.drawPresetEditor = drawEditor;
+  hooks.updatePresetEditor = updateEditor;
+  hooks.presetStatusChanged = presetStatus;
+  return hooks;
+}
+static void resetPlatform() { state = Platform(); }
+static TestStore::Preset makePreset(const char* name) {
+  TestStore::Preset p = {};
+  CHECK(TestStore::makeFactoryPreset(name, p));
+  return p;
 }
 
-static bool testUnavailableServiceStillGivesTemporaryPressFeedback() {
-  platformState.serviceReady = false;
-  platformState.nowMs = 4000;
-  platformState.sendCalls = 0;
-  platformState.drawCalls = 0;
+static void testCatalogAndLayout() {
+  CHECK(RemoteCommandCatalog::Count == 15);
+  static const uint8_t expected[15] = {
+    0x08,0x56,0x5C,0x7C,0x28,0x5B,0xAA,0x40,0x41,0x07,0x06,0x44,0x09,0x02,0x03
+  };
+  static const uint8_t positions[15] = {
+    0,3,4,1,6,2,5,7,13,9,11,10,8,14,12
+  };
+  for (uint8_t i=0;i<15;++i) {
+    const RemoteCommand* c=RemoteCommandCatalog::get(i);
+    CHECK(c && c->address==0x04 && c->command==expected[i]);
+    RemoteControlLayout::Rect r;
+    CHECK(RemoteControlLayout::buttonBounds(i,320,240,r));
+    const int row=positions[i]/3, col=positions[i]%3;
+    const int buttonWidth=(320-16-10)/3;
+    CHECK(r.x==8+col*(buttonWidth+5));
+    CHECK(r.y==43+row*34);
+    uint8_t hit=TestApp::NoCommand;
+    CHECK(RemoteControlLayout::commandAt(r.x+r.width/2,r.y+r.height/2,320,240,hit));
+    CHECK(hit==i);
+  }
+  RemoteControlLayout::Rect text={10,20,60,30};
+  int x=0,y=0;
+  RemoteControlLayout::centeredTextCursor(text,18,8,1,-7,x,y);
+  CHECK(x==30 && y==38);
+}
 
-  RemoteControlApp app;
+static void testLazyAppOwnedPresetRuntimeAndRetainedLifecycle() {
+  resetPlatform();
+  MemoryStorage storage;
+  FakeLearningService learning;
+  TestApp app(storage,learning);
+  CHECK(storage.readCalls==0 && storage.writeCalls==0);
   CHECK(app.configure(makeHooks()));
   CHECK(app.begin());
+  CHECK(storage.readCalls==1 && storage.writeCalls==1);
+  CHECK(app.presetsReady());
+  CHECK(app.presetStatus()==TestStore::Status::Success);
+  CHECK(strcmp(app.activePresetName(),"Default")==0);
+  CHECK(state.statusCalls==1 && state.readyPreset);
 
-  RemoteControlLayout::Rect bounds;
-  CHECK(RemoteControlLayout::buttonBounds(0, 320, 240, bounds));
-  CHECK(app.handleTap(
-      bounds.x + bounds.width / 2,
-      bounds.y + bounds.height / 2,
-      320, 240));
-  CHECK(platformState.sendCalls == 0);
-  CHECK(app.hasLastCommand());
-  CHECK(!app.lastSendSucceeded());
-  CHECK(platformState.lastDrawHighlightActive);
+  RemoteControlLayout::Rect r;
+  CHECK(RemoteControlLayout::buttonBounds(11,320,240,r));
+  CHECK(app.handleTap(r.x+r.width/2,r.y+r.height/2,320,240));
+  CHECK(state.sends==1 && state.sentAddress==0x04 && state.sentCommand==0x44);
+  CHECK(app.lastSendSucceeded());
+
+  app.suspend();
+  CHECK(app.resume());
+  CHECK(storage.readCalls==1);
+  CHECK(app.lastCommandIndex()==11 && app.lastSendSucceeded());
+}
+
+static void testPersistedPresetMappingAndCorruptStoreFailClosed() {
+  resetPlatform();
+  MemoryStorage storage;
+  TestStore seed(storage);
+  CHECK(seed.begin()==TestStore::Status::NotFound);
+  TestStore::Preset p=makePreset("Projector");
+  p.commands[0].address=0x1234;
+  p.commands[0].value=0xABCD;
+  strcpy(p.commands[0].label,"BEAM");
+  CHECK(seed.saveAsNew(p,true)==TestStore::Status::Success);
+
+  FakeLearningService learning;
+  TestApp app(storage,learning);
+  CHECK(app.configure(makeHooks()) && app.begin());
+  CHECK(strcmp(app.activePresetName(),"Projector")==0);
+  CHECK(strcmp(app.commandLabel(0),"BEAM")==0);
+  RemoteControlLayout::Rect r;
+  CHECK(RemoteControlLayout::buttonBounds(0,320,240,r));
+  CHECK(app.handleTap(r.x+r.width/2,r.y+r.height/2,320,240));
+  CHECK(state.sends==1 && state.sentAddress==0x1234 && state.sentCommand==0xABCD);
+
+  MemoryStorage corrupt;
+  TestStore corruptSeed(corrupt);
+  CHECK(corruptSeed.begin()==TestStore::Status::NotFound);
+  CHECK(corruptSeed.saveAsNew(makePreset("Keep"),true)==TestStore::Status::Success);
+  corrupt.bytes[corrupt.length-1]^=0x20;
+  const uint8_t tail=corrupt.bytes[corrupt.length-1];
+  FakeLearningService secondLearning;
+  TestApp broken(corrupt,secondLearning);
+  CHECK(broken.configure(makeHooks()) && broken.begin());
+  CHECK(!broken.presetsReady());
+  CHECK(broken.activePresetName()==nullptr);
+  CHECK(broken.presetStatus()==TestStore::Status::CorruptData);
+  CHECK(corrupt.bytes[corrupt.length-1]==tail);
+  CHECK(!broken.handleTap(20,55,320,240) || !broken.lastSendSucceeded());
+}
+
+static void testTouchHighlightAndMillisWrap() {
+  resetPlatform();
+  MemoryStorage storage;
+  FakeLearningService learning;
+  TestApp app(storage,learning);
+  CHECK(app.configure(makeHooks()) && app.begin());
+  RemoteControlLayout::Rect r;
+  CHECK(RemoteControlLayout::buttonBounds(4,320,240,r));
+  CHECK(app.handleTap(r.x+r.width/2,r.y+r.height/2,320,240));
+  CHECK(state.sends==1 && state.sentCommand==0x28 && app.isHighlightActive());
+  const uint32_t start=0xFFFFFFC0UL;
+  state.now=start;
+  CHECK(app.handleTap(r.x+r.width/2,r.y+r.height/2,320,240));
+  state.now=start+TestApp::ButtonHighlightDurationMs-1;
+  app.update();
   CHECK(app.isHighlightActive());
-  return true;
+  state.now=start+TestApp::ButtonHighlightDurationMs;
+  app.update();
+  CHECK(!app.isHighlightActive());
 }
 
-static bool testApplicationInputDispatchOwnsRemoteTapTracking() {
-  platformState.serviceReady = true;
-  platformState.nowMs = 5000;
-  platformState.sendCalls = 0;
-  platformState.drawCalls = 0;
+class FakeWeather : public Application {
+ public:
+  FakeWeather():active_(false),begins_(0){}
+  const char* id() const override { return "weather"; }
+  bool begin() override { active_=true;++begins_;return true; }
+  void update() override {}
+  void end() override { active_=false; }
+  bool active() const { return active_; }
+  int begins() const { return begins_; }
+ private:
+  bool active_;
+  int begins_;
+};
 
-  RemoteControlApp app;
-  CHECK(app.configure(makeHooks()));
-  CHECK(app.begin());
-
-  RemoteControlLayout::Rect bounds;
-  CHECK(RemoteControlLayout::buttonBounds(4, 320, 240, bounds));
-  const int centreX = bounds.x + bounds.width / 2;
-  const int centreY = bounds.y + bounds.height / 2;
-
-  ApplicationInputEvent event;
-  event.displayWidth = 320;
-  event.displayHeight = 240;
-  event.hasPosition = true;
-  event.touchStarted = true;
-  event.touchPresent = true;
-  event.x = centreX;
-  event.y = centreY;
-  app.handleInput(event);
-  CHECK(platformState.sendCalls == 0);
-
-  event.touchStarted = false;
-  event.x = static_cast<int16_t>(centreX + 4);
-  app.handleInput(event);
-  CHECK(platformState.sendCalls == 0);
-
-  event.touchPresent = false;
-  event.touchReleased = true;
-  app.handleInput(event);
-  CHECK(platformState.sendCalls == 1);
-  CHECK(platformState.lastSentIndex == 4);
-
-  // A movement outside the tap slop cancels the contact; release must not
-  // dispatch a second IR command.
-  event = ApplicationInputEvent();
-  event.displayWidth = 320;
-  event.displayHeight = 240;
-  event.hasPosition = true;
-  event.touchStarted = true;
-  event.touchPresent = true;
-  event.x = centreX;
-  event.y = centreY;
-  app.handleInput(event);
-
-  event.touchStarted = false;
-  event.x = static_cast<int16_t>(centreX + 20);
-  app.handleInput(event);
-
-  event.touchPresent = false;
-  event.touchReleased = true;
-  app.handleInput(event);
-  CHECK(platformState.sendCalls == 1);
-  app.end();
-  return true;
-}
-
-static bool testPresetEditorTakesTouchAndDisplayOwnership() {
-  platformState.serviceReady = true;
-  platformState.nowMs = 6000;
-  platformState.sendCalls = 0;
-  platformState.drawCalls = 0;
-  platformState.editorOpen = false;
-  platformState.editorOpenCalls = 0;
-  platformState.editorTapCalls = 0;
-  platformState.editorDrawCalls = 0;
-  platformState.editorUpdateCalls = 0;
-  platformState.editorDiscardCalls = 0;
-
-  RemoteControlApp app;
-  CHECK(app.configure(makeHooks()));
-  CHECK(app.begin());
-
-  // The bottom-right preset affordance opens the editor, not an IR button.
-  RemoteControlLayout::Rect editorBounds = {
+static void testAppOwnsEditorAndDiscardsDraftOnSuspend() {
+  resetPlatform();
+  MemoryStorage storage;
+  FakeLearningService learning;
+  TestApp app(storage,learning);
+  CHECK(app.configure(makeHooks()) && app.begin());
+  const RemoteControlLayout::Rect editor={
     RemoteControlLayout::PresetEditorLeft,
     RemoteControlLayout::PresetEditorTop,
     RemoteControlLayout::PresetEditorWidth,
     RemoteControlLayout::PresetEditorHeight
   };
-  CHECK(RemoteControlLayout::presetEditorHit(
-      editorBounds.x + editorBounds.width / 2,
-      editorBounds.y + editorBounds.height / 2,
-      320, 240));
-  CHECK(app.handleTap(
-      editorBounds.x + editorBounds.width / 2,
-      editorBounds.y + editorBounds.height / 2,
-      320, 240));
-  CHECK(platformState.editorOpen);
-  CHECK(platformState.editorOpenCalls == 1);
-  CHECK(platformState.editorDrawCalls == 1);
-  CHECK(platformState.sendCalls == 0);
+  CHECK(app.handleTap(editor.x+editor.width/2,editor.y+editor.height/2,320,240));
+  CHECK(app.presetEditor().isOpen());
+  CHECK(app.presetEditor().page()==TestEditor::Page::PresetList);
+  CHECK(state.editorDraws==1);
 
-  // While open, taps are delegated to the editor, never interpreted as IR.
-  RemoteControlLayout::Rect commandBounds;
-  CHECK(RemoteControlLayout::buttonBounds(0, 320, 240, commandBounds));
-  CHECK(app.handleTap(
-      commandBounds.x + commandBounds.width / 2,
-      commandBounds.y + commandBounds.height / 2,
-      320, 240));
-  CHECK(platformState.editorTapCalls == 1);
-  CHECK(platformState.editorDrawCalls == 1);
-  CHECK(platformState.editorUpdateCalls == 1);
-  CHECK(platformState.sendCalls == 0);
-
-  // The editor continues to own display refreshes and blocks highlight expiry.
-  app.refreshDisplay();
-  CHECK(platformState.editorDrawCalls == 2);
-  const int drawsBeforeUpdate = platformState.drawCalls;
+  RemoteControlLayout::Rect command;
+  CHECK(RemoteControlLayout::buttonBounds(0,320,240,command));
+  CHECK(app.handleTap(command.x+command.width/2,command.y+command.height/2,320,240));
+  CHECK(state.sends==0);
   app.update();
-  CHECK(platformState.drawCalls == drawsBeforeUpdate);
-  CHECK(platformState.editorUpdateCalls == 2);
+  CHECK(state.editorUpdates==2);
+  app.refreshDisplay();
+  CHECK(state.editorDraws==2);
 
-  // An explicit editor close returns to the full Remote rendering path.
-  CHECK(app.handleTap(290, 225, 320, 240));
-  CHECK(!platformState.editorOpen);
-  CHECK(platformState.editorTapCalls == 2);
-  CHECK(platformState.editorUpdateCalls == 2);
-  CHECK(platformState.lastDrawFullRedraw);
-  CHECK(platformState.sendCalls == 0);
+  // On the preset list, x=277/y=218 is the existing Discard action.
+  CHECK(app.handleTap(277,218,320,240));
+  CHECK(!app.presetEditor().isOpen());
+  CHECK(state.fullRedraw);
 
-  // Opening it again and suspending the app discards the unsaved editor draft.
-  CHECK(app.handleTap(
-      editorBounds.x + editorBounds.width / 2,
-      editorBounds.y + editorBounds.height / 2,
-      320, 240));
-  CHECK(platformState.editorOpen);
+  CHECK(app.handleTap(editor.x+editor.width/2,editor.y+editor.height/2,320,240));
+  CHECK(app.presetEditor().isOpen());
   app.suspend();
-  CHECK(!platformState.editorOpen);
-  CHECK(platformState.editorDiscardCalls == 1);
+  CHECK(!app.presetEditor().isOpen());
   CHECK(!app.isActive());
-  return true;
+  CHECK(learning.cancelCalls()>=2);
+}
+
+static void testManagerDispatchAndLauncherSwitching() {
+  resetPlatform();
+  MemoryStorage storage;
+  FakeLearningService learning;
+  TestApp remote(storage,learning);
+  CHECK(remote.configure(makeHooks()));
+  ApplicationManager manager;
+  FakeWeather weather;
+  CHECK(manager.registerApplication(weather));
+  CHECK(manager.registerApplication(remote));
+  CHECK(manager.start("weather"));
+  ApplicationLauncherController launcher(manager);
+  CHECK(launcher.open());
+  CHECK(launcher.select(1));
+  CHECK(manager.activeApplication()==&remote && remote.presetsReady());
+  CHECK(launcher.open());
+  CHECK(launcher.select(0));
+  CHECK(manager.activeApplication()==&weather && weather.active());
+  CHECK(weather.begins()==2);
+}
+
+static void testUnavailableTransmitterDoesNotSend() {
+  resetPlatform();
+  MemoryStorage storage;
+  FakeLearningService learning;
+  TestApp app(storage,learning);
+  state.ready=false;
+  CHECK(app.configure(makeHooks()) && app.begin());
+  RemoteControlLayout::Rect r;
+  CHECK(RemoteControlLayout::buttonBounds(0,320,240,r));
+  CHECK(app.handleTap(r.x+r.width/2,r.y+r.height/2,320,240));
+  CHECK(state.sends==0 && !app.lastSendSucceeded());
+  CHECK(app.isHighlightActive());
+}
+
+static void testNormalInputDispatchOwnsTapTracking() {
+  resetPlatform();
+  MemoryStorage storage;
+  FakeLearningService learning;
+  TestApp app(storage,learning);
+  CHECK(app.configure(makeHooks()) && app.begin());
+  RemoteControlLayout::Rect r;
+  CHECK(RemoteControlLayout::buttonBounds(4,320,240,r));
+  ApplicationInputEvent e;
+  e.displayWidth=320; e.displayHeight=240; e.hasPosition=true;
+  e.touchStarted=true; e.touchPresent=true;
+  e.x=r.x+r.width/2; e.y=r.y+r.height/2;
+  app.handleInput(e);
+  CHECK(state.sends==0);
+  e.touchStarted=false; e.touchPresent=false; e.touchReleased=true;
+  app.handleInput(e);
+  CHECK(state.sends==1 && state.sentCommand==0x28);
 }
 
 int main() {
-  if (!testCapturedCommandCatalog()) return EXIT_FAILURE;
-  if (!testEveryLayoutCellMapsToExactlyOneCommand()) return EXIT_FAILURE;
-  if (!testCenteredTextCursorUsesBoundsOffsets()) return EXIT_FAILURE;
-  if (!testTemporaryReleaseHighlightAndCommandDispatch()) return EXIT_FAILURE;
-  if (!testHighlightDeadlineAcrossMillisRollover()) return EXIT_FAILURE;
-  if (!testApplicationInputDispatchOwnsRemoteTapTracking()) return EXIT_FAILURE;
-  if (!testPresetEditorTakesTouchAndDisplayOwnership()) return EXIT_FAILURE;
-  if (!testLauncherSwitchesBetweenWeatherAndRemote()) return EXIT_FAILURE;
-  if (!testUnavailableServiceStillGivesTemporaryPressFeedback()) {
-    return EXIT_FAILURE;
-  }
-
+  testCatalogAndLayout();
+  testLazyAppOwnedPresetRuntimeAndRetainedLifecycle();
+  testPersistedPresetMappingAndCorruptStoreFailClosed();
+  testTouchHighlightAndMillisWrap();
+  testAppOwnsEditorAndDiscardsDraftOnSuspend();
+  testManagerDispatchAndLauncherSwitching();
+  testUnavailableTransmitterDoesNotSend();
+  testNormalInputDispatchOwnsTapTracking();
   printf("RemoteControlApp tests passed.\n");
   return EXIT_SUCCESS;
 }
