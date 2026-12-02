@@ -7,14 +7,14 @@
 #include "RemotePresetStore.h"
 #include "../apps/remote/RemoteControlLayout.h"
 
-// Touch-driven, platform-neutral editor for saved Remote presets. Changes are
-// kept in a working copy until the user explicitly saves or discards them.
-// No IR receiver or capture dependency is introduced by this class.
-template <typename Store, typename Runtime>
+// Touch-driven preset editor. NEC learning is supplied as an injected bounded
+// capture capability; no receiver or Arduino dependencies enter the controller.
+template <typename Store, typename Runtime, typename LearningService>
 class RemotePresetEditor {
  public:
   typedef typename Store::Preset Preset;
   typedef typename Store::Status Status;
+  typedef typename LearningService::State LearningState;
 
   enum {
     MaxPresets = Store::MaxPresets
@@ -26,7 +26,8 @@ class RemotePresetEditor {
     Commands,
     CommandFields,
     TextInput,
-    HexInput
+    HexInput,
+    Learning
   };
 
   enum class Field : uint8_t {
@@ -45,7 +46,8 @@ class RemotePresetEditor {
     ViewInputChanged = 1 << 2,
     ViewKeyboardChanged = 1 << 3,
     ViewConfirmationChanged = 1 << 4,
-    ViewStatusChanged = 1 << 5
+    ViewStatusChanged = 1 << 5,
+    ViewLearningStateChanged = 1 << 6
   };
 
   enum {
@@ -79,6 +81,16 @@ class RemotePresetEditor {
     FieldRowHeight = 34,
     FieldBackTop = 207,
     FieldBackHeight = 26,
+    FieldBackLeft = 8,
+    FieldBackWidth = 148,
+    FieldLearnLeft = 164,
+    FieldLearnWidth = 148,
+    LearningActionTop = 207,
+    LearningActionHeight = 26,
+    LearningUseLeft = 8,
+    LearningRetryLeft = 112,
+    LearningCancelLeft = 216,
+    LearningActionWidth = 96,
     TextKeyboardX = 8,
     TextKeyboardY = 99,
     TextKeyWidth = 28,
@@ -99,9 +111,11 @@ class RemotePresetEditor {
     HexFunctionHeight = 18
   };
 
-  explicit RemotePresetEditor(Store& store, Runtime& runtime)
+  explicit RemotePresetEditor(
+      Store& store, Runtime& runtime, LearningService& learning)
       : store_(store),
         runtime_(runtime),
+        learning_(learning),
         page_(Page::Closed),
         returnPage_(Page::Commands),
         field_(Field::None),
@@ -112,12 +126,15 @@ class RemotePresetEditor {
         deleteConfirmationOpen_(false),
         previousSelectedPresetIndex_(0),
         lastViewChanges_(ViewUnchanged),
+        observedLearningState_(learning.state()),
         workingPreset_{},
         inputBuffer_{},
         inputLength_(0),
         lastStatus_(Status::Success) {}
 
   bool open() {
+    learning_.cancel();
+    observedLearningState_ = learning_.state();
     if (!store_.isLoaded() || !runtime_.isReady() ||
         store_.count() == 0) {
       lastStatus_ = Status::NotReady;
@@ -143,6 +160,8 @@ class RemotePresetEditor {
   // A suspended application discards any unsaved draft and resumes on the
   // normal Remote grid. Persistent store contents are never changed here.
   void discardAndClose() {
+    learning_.cancel();
+    observedLearningState_ = learning_.state();
     page_ = Page::Closed;
     field_ = Field::None;
     isNewDraft_ = false;
@@ -217,6 +236,35 @@ class RemotePresetEditor {
     return previousSelectedPresetIndex_;
   }
 
+  LearningState learningState() const {
+    return learning_.state();
+  }
+
+  uint16_t learnedAddress() const {
+    return learning_.capturedAddress();
+  }
+
+  uint16_t learnedValue() const {
+    return learning_.capturedValue();
+  }
+
+  // Called by the foreground Remote app. The platform advances the bounded
+  // receiver separately so its timeout continues while overlays own the UI.
+  void update() {
+    if (page_ != Page::Learning) {
+      return;
+    }
+    const LearningState current = learning_.state();
+    if (current != observedLearningState_) {
+      observedLearningState_ = current;
+      lastViewChanges_ |= ViewLearningStateChanged;
+    }
+  }
+
+  void clearViewChanges() {
+    lastViewChanges_ = ViewUnchanged;
+  }
+
   bool canDeleteWorkingPreset() const {
     return !isNewDraft_ && page_ == Page::Commands &&
         workingPreset_.name[0] != '\0' && store_.count() > 1;
@@ -255,6 +303,7 @@ class RemotePresetEditor {
     previousSelectedPresetIndex_ = selectedPresetIndex_;
     const bool previousConfirmationOpen = deleteConfirmationOpen_;
     const bool previousShifted = shifted_;
+    const LearningState previousLearningState = learning_.state();
     const Status previousStatus = lastStatus_;
     char previousInput[Store::NameBufferSize] = {};
     memcpy(previousInput, inputBuffer_, sizeof(previousInput));
@@ -270,7 +319,10 @@ class RemotePresetEditor {
           handleCommandsTap(x, y, displayWidth, displayHeight);
           break;
         case Page::CommandFields:
-          handleCommandFieldsTap(y);
+          handleCommandFieldsTap(x, y);
+          break;
+        case Page::Learning:
+          handleLearningTap(x, y);
           break;
         case Page::TextInput:
           handleTextInputTap(x, y);
@@ -302,12 +354,17 @@ class RemotePresetEditor {
     if (lastStatus_ != previousStatus) {
       lastViewChanges_ |= ViewStatusChanged;
     }
+    if (learning_.state() != previousLearningState) {
+      observedLearningState_ = learning_.state();
+      lastViewChanges_ |= ViewLearningStateChanged;
+    }
     return true;
   }
 
  private:
   Store& store_;
   Runtime& runtime_;
+  LearningService& learning_;
   Page page_;
   Page returnPage_;
   Field field_;
@@ -318,6 +375,7 @@ class RemotePresetEditor {
   bool deleteConfirmationOpen_;
   uint8_t previousSelectedPresetIndex_;
   uint8_t lastViewChanges_;
+  LearningState observedLearningState_;
   Preset workingPreset_;
   char inputBuffer_[Store::NameBufferSize];
   size_t inputLength_;
@@ -495,7 +553,7 @@ class RemotePresetEditor {
     discardAndClose();
   }
 
-  void handleCommandFieldsTap(int y) {
+  void handleCommandFieldsTap(int x, int y) {
     if (y >= FieldLabelTop &&
         y < FieldLabelTop + FieldRowHeight) {
       beginInput(
@@ -524,9 +582,88 @@ class RemotePresetEditor {
     }
     if (y >= FieldBackTop &&
         y < FieldBackTop + FieldBackHeight) {
-      page_ = Page::Commands;
-      lastStatus_ = Status::Success;
+      if (x >= FieldLearnLeft &&
+          x < FieldLearnLeft + FieldLearnWidth) {
+        beginLearning();
+      } else if (x >= FieldBackLeft &&
+                 x < FieldBackLeft + FieldBackWidth) {
+        page_ = Page::Commands;
+        lastStatus_ = Status::Success;
+      }
     }
+  }
+
+  void beginLearning() {
+    if (learning_.isConfigured()) {
+      (void)learning_.startCapture();
+    }
+    observedLearningState_ = learning_.state();
+    page_ = Page::Learning;
+    lastStatus_ = Status::Success;
+  }
+
+  void handleLearningTap(int x, int y) {
+    if (y < LearningActionTop ||
+        y >= LearningActionTop + LearningActionHeight) {
+      return;
+    }
+
+    const LearningState state = learning_.state();
+    if (state == LearningState::Captured) {
+      if (x >= LearningUseLeft &&
+          x < LearningUseLeft + LearningActionWidth) {
+        // USE updates only the unsaved working copy. The user still chooses SAVE.
+        workingPreset_.commands[selectedCommandIndex_].address =
+            learning_.capturedAddress();
+        workingPreset_.commands[selectedCommandIndex_].value =
+            learning_.capturedValue();
+        learning_.cancel();
+        observedLearningState_ = learning_.state();
+        page_ = Page::CommandFields;
+        lastStatus_ = Status::Success;
+      } else if (x >= LearningRetryLeft &&
+                 x < LearningRetryLeft + LearningActionWidth) {
+        beginLearning();
+      } else if (x >= LearningCancelLeft &&
+                 x < LearningCancelLeft + LearningActionWidth) {
+        cancelLearning();
+      }
+      return;
+    }
+
+    if (state == LearningState::Listening) {
+      if (x >= LearningCancelLeft &&
+          x < LearningCancelLeft + LearningActionWidth) {
+        cancelLearning();
+      }
+      return;
+    }
+
+    // An absent GPIO is a configuration error, not a retryable capture.
+    // USE is also unavailable until a valid complete frame has been decoded.
+    if (state == LearningState::Unconfigured) {
+      if (x >= LearningCancelLeft &&
+          x < LearningCancelLeft + LearningActionWidth) {
+        cancelLearning();
+      }
+      return;
+    }
+
+    // Timed out, invalid frame or hardware error: retry or return to fields.
+    if (x >= LearningRetryLeft &&
+        x < LearningRetryLeft + LearningActionWidth) {
+      beginLearning();
+    } else if (x >= LearningCancelLeft &&
+               x < LearningCancelLeft + LearningActionWidth) {
+      cancelLearning();
+    }
+  }
+
+  void cancelLearning() {
+    learning_.cancel();
+    observedLearningState_ = learning_.state();
+    page_ = Page::CommandFields;
+    lastStatus_ = Status::Success;
   }
 
   void beginInput(Field field, const char* initial, Page returnPage) {

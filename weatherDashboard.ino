@@ -45,6 +45,8 @@
 #include "src/services/LocationAcquisitionPolicy.h"
 #include "src/services/Esp32LocationLookupWorker.h"
 #include "src/services/IrTransceiverService.h"
+#include "src/services/IRNecCaptureService.h"
+#include "src/hardware/IRHardwareConfig.h"
 #include "src/services/PreferencesRemotePresetStorage.h"
 #include "src/services/RemotePresetStore.h"
 #include "src/services/RemotePresetRuntime.h"
@@ -128,14 +130,17 @@ LocationSnapshotStore locationSnapshotStore;
 Esp32LocationLookupWorker locationLookupWorker;
 LocationAcquisitionPolicy locationAcquisitionPolicy;
 IRTransceiverService irTransceiverService;
+IRNecCaptureService irNecCaptureService;
 PreferencesRemotePresetStorage remotePresetStorage;
 typedef RemotePresetStore<PreferencesRemotePresetStorage> PersistentRemotePresetStore;
 PersistentRemotePresetStore remotePresetStore(remotePresetStorage);
 RemotePresetRuntime<PersistentRemotePresetStore> remotePresetRuntime(remotePresetStore);
 RemotePresetEditor<
     PersistentRemotePresetStore,
-    RemotePresetRuntime<PersistentRemotePresetStore> >
-    remotePresetEditor(remotePresetStore, remotePresetRuntime);
+    RemotePresetRuntime<PersistentRemotePresetStore>,
+    IRNecCaptureService >
+    remotePresetEditor(
+        remotePresetStore, remotePresetRuntime, irNecCaptureService);
 bool locationLookupInProgress = false;
 uint32_t appliedLocationSnapshotRevision = 0;
 
@@ -3725,8 +3730,10 @@ void remotePresetEditorDraw() {
 }
 
 void remotePresetEditorUpdate() {
+  remotePresetEditor.update();
   remotePresetEditorRenderer.updateAfterTap(
       remotePresetEditor, timeService.headerClockText());
+  remotePresetEditor.clearViewChanges();
 }
 
 void remotePresetEditorDiscard() {
@@ -3862,6 +3869,16 @@ void setup() {
         (unsigned)RemoteCommandCatalog::Count);
   } else {
     Serial.println("[IR] Transmitter initialisation failed.");
+  }
+
+  if (irNecCaptureService.configure(
+          IRHardwareConfig::IR_RECEIVER_INPUT_PIN)) {
+    Serial.printf(
+        "[IR] User-started NEC capture configured on GPIO %d.\n",
+        IRHardwareConfig::IR_RECEIVER_INPUT_PIN);
+  } else {
+    Serial.println(
+        "[IR] NEC learning disabled: configure IR_RECEIVER_INPUT_PIN after wiring the receiver OUT pin.");
   }
 
   const PersistentRemotePresetStore::Status presetStatus =
@@ -4040,6 +4057,10 @@ void loop() {
   updateWiFiSettings();
   pollTouch();
   updatePlatformLocation(nowMs);
+
+  // One-shot NEC capture is a platform service. Advance its bounded deadline
+  // even while a Wi-Fi overlay owns the display or no app is foregrounded.
+  irNecCaptureService.update();
 
   // Time synchronisation and the shared header clock belong to the platform,
   // not the currently selected application. This must run while the boot
