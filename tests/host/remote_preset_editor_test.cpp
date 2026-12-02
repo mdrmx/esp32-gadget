@@ -12,9 +12,74 @@
   } \
 } while (0)
 
+class FakeLearningService {
+ public:
+  enum class State : uint8_t {
+    Unconfigured = 0,
+    Idle,
+    Listening,
+    Captured,
+    TimedOut,
+    NoValidFrame,
+    Error
+  };
+
+  explicit FakeLearningService(bool configured = true)
+      : configured_(configured),
+        state_(configured ? State::Idle : State::Unconfigured),
+        startCalls_(0),
+        cancelCalls_(0),
+        address_(0),
+        command_(0) {}
+
+  bool isConfigured() const { return configured_; }
+
+  bool startCapture() {
+    ++startCalls_;
+    if (!configured_) {
+      state_ = State::Unconfigured;
+      return false;
+    }
+    state_ = State::Listening;
+    return true;
+  }
+
+  void update() {}
+
+  void cancel() {
+    ++cancelCalls_;
+    state_ = configured_ ? State::Idle : State::Unconfigured;
+  }
+
+  State state() const { return state_; }
+  uint16_t capturedAddress() const { return address_; }
+  uint16_t capturedValue() const { return command_; }
+  int startCalls() const { return startCalls_; }
+  int cancelCalls() const { return cancelCalls_; }
+
+  void capture(uint16_t address, uint16_t command) {
+    address_ = address;
+    command_ = command;
+    state_ = State::Captured;
+  }
+
+  void timeOut() { state_ = State::TimedOut; }
+  void reject() { state_ = State::NoValidFrame; }
+  void fail() { state_ = State::Error; }
+
+ private:
+  bool configured_;
+  State state_;
+  int startCalls_;
+  int cancelCalls_;
+  uint16_t address_;
+  uint16_t command_;
+};
+
 typedef RemotePresetStore<class MemoryStorage> TestStore;
 typedef RemotePresetRuntime<TestStore> TestRuntime;
-typedef RemotePresetEditor<TestStore, TestRuntime> TestEditor;
+typedef RemotePresetEditor<
+    TestStore, TestRuntime, FakeLearningService> TestEditor;
 
 class MemoryStorage {
  public:
@@ -136,7 +201,8 @@ static void editLabelAndNecMappingThenSaveCurrent() {
   TestStore store(storage);
   TestRuntime runtime(store);
   createFactoryRuntime(store, runtime);
-  TestEditor editor(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
 
   CHECK(editor.open());
   CHECK(editor.page() == TestEditor::Page::PresetList);
@@ -208,7 +274,8 @@ static void saveAsNewCreatesAndActivatesDistinctPreset() {
   TestStore store(storage);
   TestRuntime runtime(store);
   createFactoryRuntime(store, runtime);
-  TestEditor editor(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
 
   CHECK(editor.open());
   tap(editor, 40, TestEditor::PresetListActionTop + 10);
@@ -249,7 +316,8 @@ static void discardLeavesPersistedPresetUntouched() {
   TestStore store(storage);
   TestRuntime runtime(store);
   createFactoryRuntime(store, runtime);
-  TestEditor editor(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
 
   const size_t initialLength = storage.length;
   uint8_t originalBytes[TestStore::MaxEncodedSize] = {};
@@ -289,7 +357,8 @@ static void selectSavedPresetAndKeepSelectionAfterReload() {
   second.commands[0].value = 0x4321;
   CHECK(store.saveAsNew(second, false) == TestStore::Status::Success);
 
-  TestEditor editor(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
   CHECK(editor.open());
   tap(editor, 40, TestEditor::PresetListTop + TestEditor::PresetListRowHeight + 10);
   CHECK(editor.selectedPresetIndex() == 1);
@@ -309,7 +378,8 @@ static void failedSaveRetainsWorkingCopyAndDoesNotPublishIt() {
   TestStore store(storage);
   TestRuntime runtime(store);
   createFactoryRuntime(store, runtime);
-  TestEditor editor(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
 
   CHECK(editor.open());
   tap(editor, 120, TestEditor::PresetListActionTop + 10);
@@ -337,7 +407,8 @@ static void nameAndLabelLimitsAreEnforced() {
   TestStore store(storage);
   TestRuntime runtime(store);
   createFactoryRuntime(store, runtime);
-  TestEditor editor(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
 
   CHECK(editor.open());
   tap(editor, 40, TestEditor::PresetListActionTop + 10);
@@ -362,7 +433,8 @@ static void deleteRequiresConfirmationAndPersistsRemoval() {
   CHECK(TestStore::makeFactoryPreset("Bedroom", second));
   CHECK(store.saveAsNew(second, false) == TestStore::Status::Success);
 
-  TestEditor editor(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
   CHECK(editor.open());
   tap(editor, 120, TestEditor::PresetListTop +
                    TestEditor::PresetListRowHeight + 10);
@@ -416,7 +488,8 @@ static void deletingActivePresetActivatesRemainingPreset() {
   CHECK(runtime.refreshActivePreset());
   CHECK(strcmp(runtime.activeName(), "Bedroom") == 0);
 
-  TestEditor editor(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
   CHECK(editor.open());
   CHECK(editor.selectedPresetIndex() == 1);
   tap(editor, 120, TestEditor::PresetListActionTop + 10);
@@ -442,7 +515,8 @@ static void finalPresetCannotBeDeletedAndFailedRemovalIsSafe() {
   TestStore store(storage);
   TestRuntime runtime(store);
   createFactoryRuntime(store, runtime);
-  TestEditor editor(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
 
   CHECK(editor.open());
   tap(editor, 120, TestEditor::PresetListActionTop + 10);
@@ -488,7 +562,8 @@ static void viewChangesIdentifyOnlyTheTouchedRegion() {
   CHECK(TestStore::makeFactoryPreset("Bedroom", second));
   CHECK(store.saveAsNew(second, false) == TestStore::Status::Success);
 
-  TestEditor editor(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
   CHECK(editor.open());
   CHECK(editor.lastViewChanges() == TestEditor::ViewUnchanged);
 
@@ -549,6 +624,152 @@ static void viewChangesIdentifyOnlyTheTouchedRegion() {
   CHECK(editor.lastViewChanges() == TestEditor::ViewUnchanged);
 }
 
+
+static void learningIsExplicitAndUpdatesOnlyTheWorkingCopy() {
+  MemoryStorage storage;
+  TestStore store(storage);
+  TestRuntime runtime(store);
+  createFactoryRuntime(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
+
+  CHECK(editor.open());
+  tap(editor, 120, TestEditor::PresetListActionTop + 10);
+  RemoteControlLayout::Rect bounds;
+  CHECK(RemoteControlLayout::buttonBounds(0, 320, 240, bounds));
+  tap(editor, bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  CHECK(editor.page() == TestEditor::Page::CommandFields);
+  CHECK(learning.startCalls() == 0);
+
+  // LEARN explicitly starts exactly one bounded session.
+  tap(editor, TestEditor::FieldLearnLeft + 10, TestEditor::FieldBackTop + 5);
+  CHECK(editor.page() == TestEditor::Page::Learning);
+  CHECK(learning.startCalls() == 1);
+  CHECK(learning.state() == FakeLearningService::State::Listening);
+
+  learning.capture(0x1234, 0xABCD);
+  editor.update();
+  CHECK((editor.lastViewChanges() &
+         TestEditor::ViewLearningStateChanged) != 0);
+  CHECK(editor.learnedAddress() == 0x1234);
+  CHECK(editor.learnedValue() == 0xABCD);
+
+  // USE copies the result to the unsaved command mapping only.
+  tap(editor, TestEditor::LearningUseLeft + 10,
+      TestEditor::LearningActionTop + 5);
+  CHECK(editor.page() == TestEditor::Page::CommandFields);
+  CHECK(editor.workingPreset().commands[0].address == 0x1234);
+  CHECK(editor.workingPreset().commands[0].value == 0xABCD);
+
+  TestStore::Preset persisted = {};
+  CHECK(store.getActive(persisted));
+  CHECK(persisted.commands[0].address == 0x04);
+  CHECK(persisted.commands[0].value == 0x08);
+
+  // The normal Save action is still required to commit learned data.
+  tap(editor, 120, TestEditor::FieldBackTop + 5);
+  CHECK(editor.page() == TestEditor::Page::Commands);
+  tap(editor, TestEditor::CommandSaveLeft + 10,
+      TestEditor::CommandActionTop + 5);
+  CHECK(!editor.isOpen());
+  CHECK(runtime.refreshActivePreset());
+  RemoteCommand active = {};
+  CHECK(runtime.getCommand(0, active));
+  CHECK(active.address == 0x1234);
+  CHECK(active.command == 0xABCD);
+}
+
+static void learningCanRetryAndCancelWithoutChangingMappings() {
+  MemoryStorage storage;
+  TestStore store(storage);
+  TestRuntime runtime(store);
+  createFactoryRuntime(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
+
+  CHECK(editor.open());
+  tap(editor, 120, TestEditor::PresetListActionTop + 10);
+  RemoteControlLayout::Rect bounds;
+  CHECK(RemoteControlLayout::buttonBounds(0, 320, 240, bounds));
+  tap(editor, bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+
+  tap(editor, TestEditor::FieldLearnLeft + 10, TestEditor::FieldBackTop + 5);
+  CHECK(learning.startCalls() == 1);
+  learning.timeOut();
+  editor.update();
+  CHECK((editor.lastViewChanges() &
+         TestEditor::ViewLearningStateChanged) != 0);
+
+  // Retry creates a new explicit capture window.
+  tap(editor, TestEditor::LearningRetryLeft + 10,
+      TestEditor::LearningActionTop + 5);
+  CHECK(learning.startCalls() == 2);
+  CHECK(learning.state() == FakeLearningService::State::Listening);
+
+  // Cancel returns to the same button fields; no command mapping is changed.
+  tap(editor, TestEditor::LearningCancelLeft + 10,
+      TestEditor::LearningActionTop + 5);
+  CHECK(editor.page() == TestEditor::Page::CommandFields);
+  CHECK(learning.state() == FakeLearningService::State::Idle);
+  CHECK(editor.workingPreset().commands[0].address == 0x04);
+  CHECK(editor.workingPreset().commands[0].value == 0x08);
+  CHECK(learning.cancelCalls() >= 1);
+}
+
+static void learningRejectsInvalidFramesAndUnconfiguredReceiver() {
+  MemoryStorage storage;
+  TestStore store(storage);
+  TestRuntime runtime(store);
+  createFactoryRuntime(store, runtime);
+  FakeLearningService learning;
+  TestEditor editor(store, runtime, learning);
+
+  CHECK(editor.open());
+  tap(editor, 120, TestEditor::PresetListActionTop + 10);
+  RemoteControlLayout::Rect bounds;
+  CHECK(RemoteControlLayout::buttonBounds(0, 320, 240, bounds));
+  tap(editor, bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  tap(editor, TestEditor::FieldLearnLeft + 10, TestEditor::FieldBackTop + 5);
+
+  learning.reject();
+  editor.update();
+  CHECK(editor.learningState() == FakeLearningService::State::NoValidFrame);
+  CHECK((editor.lastViewChanges() &
+         TestEditor::ViewLearningStateChanged) != 0);
+
+  tap(editor, TestEditor::LearningCancelLeft + 10,
+      TestEditor::LearningActionTop + 5);
+  CHECK(editor.page() == TestEditor::Page::CommandFields);
+  CHECK(editor.workingPreset().commands[0].address == 0x04);
+  CHECK(editor.workingPreset().commands[0].value == 0x08);
+
+  // An absent receiver pin must fail visibly and cannot start a session.
+  MemoryStorage unavailableStorage;
+  TestStore unavailableStore(unavailableStorage);
+  TestRuntime unavailableRuntime(unavailableStore);
+  CHECK(unavailableRuntime.begin() == TestStore::Status::NotFound);
+  TestStore::Preset factory = {};
+  CHECK(TestStore::makeFactoryPreset("Default", factory));
+  CHECK(unavailableStore.saveAsNew(factory, true) == TestStore::Status::Success);
+  CHECK(unavailableRuntime.begin() == TestStore::Status::Success);
+  FakeLearningService unavailableLearning(false);
+  TestEditor unavailableEditor(
+      unavailableStore, unavailableRuntime, unavailableLearning);
+  CHECK(unavailableEditor.open());
+  tap(unavailableEditor, 120, TestEditor::PresetListActionTop + 10);
+  tap(unavailableEditor, bounds.x + bounds.width / 2,
+      bounds.y + bounds.height / 2);
+  tap(unavailableEditor,
+      TestEditor::FieldLearnLeft + 10, TestEditor::FieldBackTop + 5);
+  CHECK(unavailableEditor.page() == TestEditor::Page::Learning);
+  CHECK(unavailableEditor.learningState() ==
+        FakeLearningService::State::Unconfigured);
+  CHECK(unavailableLearning.startCalls() == 0);
+  tap(unavailableEditor, TestEditor::LearningCancelLeft + 10,
+      TestEditor::LearningActionTop + 5);
+  CHECK(unavailableEditor.page() == TestEditor::Page::CommandFields);
+}
+
 int main() {
   editLabelAndNecMappingThenSaveCurrent();
   saveAsNewCreatesAndActivatesDistinctPreset();
@@ -560,6 +781,9 @@ int main() {
   deletingActivePresetActivatesRemainingPreset();
   finalPresetCannotBeDeletedAndFailedRemovalIsSafe();
   viewChangesIdentifyOnlyTheTouchedRegion();
+  learningIsExplicitAndUpdatesOnlyTheWorkingCopy();
+  learningCanRetryAndCancelWithoutChangingMappings();
+  learningRejectsInvalidFramesAndUnconfiguredReceiver();
   printf("RemotePresetEditor tests passed.\n");
   return EXIT_SUCCESS;
 }
