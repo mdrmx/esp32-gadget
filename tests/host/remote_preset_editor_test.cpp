@@ -747,10 +747,7 @@ static void learningRejectsInvalidFramesAndUnconfiguredReceiver() {
   MemoryStorage unavailableStorage;
   TestStore unavailableStore(unavailableStorage);
   TestRuntime unavailableRuntime(unavailableStore);
-  CHECK(unavailableRuntime.begin() == TestStore::Status::NotFound);
-  TestStore::Preset factory = {};
-  CHECK(TestStore::makeFactoryPreset("Default", factory));
-  CHECK(unavailableStore.saveAsNew(factory, true) == TestStore::Status::Success);
+  // Runtime first boot creates the default preset in the injected store.
   CHECK(unavailableRuntime.begin() == TestStore::Status::Success);
   FakeLearningService unavailableLearning(false);
   TestEditor unavailableEditor(
