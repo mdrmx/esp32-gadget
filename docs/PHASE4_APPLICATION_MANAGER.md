@@ -6,9 +6,9 @@
 
 ## Personal Gadget and Home Portal architecture direction — 2026-12-02
 
-The ESP32 Gadget is the user's portable personal skeleton key and primary personal controller. The Raspberry Pi Home Portal is a separate household-facing gateway to home systems, using its attached official touchscreen as the shared family interface. The Portal is home-scoped; it does not own or govern the gadget's personal domain. Device communication may be direct from the gadget or gateway-mediated through the Pi where a home-specific adapter is required.
+The ESP32 Gadget is the user's portable personal skeleton key and privileged personal controller. The Raspberry Pi Home Portal is the brain and authoritative coordinator for the home: it owns home-device commands and shared home state, with the official touchscreen as the household's definitive interface. The Gadget is a client of the same Home API, locally over the home LAN or remotely through secure authenticated ingress. Registered home-device commands go through the Pi; direct Gadget paths remain for personal/non-home devices. The Pi does not own the Gadget's private domain.
 
-The Pi 3B+, official Raspberry Pi touchscreen and CC1101 module are already owned. The last recorded preparation state was OS imaging to an SD card; the current first-boot state must be confirmed. The first Home Portal device integration is the existing boiler/thermostat radio system through the CC1101 attached to the Pi. See [Personal Gadget and Home Portal Architecture](PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md) for the complete authority, security, routing and resilience decision.
+The user confirms the Pi 3B+ is now running. Its official touchscreen is attached and the CC1101 is already owned; exact OS/version and touchscreen validation remain to be recorded. The first Home Portal device integration is the existing boiler/thermostat system through the CC1101 attached to the Pi. Home Portal software, its household UI and the Gadget local/remote client paths remain to be implemented.
 
 ## Ownership
 
@@ -295,6 +295,12 @@ All UI roles use those four supplied colours; generic cards and panels use the p
 
 
 ## Updated implementation sequence — 2026-12-02
+
+1. **Build the authoritative Raspberry Pi Home Portal.** Implement the shared home-state/command services and family touchscreen first, then integrate the CC1101 boiler/thermostat capability. The Pi is running; record OS/version and validate touch input.
+2. **Implement the Gadget Home/Smart Home client and secure remote access.** The Gadget must use the same Home API on the LAN and over authenticated remote ingress; initially away-from-home operation needs a Wi-Fi uplink such as a phone hotspot because cellular remains deferred.
+3. Resume GNSS, NFC and integrated IR hardware work as the selected modules are purchased and available. Resume Maps after GNSS and map-data decisions. Keep broader RF/audio expansion separate.
+
+
 
 1. **Build the Raspberry Pi Home Portal and boiler gateway.** The final Remote Control application-ownership boundary is complete and merged in PR #76. Use the already-owned Pi 3B+, attached official touchscreen and CC1101. Confirm current OS imaging / first-boot state. The Home Portal is the household-facing home gateway; the ESP32 Gadget remains the user's portable personal skeleton key and is not governed by the Pi. Boiler control is the first device integration, not a generic RF-scanner phase.
 2. **Resume hardware-dependent gadget work as purchases arrive:** GNSS (Whadda WPI430 with integrated ceramic patch), NFC (Seeed Grove PN532) and integrated IR upgrade (Adafruit ADA5990). Adjust their order to purchase availability.
