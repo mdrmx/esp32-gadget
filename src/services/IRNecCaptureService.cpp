@@ -161,10 +161,14 @@ bool IRNecCaptureService::startRmtRead() {
 }
 
 void IRNecCaptureService::releaseRmt() {
-  if (rmtReady_) {
-    (void)rmtDeinit(receivePin_);
-    rmtReady_ = false;
+  if (!rmtReady_) {
+    return;
   }
+
+  if (receivePin_ >= 0) {
+    (void)rmtDeinit(receivePin_);
+  }
+  rmtReady_ = false;
 }
 
 void IRNecCaptureService::finish(State state, Error error) {

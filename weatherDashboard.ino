@@ -3874,7 +3874,7 @@ void setup() {
   if (irNecCaptureService.configure(
           IRHardwareConfig::IR_RECEIVER_INPUT_PIN)) {
     Serial.printf(
-        "[IR] User-started NEC capture configured on GPIO %d.\\n",
+        "[IR] User-started NEC capture configured on GPIO %d.\n",
         IRHardwareConfig::IR_RECEIVER_INPUT_PIN);
   } else {
     Serial.println(

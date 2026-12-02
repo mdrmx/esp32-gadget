@@ -161,6 +161,7 @@ static void testReceiverPinMustBeExplicitlyConfigured() {
   CHECK(service.state() == IRNecCaptureService::State::Unconfigured);
   CHECK(fakeRmtState.initCalls == 0);
   CHECK(fakeRmtState.readCalls == 0);
+  CHECK(fakeRmtState.deinitCalls == 0);
 }
 
 static void testCaptureStartsOnlyOnUserRequestAndCancelReleasesRmt() {
