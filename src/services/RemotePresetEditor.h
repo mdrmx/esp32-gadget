@@ -37,6 +37,17 @@ class RemotePresetEditor {
     CommandValue
   };
 
+  // Bit flags describing the smallest view region invalidated by a tap.
+  enum ViewChange : uint8_t {
+    ViewUnchanged = 0,
+    ViewPageChanged = 1 << 0,
+    ViewPresetSelectionChanged = 1 << 1,
+    ViewInputChanged = 1 << 2,
+    ViewKeyboardChanged = 1 << 3,
+    ViewConfirmationChanged = 1 << 4,
+    ViewStatusChanged = 1 << 5
+  };
+
   enum {
     PresetListTop = 54,
     PresetListRowHeight = 34,
@@ -99,6 +110,8 @@ class RemotePresetEditor {
         isNewDraft_(false),
         shifted_(false),
         deleteConfirmationOpen_(false),
+        previousSelectedPresetIndex_(0),
+        lastViewChanges_(ViewUnchanged),
         workingPreset_{},
         inputBuffer_{},
         inputLength_(0),
@@ -120,6 +133,8 @@ class RemotePresetEditor {
     isNewDraft_ = false;
     shifted_ = false;
     deleteConfirmationOpen_ = false;
+    previousSelectedPresetIndex_ = selectedPresetIndex_;
+    lastViewChanges_ = ViewUnchanged;
     clearInput();
     lastStatus_ = Status::Success;
     return true;
@@ -194,6 +209,14 @@ class RemotePresetEditor {
     return deleteConfirmationOpen_;
   }
 
+  uint8_t lastViewChanges() const {
+    return lastViewChanges_;
+  }
+
+  uint8_t previousSelectedPresetIndex() const {
+    return previousSelectedPresetIndex_;
+  }
+
   bool canDeleteWorkingPreset() const {
     return !isNewDraft_ && page_ == Page::Commands &&
         workingPreset_.name[0] != '\0' && store_.count() > 1;
@@ -223,37 +246,63 @@ class RemotePresetEditor {
   // space within one of its pages. The app therefore never treats editor input
   // as a Remote command transmission.
   bool handleTap(int x, int y, int displayWidth, int displayHeight) {
-    (void)displayWidth;
-    (void)displayHeight;
+    lastViewChanges_ = ViewUnchanged;
     if (!isOpen()) {
       return false;
     }
 
+    const Page previousPage = page_;
+    previousSelectedPresetIndex_ = selectedPresetIndex_;
+    const bool previousConfirmationOpen = deleteConfirmationOpen_;
+    const bool previousShifted = shifted_;
+    const Status previousStatus = lastStatus_;
+    char previousInput[Store::NameBufferSize] = {};
+    memcpy(previousInput, inputBuffer_, sizeof(previousInput));
+
     if (deleteConfirmationOpen_) {
       handleDeleteConfirmationTap(x, y);
-      return true;
+    } else {
+      switch (page_) {
+        case Page::PresetList:
+          handlePresetListTap(x, y);
+          break;
+        case Page::Commands:
+          handleCommandsTap(x, y, displayWidth, displayHeight);
+          break;
+        case Page::CommandFields:
+          handleCommandFieldsTap(y);
+          break;
+        case Page::TextInput:
+          handleTextInputTap(x, y);
+          break;
+        case Page::HexInput:
+          handleHexInputTap(x, y);
+          break;
+        case Page::Closed:
+        default:
+          return false;
+      }
     }
 
-    switch (page_) {
-      case Page::PresetList:
-        handlePresetListTap(x, y);
-        return true;
-      case Page::Commands:
-        handleCommandsTap(x, y, displayWidth, displayHeight);
-        return true;
-      case Page::CommandFields:
-        handleCommandFieldsTap(y);
-        return true;
-      case Page::TextInput:
-        handleTextInputTap(x, y);
-        return true;
-      case Page::HexInput:
-        handleHexInputTap(x, y);
-        return true;
-      case Page::Closed:
-      default:
-        return false;
+    if (page_ != previousPage) {
+      lastViewChanges_ |= ViewPageChanged;
     }
+    if (selectedPresetIndex_ != previousSelectedPresetIndex_) {
+      lastViewChanges_ |= ViewPresetSelectionChanged;
+    }
+    if (deleteConfirmationOpen_ != previousConfirmationOpen) {
+      lastViewChanges_ |= ViewConfirmationChanged;
+    }
+    if (shifted_ != previousShifted) {
+      lastViewChanges_ |= ViewKeyboardChanged;
+    }
+    if (strcmp(inputBuffer_, previousInput) != 0) {
+      lastViewChanges_ |= ViewInputChanged;
+    }
+    if (lastStatus_ != previousStatus) {
+      lastViewChanges_ |= ViewStatusChanged;
+    }
+    return true;
   }
 
  private:
@@ -267,6 +316,8 @@ class RemotePresetEditor {
   bool isNewDraft_;
   bool shifted_;
   bool deleteConfirmationOpen_;
+  uint8_t previousSelectedPresetIndex_;
+  uint8_t lastViewChanges_;
   Preset workingPreset_;
   char inputBuffer_[Store::NameBufferSize];
   size_t inputLength_;

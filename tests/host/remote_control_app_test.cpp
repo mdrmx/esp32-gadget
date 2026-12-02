@@ -30,6 +30,7 @@ struct FakeRemotePlatform {
   int editorOpenCalls;
   int editorTapCalls;
   int editorDrawCalls;
+  int editorUpdateCalls;
   int editorDiscardCalls;
   int lastEditorX;
   int lastEditorY;
@@ -91,6 +92,10 @@ static void drawEditor() {
   ++platformState.editorDrawCalls;
 }
 
+static void updateEditor() {
+  ++platformState.editorUpdateCalls;
+}
+
 static void discardEditor() {
   ++platformState.editorDiscardCalls;
   platformState.editorOpen = false;
@@ -106,6 +111,7 @@ static RemoteControlApp::Hooks makeHooks() {
   hooks.openEditor = openEditor;
   hooks.handleEditorTap = handleEditorTap;
   hooks.drawEditor = drawEditor;
+  hooks.updateEditor = updateEditor;
   hooks.discardEditor = discardEditor;
   return hooks;
 }
@@ -546,6 +552,7 @@ static bool testPresetEditorTakesTouchAndDisplayOwnership() {
   platformState.editorOpenCalls = 0;
   platformState.editorTapCalls = 0;
   platformState.editorDrawCalls = 0;
+  platformState.editorUpdateCalls = 0;
   platformState.editorDiscardCalls = 0;
 
   RemoteControlApp app;
@@ -580,12 +587,13 @@ static bool testPresetEditorTakesTouchAndDisplayOwnership() {
       commandBounds.y + commandBounds.height / 2,
       320, 240));
   CHECK(platformState.editorTapCalls == 1);
-  CHECK(platformState.editorDrawCalls == 2);
+  CHECK(platformState.editorDrawCalls == 1);
+  CHECK(platformState.editorUpdateCalls == 1);
   CHECK(platformState.sendCalls == 0);
 
   // The editor continues to own display refreshes and blocks highlight expiry.
   app.refreshDisplay();
-  CHECK(platformState.editorDrawCalls == 3);
+  CHECK(platformState.editorDrawCalls == 2);
   const int drawsBeforeUpdate = platformState.drawCalls;
   app.update();
   CHECK(platformState.drawCalls == drawsBeforeUpdate);
@@ -594,6 +602,7 @@ static bool testPresetEditorTakesTouchAndDisplayOwnership() {
   CHECK(app.handleTap(290, 225, 320, 240));
   CHECK(!platformState.editorOpen);
   CHECK(platformState.editorTapCalls == 2);
+  CHECK(platformState.editorUpdateCalls == 1);
   CHECK(platformState.lastDrawFullRedraw);
   CHECK(platformState.sendCalls == 0);
 

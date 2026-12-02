@@ -3724,6 +3724,11 @@ void remotePresetEditorDraw() {
   lastHeaderClock = timeService.headerClockText();
 }
 
+void remotePresetEditorUpdate() {
+  remotePresetEditorRenderer.updateAfterTap(
+      remotePresetEditor, timeService.headerClockText());
+}
+
 void remotePresetEditorDiscard() {
   remotePresetEditor.discardAndClose();
 }
@@ -3984,6 +3989,7 @@ void setup() {
   remoteHooks.openEditor = remotePresetEditorOpen;
   remoteHooks.handleEditorTap = remotePresetEditorHandleTap;
   remoteHooks.drawEditor = remotePresetEditorDraw;
+  remoteHooks.updateEditor = remotePresetEditorUpdate;
   remoteHooks.discardEditor = remotePresetEditorDiscard;
   if (!remoteControlApp.configure(remoteHooks)) {
     Serial.println("Remote Control application failed to configure.");

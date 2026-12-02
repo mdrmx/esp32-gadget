@@ -34,6 +34,7 @@ class RemoteControlApp : public Application {
     bool (*handleEditorTap)(
         int x, int y, int displayWidth, int displayHeight);
     void (*drawEditor)();
+    void (*updateEditor)();
     void (*discardEditor)();
 
     Hooks()
@@ -45,6 +46,7 @@ class RemoteControlApp : public Application {
           openEditor(nullptr),
           handleEditorTap(nullptr),
           drawEditor(nullptr),
+          updateEditor(nullptr),
           discardEditor(nullptr) {}
   };
 
@@ -75,6 +77,7 @@ class RemoteControlApp : public Application {
         hooks.openEditor == nullptr ||
         hooks.handleEditorTap == nullptr ||
         hooks.drawEditor == nullptr ||
+        hooks.updateEditor == nullptr ||
         hooks.discardEditor == nullptr) {
       return false;
     }
@@ -190,7 +193,7 @@ class RemoteControlApp : public Application {
       (void)hooks_.handleEditorTap(
           x, y, displayWidth, displayHeight);
       if (hooks_.editorIsOpen()) {
-        hooks_.drawEditor();
+        hooks_.updateEditor();
       } else {
         redraw(true);
       }
