@@ -1,6 +1,9 @@
 #!/usr/bin/env sh
 set -eu
 
+
+ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+
 # Remote preset domain state belongs to RemoteControlApp. The platform sketch
 # may own the Preferences adapter and physical IR services, but not the app's
 # store, active-preset runtime or editor controller.
@@ -18,9 +21,6 @@ if ! grep -Fq 'PresetStore presetStore_' \
   echo "FAIL: RemoteControlApp must own its preset store, runtime and editor"
   exit 1
 fi
-
-
-ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/remote-control-app.XXXXXX")
 
 trap 'rm -rf "$BUILD_DIR"' EXIT
