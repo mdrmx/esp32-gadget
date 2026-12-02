@@ -26,6 +26,14 @@ struct FakeRemotePlatform {
   bool lastDrawFullRedraw;
   uint8_t previousDrawIndex;
   bool previousDrawHadHighlight;
+  bool editorOpen;
+  int editorOpenCalls;
+  int editorTapCalls;
+  int editorDrawCalls;
+  int editorUpdateCalls;
+  int editorDiscardCalls;
+  int lastEditorX;
+  int lastEditorY;
 };
 
 static FakeRemotePlatform platformState;
@@ -58,12 +66,53 @@ static void drawRemote(
   platformState.previousDrawHadHighlight = hadPreviousHighlight;
 }
 
+static bool editorIsOpen() {
+  return platformState.editorOpen;
+}
+
+static bool openEditor() {
+  ++platformState.editorOpenCalls;
+  platformState.editorOpen = true;
+  return true;
+}
+
+static bool handleEditorTap(
+    int x, int y, int displayWidth, int displayHeight) {
+  (void)displayWidth;
+  (void)displayHeight;
+  ++platformState.editorTapCalls;
+  platformState.lastEditorX = x;
+  platformState.lastEditorY = y;
+  // A deterministic test close gesture.
+  if (x >= 280) platformState.editorOpen = false;
+  return true;
+}
+
+static void drawEditor() {
+  ++platformState.editorDrawCalls;
+}
+
+static void updateEditor() {
+  ++platformState.editorUpdateCalls;
+}
+
+static void discardEditor() {
+  ++platformState.editorDiscardCalls;
+  platformState.editorOpen = false;
+}
+
 static RemoteControlApp::Hooks makeHooks() {
   RemoteControlApp::Hooks hooks;
   hooks.serviceReady = serviceReady;
   hooks.sendCommand = sendCommand;
   hooks.millisNow = millisNow;
   hooks.draw = drawRemote;
+  hooks.editorIsOpen = editorIsOpen;
+  hooks.openEditor = openEditor;
+  hooks.handleEditorTap = handleEditorTap;
+  hooks.drawEditor = drawEditor;
+  hooks.updateEditor = updateEditor;
+  hooks.discardEditor = discardEditor;
   return hooks;
 }
 
@@ -494,6 +543,82 @@ static bool testApplicationInputDispatchOwnsRemoteTapTracking() {
   return true;
 }
 
+static bool testPresetEditorTakesTouchAndDisplayOwnership() {
+  platformState.serviceReady = true;
+  platformState.nowMs = 6000;
+  platformState.sendCalls = 0;
+  platformState.drawCalls = 0;
+  platformState.editorOpen = false;
+  platformState.editorOpenCalls = 0;
+  platformState.editorTapCalls = 0;
+  platformState.editorDrawCalls = 0;
+  platformState.editorUpdateCalls = 0;
+  platformState.editorDiscardCalls = 0;
+
+  RemoteControlApp app;
+  CHECK(app.configure(makeHooks()));
+  CHECK(app.begin());
+
+  // The bottom-right preset affordance opens the editor, not an IR button.
+  RemoteControlLayout::Rect editorBounds = {
+    RemoteControlLayout::PresetEditorLeft,
+    RemoteControlLayout::PresetEditorTop,
+    RemoteControlLayout::PresetEditorWidth,
+    RemoteControlLayout::PresetEditorHeight
+  };
+  CHECK(RemoteControlLayout::presetEditorHit(
+      editorBounds.x + editorBounds.width / 2,
+      editorBounds.y + editorBounds.height / 2,
+      320, 240));
+  CHECK(app.handleTap(
+      editorBounds.x + editorBounds.width / 2,
+      editorBounds.y + editorBounds.height / 2,
+      320, 240));
+  CHECK(platformState.editorOpen);
+  CHECK(platformState.editorOpenCalls == 1);
+  CHECK(platformState.editorDrawCalls == 1);
+  CHECK(platformState.sendCalls == 0);
+
+  // While open, taps are delegated to the editor, never interpreted as IR.
+  RemoteControlLayout::Rect commandBounds;
+  CHECK(RemoteControlLayout::buttonBounds(0, 320, 240, commandBounds));
+  CHECK(app.handleTap(
+      commandBounds.x + commandBounds.width / 2,
+      commandBounds.y + commandBounds.height / 2,
+      320, 240));
+  CHECK(platformState.editorTapCalls == 1);
+  CHECK(platformState.editorDrawCalls == 1);
+  CHECK(platformState.editorUpdateCalls == 1);
+  CHECK(platformState.sendCalls == 0);
+
+  // The editor continues to own display refreshes and blocks highlight expiry.
+  app.refreshDisplay();
+  CHECK(platformState.editorDrawCalls == 2);
+  const int drawsBeforeUpdate = platformState.drawCalls;
+  app.update();
+  CHECK(platformState.drawCalls == drawsBeforeUpdate);
+
+  // An explicit editor close returns to the full Remote rendering path.
+  CHECK(app.handleTap(290, 225, 320, 240));
+  CHECK(!platformState.editorOpen);
+  CHECK(platformState.editorTapCalls == 2);
+  CHECK(platformState.editorUpdateCalls == 1);
+  CHECK(platformState.lastDrawFullRedraw);
+  CHECK(platformState.sendCalls == 0);
+
+  // Opening it again and suspending the app discards the unsaved editor draft.
+  CHECK(app.handleTap(
+      editorBounds.x + editorBounds.width / 2,
+      editorBounds.y + editorBounds.height / 2,
+      320, 240));
+  CHECK(platformState.editorOpen);
+  app.suspend();
+  CHECK(!platformState.editorOpen);
+  CHECK(platformState.editorDiscardCalls == 1);
+  CHECK(!app.isActive());
+  return true;
+}
+
 int main() {
   if (!testCapturedCommandCatalog()) return EXIT_FAILURE;
   if (!testEveryLayoutCellMapsToExactlyOneCommand()) return EXIT_FAILURE;
@@ -501,6 +626,7 @@ int main() {
   if (!testTemporaryReleaseHighlightAndCommandDispatch()) return EXIT_FAILURE;
   if (!testHighlightDeadlineAcrossMillisRollover()) return EXIT_FAILURE;
   if (!testApplicationInputDispatchOwnsRemoteTapTracking()) return EXIT_FAILURE;
+  if (!testPresetEditorTakesTouchAndDisplayOwnership()) return EXIT_FAILURE;
   if (!testLauncherSwitchesBetweenWeatherAndRemote()) return EXIT_FAILURE;
   if (!testUnavailableServiceStillGivesTemporaryPressFeedback()) {
     return EXIT_FAILURE;

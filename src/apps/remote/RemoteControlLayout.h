@@ -44,8 +44,25 @@ class RemoteControlLayout {
     ButtonHeight = 30,
     RowGap = 4,
     ColumnCount = 3,
-    RowCount = 5
+    RowCount = 5,
+    PresetEditorTop = 215,
+    PresetEditorHeight = 22,
+    PresetEditorLeft = 230,
+    PresetEditorWidth = 82
   };
+
+  static bool presetEditorHit(
+      int x,
+      int y,
+      int displayWidth,
+      int displayHeight) {
+    return displayWidth >= PresetEditorLeft + PresetEditorWidth &&
+        displayHeight >= PresetEditorTop + PresetEditorHeight &&
+        x >= PresetEditorLeft &&
+        x < PresetEditorLeft + PresetEditorWidth &&
+        y >= PresetEditorTop &&
+        y < PresetEditorTop + PresetEditorHeight;
+  }
 
   static bool buttonBounds(
       uint8_t commandIndex,
