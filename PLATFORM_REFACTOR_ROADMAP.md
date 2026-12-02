@@ -1,7 +1,7 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.63  
+**Version:** 5.64  
 **Last reviewed:** 2026-12-02  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
@@ -31,7 +31,7 @@ The ESP32 Gadget is the user's portable personal controller — a **skeleton key
 
 The Raspberry Pi Home Portal is a separate, stationary, household-facing gateway to the user's home systems. It provides the shared family touchscreen interface and home-scoped device integrations. It does not own, supervise or define the limits of the ESP32 Gadget and must not acquire access to the gadget's private domain by default.
 
-The Home Portal is being prepared on a Raspberry Pi 3B+ with the official Raspberry Pi touchscreen attached. The user already owns this Pi and the CC1101 radio module. The last recorded preparation state was imaging an OS to an SD card; the current first-boot state is to be confirmed. The first Home Portal device integration is the existing thermostat/boiler RF system through the CC1101 attached to the Pi. The exact OS image, target thermostat/receiver model, RF frequency and protocol remain to be confirmed during bring-up.
+The Raspberry Pi 3B+ is now running (user-confirmed on 2026-12-02), with the official Raspberry Pi touchscreen attached and the CC1101 module already owned. The exact OS/version and touchscreen validation have not yet been recorded. The first Home Portal device integration is the existing thermostat/boiler RF system through the CC1101 attached to the Pi.
 
 The connected ecosystem supports multiple valid routes: direct gadget-to-device communication where suitable, and gateway-mediated control where a stationary integration is needed. The Home Portal is the household gateway to home things, not a universal intermediary for every device and not a parent system for the personal gadget.
 
@@ -291,7 +291,7 @@ The platform architecture now spans two related but separately scoped systems:
 - **ESP32 Gadget:** the user's portable personal skeleton key and primary personal controller. It can access authorised capabilities directly or through gateways and remains independent of the Home Portal.
 - **Raspberry Pi Home Portal:** the stationary, household-facing gateway to home systems. It owns home-scoped adapters and the shared family interface; it is not the authority over the gadget or its private domain.
 
-The initial Home Portal integration is boiler/thermostat control through a CC1101 attached to the user's Raspberry Pi 3B+. The Pi, official touchscreen and CC1101 are already owned. The last recorded preparation state was OS imaging to an SD card; the current first-boot state is to be confirmed. The Home Portal must support direct device routes where appropriate, authenticated capability-level access, truthful command outcomes and independent operation when either controller is absent.
+The Home Portal is the authoritative home control plane and shared state service, with the Pi touchscreen as the household's definitive interface. The Pi is running; record its OS/version and validate touch input during bring-up. All home-scoped commands are routed through the Pi; personal devices outside the home registry may still use direct Gadget routes. The Home API is shared by the local household UI and the Gadget, with secure authenticated remote ingress to that same API for away-from-home use. Device observations update the Pi-owned home state; desired/requested state remains distinct from reported/confirmed physical state.
 
 The phrase "public-facing" means household-facing, not public-internet-facing. Remote access is a separate future security decision. The detailed architecture and acceptance boundaries are recorded in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md).
 
@@ -1130,6 +1130,8 @@ When resuming work after a context reset:
 The roadmap document itself is a planning and handover artefact. Its creation does not count as completion of Phase 0.
 
 ## 12. Change history
+
+- **2026-12-02 — Version 5.64:** Updated the Home Portal product and authority model following confirmation that the Raspberry Pi 3B+ is running. The Pi is now explicitly the authoritative coordinator and shared state service for registered home devices; the household touchscreen and ESP32 Gadget use the same Home API. All registered home-device commands route through the Pi. Added local-LAN and secure away-from-home access requirements, while retaining Wi-Fi/hotspot as the first Gadget uplink assumption because cellular remains deferred. Added desired-vs-reported state, device-originated observation, household/Gadget state synchronisation and remote-access acceptance requirements. Corrected Phase 6 to record Pi bring-up complete while leaving OS/version and touchscreen validation outstanding.
 
 - **2026-12-02 — Version 5.63:** Recorded PR #76 merged into `main` at `3fbc30effecdacc2aaf9e8a39741ee1880f199da`, closing the Remote Control application-ownership boundary. `RemoteControlApp` now owns the preset store/runtime/editor and its application state; the platform retains storage/hardware services and renderer adapters. Recorded passing strict C++11 workflow run 46912321451, resolution of the final review thread and the user's confirmation that presets are editable/usable and all Remote UI physical regression tests pass. Updated the next implementation order: Raspberry Pi Home Portal / CC1101 boiler integration is now the next major workstream. Phase 1 overall remains in progress for broader logical-module cleanup and the Phase 0 memory comparison.
 
