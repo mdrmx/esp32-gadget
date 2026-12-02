@@ -9,12 +9,12 @@
 
 // Touch-driven preset editor. NEC learning is supplied as an injected bounded
 // capture capability; no receiver or Arduino dependencies enter the controller.
-template <typename Store, typename Runtime, typename Learning>
+template <typename Store, typename Runtime, typename LearningService>
 class RemotePresetEditor {
  public:
   typedef typename Store::Preset Preset;
   typedef typename Store::Status Status;
-  typedef typename Learning::State LearningState;
+  typedef typename LearningService::State LearningState;
 
   enum {
     MaxPresets = Store::MaxPresets
@@ -112,7 +112,7 @@ class RemotePresetEditor {
   };
 
   explicit RemotePresetEditor(
-      Store& store, Runtime& runtime, Learning& learning)
+      Store& store, Runtime& runtime, LearningService& learning)
       : store_(store),
         runtime_(runtime),
         learning_(learning),
@@ -364,7 +364,7 @@ class RemotePresetEditor {
  private:
   Store& store_;
   Runtime& runtime_;
-  Learning& learning_;
+  LearningService& learning_;
   Page page_;
   Page returnPage_;
   Field field_;
