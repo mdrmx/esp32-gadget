@@ -56,6 +56,12 @@ class NECFrameDecoder {
         return Result::Repeat;
       }
 
+      // A full NEC data frame has a 4.5 ms header space. The shorter
+      // 2.25 ms space was handled above as a repeat frame.
+      if (!inRange(pulses[header + 1].durationUs, 3500, 6000)) {
+        continue;
+      }
+
       const size_t dataStart = header + 2;
       if (pulseCount - dataStart < 64) {
         continue;
@@ -133,9 +139,10 @@ class NECFrameDecoder {
   static bool isHeader(
       const NECDecodedPulse& mark,
       const NECDecodedPulse& space) {
+    // Match the leading mark first. The following space distinguishes a
+    // standard full-frame header from the shorter NEC repeat header.
     return mark.level != space.level &&
-        inRange(mark.durationUs, 7000, 11000) &&
-        inRange(space.durationUs, 3500, 6000);
+        inRange(mark.durationUs, 7000, 11000);
   }
 };
 
