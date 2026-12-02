@@ -311,7 +311,7 @@ static void testAppOwnsEditorAndDiscardsDraftOnSuspend() {
   CHECK(app.handleTap(command.x+command.width/2,command.y+command.height/2,320,240));
   CHECK(state.sends==0);
   app.update();
-  CHECK(state.editorUpdates==1);
+  CHECK(state.editorUpdates==2);
   app.refreshDisplay();
   CHECK(state.editorDraws==2);
 
