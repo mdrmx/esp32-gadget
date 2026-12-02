@@ -251,7 +251,7 @@ static void testPersistedPresetMappingAndCorruptStoreFailClosed() {
   CHECK(broken.activePresetName()==nullptr);
   CHECK(broken.presetStatus()==TestStore::Status::CorruptData);
   CHECK(corrupt.bytes[corrupt.length-1]==tail);
-  CHECK(!broken.handleTap(20,55,320,240) ? true : !broken.lastSendSucceeded());
+  CHECK(!broken.handleTap(20,55,320,240) || !broken.lastSendSucceeded());
 }
 
 static void testTouchHighlightAndMillisWrap() {
