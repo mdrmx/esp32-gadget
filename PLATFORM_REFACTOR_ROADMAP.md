@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.61  
+**Version:** 5.62  
 **Last reviewed:** 2026-12-02  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 audit/build baseline is complete, with follow-up measurements and fault-path checks retained. Phase 1 foundations and renderer extractions are substantially delivered but broader structural cleanup remains in progress. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, P1 global location coordination, Weather and Remote Control app ownership, foreground input dispatch, Weather input ownership, explicit Weather/Remote lifecycle policies, Remote preset storage/runtime and the touchscreen preset editor are merged into `main` (PRs #62–#74). PR #74 merged at `4d179d7d97651ef8558f70d10ad104e716b76845`; the user confirmed the Remote settings/preset UI, delete confirmation, incremental redraw fix and final regression tests. Phase 5 decoded NEC learning is implemented and its MVP host, firmware and physical acceptance checks are complete on PR #75. The Elegoo receiver is connected OUT→GPIO6 (Waveshare P1 pin 5), VCC→3V3 and GND→common ground. The user confirmed the Aura A40 U26012 learning workflow and all nine physical acceptance checks. Both final strict C++11 workflows passed on PR head `7428601` ([PR run 46869098251](https://github.com/mdrmx/esp32-gadget/actions/runs/46869098251), [push run 46869092998](https://github.com/mdrmx/esp32-gadget/actions/runs/46869092998)). Arduino IDE Verify/upload succeeded on ESP32 core 3.3.12: 1,264,786 bytes program storage (40%), 104,916 bytes global memory (32%), flash hash verified and board reset completed. PR #75 is ready for review; merge is pending review and explicit user instruction. After Phase 5, the planned sequence is Phase 6 NFC reader/writer exploration using the Velleman VMA405, then Phase 7 controlled 433 MHz RF testing using the CC1101. The VMA405 and CC1101 feature scopes are intentionally left for clarification after the preceding phase. GNSS remains pending arrival of its hardware. Cellular integration is deferred, and Maps remains paused pending GNSS and a later scope decision.
+**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 foundations and renderer extractions are substantially delivered; the remaining application-ownership boundary is the next ESP32 implementation priority. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, P1 global location coordination, Weather and Remote Control application ownership, input dispatch, lifecycle policies and Remote preset functionality are merged into `main` (PRs #62–#74). Phase 5 decoded NEC learning is complete and merged via PR #75 at `07a8730f8b3bbed28a688e3b5ea548e329538d18`; the user's firmware, CI and all nine physical acceptance checks are recorded. After the remaining ESP32 ownership work, the next implementation workstream is the Raspberry Pi 3B+ Home Portal, with the CC1101 boiler/thermostat gateway as its first real device integration. The user already owns the Pi, official Raspberry Pi touchscreen and CC1101 module; OS imaging to SD is in progress. GNSS, NFC and upgraded integrated IR hardware remain purchase-dependent and deferred. Maps, cellular and broader RF exploration remain later work.
 
 ---
 
@@ -27,9 +27,15 @@ Treat this as the canonical roadmap unless the user explicitly agrees to change 
 
 ## 2. Project direction
 
-The device is intended to support several small applications on one portable ESP32-S3 platform. Weather is the first working application. Maps / route planning is a planned future application, with further applications possible later.
+The ESP32 Gadget is the user's portable personal controller — a **skeleton key for their life**. It travels with the user, remains the primary personal interface and can communicate with devices and services directly or through appropriate gateways. At home, it can access authorised home capabilities; outside the home, its personal role is not limited by the Home Portal.
 
-The platform should provide shared hardware access, connectivity, location, time, storage, input and UI mechanisms. Applications should concentrate on their own data and user experience rather than reimplementing device-level functions.
+The Raspberry Pi Home Portal is a separate, stationary, household-facing gateway to the user's home systems. It provides the shared family touchscreen interface and home-scoped device integrations. It does not own, supervise or define the limits of the ESP32 Gadget and must not acquire access to the gadget's private domain by default.
+
+The Home Portal is being prepared on a Raspberry Pi 3B+ with the official Raspberry Pi touchscreen attached. The user already owns this Pi and the CC1101 radio module and is imaging an OS to an SD card. The first Home Portal device integration is the existing thermostat/boiler RF system through the CC1101 attached to the Pi. The exact OS image, target thermostat/receiver model, RF frequency and protocol remain to be confirmed during bring-up.
+
+The connected ecosystem supports multiple valid routes: direct gadget-to-device communication where suitable, and gateway-mediated control where a stationary integration is needed. The Home Portal is the household gateway to home things, not a universal intermediary for every device and not a parent system for the personal gadget.
+
+For detailed boundaries, authority, security and sequencing, see [Personal Gadget and Home Portal Architecture](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md).
 
 ### Core principles
 
@@ -278,6 +284,17 @@ A lightweight lifecycle may include enter, update, render, input/event handling 
 
 Applications own their data and app-specific state. The platform owns hardware and shared services. Weather must not become a dependency of Maps.
 
+### 4.7 Personal Gadget and Home Portal
+
+The platform architecture now spans two related but separately scoped systems:
+
+- **ESP32 Gadget:** the user's portable personal skeleton key and primary personal controller. It can access authorised capabilities directly or through gateways and remains independent of the Home Portal.
+- **Raspberry Pi Home Portal:** the stationary, household-facing gateway to home systems. It owns home-scoped adapters and the shared family interface; it is not the authority over the gadget or its private domain.
+
+The initial Home Portal integration is boiler/thermostat control through a CC1101 attached to the user's Raspberry Pi 3B+. The Pi, official touchscreen and CC1101 are already owned; OS imaging is in progress. The Home Portal must support direct device routes where appropriate, authenticated capability-level access, truthful command outcomes and independent operation when either controller is absent.
+
+The phrase "public-facing" means household-facing, not public-internet-facing. Remote access is a separate future security decision. The detailed architecture and acceptance boundaries are recorded in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md).
+
 ## 5. Proposed source organisation
 
 This is a starting proposal only. Confirm Arduino IDE / Arduino CLI build behaviour and existing library constraints during Phase 0 before moving files.
@@ -324,7 +341,19 @@ The final structure may differ. Do not create empty placeholder modules simply t
 
 ## 6. Staged implementation roadmap
 
-The phases below are agreed. Keep the order unless an audit finding provides a concrete reason to change it. Each phase should have a clear PR boundary and acceptance checks.
+### Current agreed implementation priority
+
+The numbered workstreams below follow this execution order:
+
+1. **Complete the remaining ESP32 application-ownership boundary.** Finish the outstanding Phase 1 separation between platform composition and Weather/application responsibilities. Preserve existing Weather and Remote behaviour.
+2. **Build the Raspberry Pi Home Portal and boiler gateway.** Start after the application-ownership work. Use the already-owned Raspberry Pi 3B+, attached official touchscreen and CC1101 module. The existing boiler/thermostat radio system is the first real device integration; this is not a generic RF-scanning phase.
+3. **Resume gadget hardware work as purchases arrive.** GNSS, NFC and upgraded integrated IR work remain deferred until their respective modules are acquired. Their ordering can be adjusted to purchase/availability.
+4. **Resume Maps after GNSS** and after map-data/routing decisions.
+5. **Keep cellular, broad RF exploration and audio/multimedia expansion separate and deferred** until explicitly reprioritised.
+
+The Home Portal architecture is defined in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md). The Home Portal does not become the authority over the personal gadget; family-facing access remains limited to home capabilities.
+
+The phases below provide the detailed scope and acceptance criteria. Keep work reviewable, independently testable and recoverable.
 
 ### Phase 0 — Codebase audit and baseline
 
@@ -613,7 +642,7 @@ See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md) for th
 
 ### Phase 5 — IR Remote MVP completion: decoded NEC learning
 
-**Status: MVP ACCEPTANCE COMPLETE — HOST CI, FIRMWARE BUILD/UPLOAD AND ALL PHYSICAL REGRESSION CHECKS PASSED; PR #75 READY FOR REVIEW**
+**Status: COMPLETE AND MERGED — PR #75 merged on 2026-12-02 at `07a8730f8b3bbed28a688e3b5ea548e329538d18`; host CI, firmware build/upload and all physical acceptance checks passed**
 
 The existing Remote Control application sends the 15 captured NEC commands, persists editable presets and provides the complete preset UI. This phase adds the final minimum user-facing capability: learn one decoded NEC command from an existing remote and assign it to the currently selected button.
 
@@ -638,49 +667,130 @@ The existing Remote Control application sends the 15 captured NEC commands, pers
 - [x] Capacitive touch remains responsive during active capture.
 - [x] All 15 existing IR transmitter commands continue to work after receive capture and cleanup.
 
-**Acceptance result:** all nine user-reported physical checks are complete. Combined with both successful final-head strict C++11 CI workflows, PR #75 satisfies the agreed NEC-learning MVP acceptance criteria and is ready for review. Do not expand this MVP into raw timing capture or additional protocols.
+**Acceptance result:** all nine user-reported physical checks and both final-head strict C++11 CI workflows are complete. PR #75 merged into `main` on 2026-12-02 at `07a8730f8b3bbed28a688e3b5ea548e329538d18`. The decoded NEC-learning MVP is closed. Do not expand it into raw timing capture or additional protocols without a separate decision.
 
 Keep normal Remote operation transmit-only. Do not add raw timing capture, arbitrary protocol decoding, continuous receive, combined receive/transmit or repeat/hold transmitter behaviour to this MVP. Those remain separate future decisions.
 
-### Phase 6 — NFC card/tag reader and writer foundation
+### Phase 6 — Raspberry Pi Home Portal and CC1101 boiler gateway
 
-**Status: PLANNED — HARDWARE AVAILABLE; SCOPE TO BE CLARIFIED AFTER PHASE 5**
+**Status: NEXT MAJOR WORKSTREAM AFTER THE REMAINING ESP32 APPLICATION-OWNERSHIP BOUNDARY — PI AND CC1101 ALREADY OWNED; OS IMAGING IN PROGRESS**
 
-Initial hardware is the Velleman VMA405 RFID/NFC reader/writer. Velleman's current replacement listing identifies the related WPI405 module as MFRC522-based, 13.56 MHz, SPI, 3.3 V and MIFARE-card compatible; confirm that the user's exact VMA405 board revision matches before fixing pin assignments or library choice. See the [Velleman replacement product listing](https://www.velleman.co.uk/contents/en-uk/p938_Velleman_RFID_Read_Write_Module_%28with_2_tags%29.html).
+This phase establishes the stationary, household-facing Home Portal and integrates the existing boiler/thermostat RF system as its first real device capability. It is not a generic RF experimentation phase.
 
-**Initial investigation only; clarify the final feature scope after IR MVP:**
+**Confirmed user hardware and current preparation:**
 
-- [ ] Confirm the VMA405 board revision, controller marking, supply/logic requirements, pinout and included tag types.
-- [ ] Establish an SPI hardware boundary and decide which pins/chip-select/reset lines can be used without disturbing the display, touch or existing peripherals.
-- [ ] Verify reliable tag detection and UID reading.
-- [ ] Identify supported card/tag families and memory layout before designing data formats.
-- [ ] Test authenticated read/write on a sacrificial test tag, with explicit protection against overwriting manufacturer data or unrelated sectors.
-- [ ] Decide the first user-facing NFC utility and its storage/security model.
-- [ ] Add isolated host tests for any platform-neutral card/tag data handling and physical tests for the reader/writer adapter.
+- Raspberry Pi 3B+ — already owned.
+- Official Raspberry Pi touchscreen — attached to the Pi.
+- CC1101 radio module — already owned.
+- An operating-system image is currently being prepared on an SD card. The selected OS and version are not yet recorded.
+- The Pi is intended to be located beside the thermostat / heating controls, with the CC1101 and appropriate antenna connected locally.
 
-Do not assume generic NFC compatibility from the product name: scope the first implementation to the exact supported card family and the supplied VMA405 hardware.
+**Product boundary:** the ESP32 Gadget remains the user's portable personal skeleton key and primary personal controller. The Home Portal is a separate household-facing gateway to home systems. The Pi does not own or govern the gadget's personal domain. Family-facing permissions expose home capabilities only. See [Personal Gadget and Home Portal Architecture](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md).
 
-### Phase 7 — 433 MHz RF test implementation
+**Phase 6A — Pi and Home Portal foundation:**
 
-**Status: PLANNED — CC1101 MODULE AVAILABLE; SCOPE TO BE CLARIFIED AFTER PHASE 6**
+- [ ] Complete OS imaging and first boot; record OS image and version.
+- [ ] Validate official touchscreen display and touch input.
+- [ ] Establish reliable home-LAN networking and administrative access.
+- [ ] Establish service startup, restart and logging conventions.
+- [ ] Create a modular Home Portal service/application structure.
+- [ ] Define stable device identity and capability descriptions.
+- [ ] Define authenticated local command/query APIs.
+- [ ] Select and document an event/state distribution mechanism; MQTT, WebSocket or another option remains open until evaluated.
+- [ ] Implement a first household touchscreen view.
+- [ ] Keep the Home Portal home-scoped and do not expose it to the public internet by default.
+- [ ] Preserve direct gadget-to-device paths where appropriate; do not force every interaction through the Pi.
+- [ ] Establish capability-level access for household members and the user's privileged personal gadget identity.
 
-The proposed hardware is a CC1101 sub-1 GHz transceiver module with a stubby antenna. TI documents CC1101 as an SPI-controlled transceiver whose supported tunable bands include 300–348 MHz, 387–464 MHz and 779–928 MHz, including the 433 MHz band; modulation options include OOK/ASK and FSK variants. See the [TI CC1101 product page](https://www.ti.com/product/CC1101) and [CC1101 datasheet](https://www.ti.com/lit/ds/symlink/cc1101.pdf).
+**Phase 6B — CC1101 and target boiler system:**
 
-**Initial investigation only; clarify the final feature scope after NFC:**
+- [ ] Identify exact thermostat and boiler receiver make/model.
+- [ ] Establish actual RF frequency and modulation; do not assume 433 MHz.
+- [ ] Confirm CC1101 breakout revision, crystal/frequency variant, antenna, power and logic requirements.
+- [ ] Enable Pi SPI and verify CC1101 identity/register access.
+- [ ] Confirm chip-select and required GDO signal connections.
+- [ ] Validate receive and protocol-observation paths before enabling transmission.
+- [ ] Establish packet timing, data rate, bandwidth, addressing, pairing and security features from evidence.
+- [ ] Check applicable UK frequency, output-power, antenna and duty-cycle conditions before transmitting.
+- [ ] Assess whether direct Pi control is sufficiently reliable; only consider a helper microcontroller if measured timing or receive constraints justify it.
+- [ ] Implement the minimum target-specific protocol adapter needed for the existing heating system.
+- [ ] Preserve the original thermostat, boiler receiver and manufacturer safety controls; do not bypass safety circuitry.
 
-- [ ] Confirm the exact CC1101 breakout, crystal frequency, antenna and board voltage/logic compatibility with the ESP32-S3.
-- [ ] Establish SPI, chip-select, GDO and antenna connections without conflicting with existing display/touch hardware.
-- [ ] Verify chip identity, register access, frequency configuration and receive/transmit state control.
-- [ ] Begin with controlled 433 MHz receive tests: noise floor, carrier/signal presence and RSSI/LQI observations.
-- [ ] Determine modulation, data rate, bandwidth, packet framing and timing only from actual signals and test evidence.
-- [ ] Keep transmission disabled until the intended frequency, output power, antenna and duty-cycle use are checked against applicable UK requirements.
-- [ ] Decide whether the application is a receiver/test utility, a packet-radio experiment or a later protocol-specific remote; do not assume it is a generic 433 MHz decoder.
+**Phase 6C — Gadget integration and end-to-end acceptance:**
+
+- [ ] Expose the boiler capability through the Home Portal's authenticated local API.
+- [ ] Connect the ESP32 Gadget to that API over the home LAN.
+- [ ] Distinguish command accepted, RF transmitted, protocol acknowledged and state confirmed/observed.
+- [ ] Do not report confirmed boiler state when the underlying one-way protocol cannot prove it.
+- [ ] Handle Home Portal restart, API timeout and LAN loss gracefully.
+- [ ] Validate control from the Home Portal touchscreen.
+- [ ] Validate control from the ESP32 Gadget through the Pi.
+- [ ] Confirm the Home Portal remains useful when the gadget is absent.
+- [ ] Confirm the gadget's direct and personal functions remain independent when the Pi is unavailable.
+
+**Acceptance criteria:** the Pi boots reliably with its touchscreen; its local services and API work independently; it communicates reliably with the CC1101 over SPI; the target thermostat protocol and frequency are verified before transmission; compatible commands operate the existing receiver repeatably; status reporting reflects what can actually be confirmed; the gadget can invoke the home capability over the LAN; and original heating safety arrangements remain intact.
+
+### Phase 7 — GNSS provider integration
+
+**Status: DEFERRED — HARDWARE PURCHASE PENDING**
+
+Preferred purchase candidate discussed: Whadda WPI430 with u-blox NEO-7M and an integrated ceramic patch antenna. The intended installation is inside the ESP32 Gadget enclosure, with the patch facing a suitable non-metallic surface; a separate external antenna is not currently wanted. Confirm the exact purchased hardware and receiver status before implementation.
+
+- [ ] Acquire the selected GNSS module.
+- [ ] Verify supply, UART wiring and NMEA output on the Waveshare ESP32-S3.
+- [ ] Obtain and record an outdoor satellite fix, fix quality, satellite count, accuracy and acquisition time.
+- [ ] Test cold start, warm start, signal loss and recovery.
+- [ ] Validate antenna position inside the enclosure.
+- [ ] Implement a dedicated GNSS provider behind the existing platform Location Service.
+- [ ] Publish GNSS fixes through the shared location snapshot with source, accuracy and observation time.
+- [ ] Preserve Wi-Fi positioning, coarse IP location, configured fallback and last-known-good fix behaviour.
+- [ ] Keep GNSS acquisition asynchronous and independent of application lifecycle.
+- [ ] Resume P2 tracking-session management and validate it against the real provider.
+- [ ] Re-run Weather and platform physical regression.
+
+### Phase 8 — NFC reader/writer application
+
+**Status: DEFERRED — HARDWARE PURCHASE PENDING**
+
+Preferred purchase candidate discussed: Seeed Grove NFC using the PN532, rather than making the older MFRC522-based Velleman VMA405 the preferred new purchase. The exact purchased module, interface configuration and board revision must be confirmed before wiring or library decisions.
+
+- [ ] Acquire the selected PN532 module.
+- [ ] Confirm supply, logic, UART/I²C configuration and pin availability on the ESP32-S3.
+- [ ] Verify module communication and reliable tag detection.
+- [ ] Read UIDs from the supplied/test tags.
+- [ ] Identify tag families and memory layout before defining data formats.
+- [ ] Test authenticated reads and writes on sacrificial test tags only.
+- [ ] Define the first user-facing NFC utility and its storage/security model.
+- [ ] Add focused host tests for platform-neutral tag handling and physical tests for the hardware adapter.
+- [ ] Validate NFC polling alongside touch, Weather and Remote operation.
+
+Do not assume universal phone, payment-card or credential compatibility. Keep card emulation, secure credentials and unsupported NFC technologies outside the first scope unless separately agreed.
+
+### Phase 9 — Integrated IR transceiver hardware upgrade
+
+**Status: DEFERRED — HARDWARE PURCHASE PENDING**
+
+Preferred simple assembled-board candidate discussed: Adafruit ADA5990, combining a 940 nm IR emitter/driver and 38 kHz receiver. This is a hardware upgrade to the completed NEC MVP, not a reopening of Phase 5.
+
+- [ ] Acquire the ADA5990 module and suitable cable.
+- [ ] Confirm power budget, signal levels and GPIO mapping against the Waveshare board.
+- [ ] Validate simultaneous/alternating transmit and receive behaviour.
+- [ ] Preserve all existing NEC commands, saved presets, editor and decoded learning workflow.
+- [ ] Validate range, orientation and reception reliability.
+- [ ] Confirm touch responsiveness and all existing application regressions.
+- [ ] Keep raw timing learning and additional IR protocol families as separate decisions.
+
+### Deferred — broader RF exploration
+
+The boiler/thermostat integration in Phase 6 is the first specific CC1101 use case. It replaces the earlier idea of starting with a generic 433 MHz receive/scanner experiment. Do not start a broad RF phase ahead of the boiler target.
+
+Additional RF devices, generic sub-GHz scanning, sensor networking, digital voice and other protocols remain later investigations. Confirm each target device's frequency, protocol, security and applicable UK radio requirements before extending the CC1101 work.
 
 ### Deferred — Cellular integration (formerly Phase 5)
 
 **Status: DEFERRED — NOT PART OF THE NEXT IMPLEMENTATION SEQUENCE**
 
-The A7670E Cat-1 / GNSS HAT has been discussed as a candidate, but cellular integration is deferred while the IR, NFC and 433 MHz component foundations are developed. Revisit modem purchase, regional band support, networking mode, TLS, power delivery and battery suitability as a separate future planning decision.
+The A7670E Cat-1 / GNSS HAT has been discussed as a candidate, but cellular integration remains a separate future decision. Revisit modem purchase, regional band support, networking mode, TLS, power delivery and battery suitability when cellular is explicitly reprioritised.
 
 ### Deferred — Maps / route-planning application
 
@@ -781,29 +891,38 @@ Do not resolve these by guesswork simply to make progress. Record the evidence a
 
 ## 10. Handover instructions for future development sessions
 
-### Current handover — 2026-12-02 (PR #74 merged; PR #75 ready for review)
+### Current handover — 2026-12-02 (PR #75 merged; Personal Gadget / Home Portal architecture agreed)
 
-Recheck GitHub before acting. PR #74 is merged into `main` at `4d179d7d97651ef8558f70d10ad104e716b76845`. It completes the SETTINGS-driven Remote preset list/editor, command label and NEC mapping edits, SAVE, SAVE AS, DISCARD, confirmed DELETE, final-preset protection, active-preset fallback and incremental redraw. The user's final Remote UI/preset hardware regression passed.
+PR #75 — [Add bounded, user-enabled NEC learning to Remote Control](https://github.com/mdrmx/esp32-gadget/pull/75) — is merged into `main` at `07a8730f8b3bbed28a688e3b5ea548e329538d18`. Both final strict C++11 CI workflows passed on PR head `7428601` ([PR run 46869098251](https://github.com/mdrmx/esp32-gadget/actions/runs/46869098251), [push run 46869092998](https://github.com/mdrmx/esp32-gadget/actions/runs/46869092998)). The user's Arduino IDE Verify/upload evidence records ESP32 core 3.3.12, 1,264,786 bytes program storage (40%), 104,916 bytes global dynamic memory (32%), flash hash verification and successful board reset. All nine user-confirmed physical acceptance checks passed. Phase 5 is closed.
 
-PR #75 — [Add bounded, user-enabled NEC learning to Remote Control](https://github.com/mdrmx/esp32-gadget/pull/75) — is open and ready for review on `phase5/01-bounded-nec-learning`, based on `main`. Its two inline review comments (defensive RMT pin validation and Serial newline escape) are resolved. Both final strict C++11 workflows passed on PR head `7428601` ([PR run 46869098251](https://github.com/mdrmx/esp32-gadget/actions/runs/46869098251), [push run 46869092998](https://github.com/mdrmx/esp32-gadget/actions/runs/46869092998)). The full physical acceptance checklist is user-confirmed complete; details and firmware build figures are recorded below.
+**Current ESP32 application baseline:** Weather and Remote Control are registered with the fixed-capacity ApplicationManager. Remote uses stable ID `remote`; its 15 NEC commands, persistent named presets, editor and bounded user-started NEC learning are merged. Normal Remote operation remains transmit-only; periodic Arduino-IRremote receive sampling must not be reintroduced because it previously interfered with touch. The separate learning path uses ESP32-S3 RMT RX only when the user starts LEARN. Keep raw timing learning and additional protocol families out of the NEC MVP.
 
-**Current application baseline:** Weather and Remote Control are registered with the fixed-capacity ApplicationManager. Remote uses stable ID `remote` and the existing launcher tile. The manager runs one foreground application at a time; shared display, touch, clock, Wi-Fi/connectivity, location and storage services remain platform-owned.
+**Confirmed existing IR hardware:** Elegoo demodulating receiver OUT→GPIO6 (Waveshare ESP32-S3-Touch-LCD-2 P1 pin 5 / board pin 26), VCC→3V3 and GND→common ground. Existing transmitter remains on GPIO18 with its emitter PCB and 220 Ω resistor. The Aura A40 U26012 completes LEARN → decoded preview → USE → SAVE. All nine physical acceptance checks are complete.
 
-**Remote Control baseline:** `RemoteCommandCatalog` contains the user's 15 captured 32-bit NEC commands (address `0x04`; command bytes `08, 56, 5C, 7C, 28, 5B, AA, 40, 41, 07, 06, 44, 09, 02, 03`). The platform-owned `IRTransceiverService` transmits on GPIO18. Normal Remote operation remains transmit-only. The periodic Arduino-IRremote receiver sampler must not be enabled because it previously interfered with touch. PRs #72–#74 add persisted named presets and the complete touchscreen editor. Existing application UI, preset persistence and 15-command transmission were previously validated by the user.
+**Agreed product architecture — Personal Gadget and Home Portal:**
 
-**Phase 5 NEC learning implementation:** PR #75 adds the platform-neutral `NECFrameDecoder`, platform-owned `IRNecCaptureService` using ESP32-S3 RMT RX, and the per-button LEARN workflow. Capture is one-shot and user-started; it is bounded to eight seconds and at most four malformed complete-frame attempts. Standard/extended NEC address handling, command complement validation and repeat-frame recognition are implemented. The editor previews the decoded mapping; USE changes only the working copy and SAVE persists it. Timeout, error, cancel and success paths release the RMT channel.
+- The ESP32 Gadget is the user's portable personal **skeleton key for their life** and primary personal controller. It travels with the user, provides privileged personal access and can communicate directly with devices or through suitable gateways. At home it can access authorised home capabilities; its wider personal domain is not limited by the Home Portal.
+- The Raspberry Pi Home Portal is a separate, stationary, household-facing gateway to the home environment. It provides the family touchscreen interface and home-scoped device integrations. It does not own, supervise or define the limits of the personal gadget and does not gain access to the gadget's private domain by default.
+- “Public-facing” means household-facing, not exposed to the public internet by default.
+- Device paths may be direct or gateway-mediated. The Pi is used where a home integration requires a stationary adapter; not every device interaction must pass through it.
+- Keep the systems independently useful, use explicit capability-level permissions and report accepted/transmitted/acknowledged/confirmed state truthfully.
 
-**Confirmed hardware wiring:** the Elegoo demodulating IR receiver is powered from 3V3, with OUT→GPIO6 and GND→common ground. On the Waveshare ESP32-S3-Touch-LCD-2, GPIO6 is P1 header pin 5 (board pin 26 in the Waveshare pinout). `IRHardwareConfig.h` sets `IR_RECEIVER_INPUT_PIN = 6`. The existing transmitter remains on GPIO18 with its emitter PCB and 220 Ω series resistor.
+The full decision is recorded in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md).
 
-**Physical acceptance result — all checks passed:** the user confirms the Aura A40 U26012 NEC workflow on the Waveshare device (LEARN, capture, decode/preview, USE and SAVE), DISCARD isolation, eight-second timeout, RETRY, CANCEL and RMT release, unsupported/malformed signal rejection, NEC repeat-frame handling, capacitive touch responsiveness during capture and all 15 existing transmitter commands after receive use.
+**Confirmed Home Portal hardware/preparation:** the user already owns a Raspberry Pi 3B+, its official Raspberry Pi touchscreen is attached, and the CC1101 module is already available. The user is currently imaging an operating-system image to an SD card; the exact OS/version and completed first-boot state are not yet recorded. The Pi is intended to sit beside the thermostat/heating receiver.
 
-**Arduino firmware build/upload evidence:** user supplied the Arduino IDE output for the Waveshare ESP32-S3 using ESP32 core 3.3.12 and the 16 MB / app3M_fat9M_16MB / OPI PSRAM configuration. The build reports 1,264,786 bytes program storage (40% of 3,145,728 bytes) and 104,916 bytes global dynamic memory (32% of 327,680 bytes). Upload completed with `Hash of data verified.` and `Hard resetting via RTS pin...`. The user confirms this was run from the PR branch/head; the log itself does not print a Git SHA.
+**Current agreed implementation order:**
 
-**Acceptance:** all nine physical checklist items and both final-head strict C++11 CI workflows are complete. PR #75 is ready for review. Do not merge without explicit user instruction.
+1. Finish the remaining ESP32 application-ownership boundary work (Phase 1 close-out). Preserve existing Weather and Remote behaviour.
+2. Build the Raspberry Pi Home Portal and integrate the CC1101 boiler/thermostat system as its first real device integration (Phase 6). The Pi and radio are already available; this work is not blocked on the later gadget hardware purchases.
+3. Resume GNSS, NFC and integrated IR hardware work as the selected modules are purchased and become available (Phases 7–9). Their order can be adjusted to purchase availability.
+4. Resume Maps only after GNSS integration and map-data decisions. Cellular, broader RF experimentation and audio/multimedia expansion remain deferred.
 
-**Scope boundary:** Phase 5 is decoded NEC learning only. Do not add raw timing learning, arbitrary protocol support, continuous receive, combined receive/transmit or transmitter repeat/hold behaviour. After Phase 5, the planned sequence is Phase 6 NFC reader/writer exploration with the Velleman VMA405, then Phase 7 controlled 433 MHz testing with the CC1101. Clarify each later hardware phase only after the preceding phase is closed. GNSS remains pending hardware; cellular is deferred; Maps and GNSS tracking work remain paused.
+**Phase 6 RF boundary:** the first radio objective is specifically communication with the user's existing boiler/thermostat system through the Pi gateway. Do not begin a generic 433 MHz scanner or broad RF test phase. Confirm the exact thermostat/receiver model, RF frequency, modulation, protocol, CC1101 module variant and antenna before transmitting. Do not assume 433 MHz. Preserve the existing heating receiver and manufacturer safety controls. The Pi owns CC1101 control; the ESP32 Gadget requests home capabilities over an authenticated local API. Consider a helper microcontroller only if measurements show that direct Pi control cannot meet radio timing/receive requirements.
 
-Recheck live repository state, PR checks, hardware and user confirmation before marking any item complete or merging.
+**Hardware purchase candidates still deferred:** GNSS — Whadda WPI430 with integrated ceramic patch intended for internal enclosure mounting; NFC — Seeed Grove PN532; upgraded IR — Adafruit ADA5990 integrated transceiver. No purchase or final pin/library selection is assumed until the actual modules are in hand.
+
+Recheck live repository state, current hardware, target thermostat details and user confirmation before marking future implementation or acceptance items complete. Documentation changes do not count as implementation or hardware validation.
 
 ### Completed P1 location coordination — historical implementation record
 
@@ -980,13 +1099,15 @@ When resuming work after a context reset:
 | Phase | Description | Status |
 |---|---|---|
 | 0 | Codebase audit and baseline | Complete — source/runtime/build audits, hardware baselines, regression checklist, module plan and Arduino `src/` compile spike recorded; follow-up fault-path tests carried forward |
-| 1 | Project structure and shared foundations | In progress — PRs #27–#51 merged; PR #50/#51 renderer host, firmware and physical validation complete; broader Phase 1 acceptance criteria remain |
-| 2 | Wi-Fi management and shared connectivity | Complete — PRs #52–#58 merged; provider-failure injection remains deliberately deferred/non-blocking; TLS verification and runtime memory profiling remain separate follow-ups |
+| 1 | Project structure and shared foundations | In progress — PRs #27–#51 merged; broader structural and application-ownership close-out remains next on the ESP32 |
+| 2 | Wi-Fi management and shared connectivity | Complete — PRs #52–#58 merged; provider-failure injection, TLS verification and runtime memory profiling remain separate follow-ups |
 | 3 | Reusable UI and interaction components | Complete — PRs #59–#61 merged; scroll-state, range calculation and selector renderer are in the main baseline |
-| 4 | Application Manager and shared platform services | Complete through merged PR #74 — foreground dispatch, Weather state/input ownership, lifecycle specialisation, persisted Remote presets and touchscreen preset editor; P2–P4 location/Maps remain paused pending GNSS hardware |
-| 5 | IR Remote MVP completion | Acceptance complete — PR #75 host CI, Arduino build/upload and all nine physical regression checks passed; ready for review/merge |
-| 6 | NFC reader/writer foundation | Planned — Velleman VMA405; scope to be clarified after Phase 5 |
-| 7 | 433 MHz RF testing | Planned — CC1101; scope to be clarified after Phase 6 |
+| 4 | Application Manager and shared platform services | Core lifecycle, launcher, P1 location service, Weather/Remote ownership and Remote preset workflow merged through PR #74; later tracking and Maps work remain hardware/data dependent |
+| 5 | IR Remote MVP completion | Complete — PR #75 merged at `07a8730`; host CI, Arduino build/upload and all nine physical acceptance checks passed |
+| 6 | Raspberry Pi Home Portal and CC1101 boiler gateway | Next major workstream after Phase 1 application-ownership close-out — Pi 3B+, official touchscreen and CC1101 already owned; OS imaging in progress |
+| 7 | GNSS provider integration | Deferred — Whadda WPI430 integrated-patch module is the current purchase candidate |
+| 8 | NFC reader/writer application | Deferred — Seeed Grove PN532 is the current purchase candidate |
+| 9 | Integrated IR transceiver hardware upgrade | Deferred — Adafruit ADA5990 is the current purchase candidate |
 
 The roadmap document itself is a planning and handover artefact. Its creation does not count as completion of Phase 0.
 
@@ -1329,3 +1450,5 @@ The checked-in `sh scripts/test-forecast-mode-selector-renderer.sh` runner passe
 - **2026-12-02 — Version 5.60:** Reconciled the README, roadmap and Phase 4 application handover with merged PR #74 and the current PR #75 implementation. Recorded the confirmed Elegoo receiver wiring (OUT to GPIO6, 3V3 and common GND), Aura A40 U26012 NEC happy-path hardware result (LEARN, decode/preview, USE and SAVE), current PR head/CI status, and the edge-case/coexistence checks still required before merge. Corrected stale Phase 4 editor status and the Phase 5/6/7 roadmap summary.
 
 - **2026-12-02 — Version 5.61:** Recorded completion of all nine user-confirmed Phase 5 physical acceptance checks and the supplied Arduino IDE Verify/upload log. Captured ESP32 core 3.3.12 build figures (1,264,786 bytes program storage / 40%; 104,916 bytes global memory / 32%), successful flash hash verification and RTS reset. Recorded both final-head strict C++11 workflows passing on PR head `7428601`, resolved review threads and PR #75 ready-for-review status. Phase 5 NEC MVP acceptance is complete; merge remains subject to review and explicit user instruction.
+
+- **2026-12-02 — Version 5.62:** Recorded PR #75 as merged at `07a8730f8b3bbed28a688e3b5ea548e329538d18` and closed Phase 5. Added the agreed Personal Gadget / Home Portal architecture: the ESP32 Gadget is the user's portable personal skeleton key and primary personal controller; the Raspberry Pi Home Portal is a separate household-facing, home-scoped gateway and does not govern the gadget's private domain. Reprioritised the implementation order to finish the remaining ESP32 application-ownership boundary, then build the already-owned Raspberry Pi 3B+ Home Portal with the already-owned CC1101 boiler/thermostat gateway as its first real device integration. Recorded the attached official Raspberry Pi touchscreen and OS imaging in progress. Deferred GNSS, NFC and upgraded integrated IR until the relevant hardware is purchased; kept Maps, cellular and broader RF exploration deferred. Added `docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md` as the detailed decision record.
