@@ -84,6 +84,11 @@ class RemotePresetEditorRenderer {
     if ((changes & Editor::ViewStatusChanged) != 0) {
       drawStatusForCurrentPage(target, editor);
     }
+
+    if ((changes & Editor::ViewLearningStateChanged) != 0 &&
+        editor.page() == Editor::Page::Learning) {
+      drawLearningPage(target, editor);
+    }
   }
 
  private:
@@ -110,6 +115,8 @@ class RemotePresetEditorRenderer {
     } else if (editor.page() == Editor::Page::TextInput ||
                editor.page() == Editor::Page::HexInput) {
       title = "Edit Value";
+    } else if (editor.page() == Editor::Page::Learning) {
+      title = "Learn NEC";
     }
     headerRenderer_.draw(
         title, clock, colours_.background, colours_.ink, colours_.ink);
@@ -129,6 +136,9 @@ class RemotePresetEditorRenderer {
         break;
       case Editor::Page::HexInput:
         drawHexInput(target, editor);
+        break;
+      case Editor::Page::Learning:
+        drawLearningPage(target, editor);
         break;
       case Editor::Page::Closed:
       default:
@@ -455,8 +465,12 @@ class RemotePresetEditorRenderer {
     drawFieldRow(target, "ADDRESS", address, Editor::FieldAddressTop);
     drawFieldRow(target, "COMMAND", value, Editor::FieldValueTop);
     drawButton(
-        target, "BACK", 8, Editor::FieldBackTop,
-        displayManager_.width() - 16, Editor::FieldBackHeight);
+        target, "BACK", Editor::FieldBackLeft, Editor::FieldBackTop,
+        Editor::FieldBackWidth, Editor::FieldBackHeight);
+    drawButton(
+        target, "LEARN", Editor::FieldLearnLeft, Editor::FieldBackTop,
+        Editor::FieldLearnWidth, Editor::FieldBackHeight,
+        true, false);
     drawStatus(target, editor.statusText(), 187);
   }
 
@@ -598,6 +612,118 @@ class RemotePresetEditorRenderer {
         target, "DONE", 164, Editor::InputFooterTop, 148,
         Editor::InputFooterHeight, true);
     drawStatus(target, editor.statusText(), 82);
+  }
+
+  template <typename Editor>
+  void drawLearningPage(Arduino_GFX* target, const Editor& editor) const {
+    // Update only the learning content and leave the shared header untouched.
+    target->fillRect(
+        8, 46, displayManager_.width() - 16, 151, colours_.background);
+
+    const typename Editor::LearningState state = editor.learningState();
+    const char* heading = "READY TO CAPTURE";
+    const char* detail = "PRESS RETRY TO START";
+    bool captured = false;
+
+    switch (state) {
+      case Editor::LearningState::Listening:
+        heading = "LISTENING FOR NEC";
+        detail = "PRESS A BUTTON ON THE";
+        drawCentered(
+            target, detail,
+            RemoteControlLayout::Rect{12, 82, displayManager_.width() - 24, 20},
+            1, colours_.muted);
+        drawCentered(
+            target, "ORIGINAL REMOTE",
+            RemoteControlLayout::Rect{12, 103, displayManager_.width() - 24, 20},
+            1, colours_.muted);
+        drawCentered(
+            target, "CAPTURE ENDS AFTER 8 SECONDS",
+            RemoteControlLayout::Rect{12, 132, displayManager_.width() - 24, 18},
+            1, colours_.muted);
+        break;
+
+      case Editor::LearningState::Captured: {
+        heading = "NEC FRAME CAPTURED";
+        char address[16] = {};
+        char command[16] = {};
+        formatHex(editor.learnedAddress(), address);
+        formatHex(editor.learnedValue(), command);
+        drawCentered(
+            target, "ADDRESS",
+            RemoteControlLayout::Rect{22, 88, 90, 18},
+            1, colours_.muted);
+        drawCentered(
+            target, address,
+            RemoteControlLayout::Rect{112, 88, 174, 18},
+            2, colours_.ink);
+        drawCentered(
+            target, "COMMAND",
+            RemoteControlLayout::Rect{22, 120, 90, 18},
+            1, colours_.muted);
+        drawCentered(
+            target, command,
+            RemoteControlLayout::Rect{112, 120, 174, 18},
+            2, colours_.ink);
+        captured = true;
+        break;
+      }
+
+      case Editor::LearningState::TimedOut:
+        heading = "CAPTURE TIMED OUT";
+        detail = "NO SIGNAL RECEIVED";
+        break;
+
+      case Editor::LearningState::NoValidFrame:
+        heading = "NO VALID NEC FRAME";
+        detail = "TRY AGAIN OR CANCEL";
+        break;
+
+      case Editor::LearningState::Error:
+        heading = "RECEIVER ERROR";
+        detail = "CHECK RECEIVER WIRING";
+        break;
+
+      case Editor::LearningState::Unconfigured:
+        heading = "RECEIVER NOT CONFIGURED";
+        detail = "SET THE INPUT GPIO FIRST";
+        break;
+
+      case Editor::LearningState::Idle:
+      default:
+        break;
+    }
+
+    drawCentered(
+        target, heading,
+        RemoteControlLayout::Rect{12, 53, displayManager_.width() - 24, 22},
+        1, colours_.ink);
+
+    if (!captured && state != Editor::LearningState::Listening) {
+      drawCentered(
+          target, detail,
+          RemoteControlLayout::Rect{12, 94, displayManager_.width() - 24, 20},
+          1, colours_.muted);
+    }
+
+    const bool canRetry =
+        state != Editor::LearningState::Listening &&
+        state != Editor::LearningState::Unconfigured;
+
+    drawButton(
+        target, "USE",
+        Editor::LearningUseLeft, Editor::LearningActionTop,
+        Editor::LearningActionWidth, Editor::LearningActionHeight,
+        true, !captured);
+    drawButton(
+        target, state == Editor::LearningState::Listening ? "WAIT" : "RETRY",
+        Editor::LearningRetryLeft, Editor::LearningActionTop,
+        Editor::LearningActionWidth, Editor::LearningActionHeight,
+        false, !canRetry);
+    drawButton(
+        target, "CANCEL",
+        Editor::LearningCancelLeft, Editor::LearningActionTop,
+        Editor::LearningActionWidth, Editor::LearningActionHeight);
   }
 
   template <typename Editor>
