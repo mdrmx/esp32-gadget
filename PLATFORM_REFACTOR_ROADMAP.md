@@ -31,7 +31,7 @@ The ESP32 Gadget is the user's portable personal controller — a **skeleton key
 
 The Raspberry Pi Home Portal is a separate, stationary, household-facing gateway to the user's home systems. It provides the shared family touchscreen interface and home-scoped device integrations. It does not own, supervise or define the limits of the ESP32 Gadget and must not acquire access to the gadget's private domain by default.
 
-The Home Portal is being prepared on a Raspberry Pi 3B+ with the official Raspberry Pi touchscreen attached. The user already owns this Pi and the CC1101 radio module and is imaging an OS to an SD card. The first Home Portal device integration is the existing thermostat/boiler RF system through the CC1101 attached to the Pi. The exact OS image, target thermostat/receiver model, RF frequency and protocol remain to be confirmed during bring-up.
+The Home Portal is being prepared on a Raspberry Pi 3B+ with the official Raspberry Pi touchscreen attached. The user already owns this Pi and the CC1101 radio module. The last recorded preparation state was imaging an OS to an SD card; the current first-boot state is to be confirmed. The first Home Portal device integration is the existing thermostat/boiler RF system through the CC1101 attached to the Pi. The exact OS image, target thermostat/receiver model, RF frequency and protocol remain to be confirmed during bring-up.
 
 The connected ecosystem supports multiple valid routes: direct gadget-to-device communication where suitable, and gateway-mediated control where a stationary integration is needed. The Home Portal is the household gateway to home things, not a universal intermediary for every device and not a parent system for the personal gadget.
 
@@ -291,7 +291,7 @@ The platform architecture now spans two related but separately scoped systems:
 - **ESP32 Gadget:** the user's portable personal skeleton key and primary personal controller. It can access authorised capabilities directly or through gateways and remains independent of the Home Portal.
 - **Raspberry Pi Home Portal:** the stationary, household-facing gateway to home systems. It owns home-scoped adapters and the shared family interface; it is not the authority over the gadget or its private domain.
 
-The initial Home Portal integration is boiler/thermostat control through a CC1101 attached to the user's Raspberry Pi 3B+. The Pi, official touchscreen and CC1101 are already owned; OS imaging is in progress. The Home Portal must support direct device routes where appropriate, authenticated capability-level access, truthful command outcomes and independent operation when either controller is absent.
+The initial Home Portal integration is boiler/thermostat control through a CC1101 attached to the user's Raspberry Pi 3B+. The Pi, official touchscreen and CC1101 are already owned. The last recorded preparation state was OS imaging to an SD card; the current first-boot state is to be confirmed. The Home Portal must support direct device routes where appropriate, authenticated capability-level access, truthful command outcomes and independent operation when either controller is absent.
 
 The phrase "public-facing" means household-facing, not public-internet-facing. Remote access is a separate future security decision. The detailed architecture and acceptance boundaries are recorded in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md).
 
@@ -605,7 +605,7 @@ This completes the explicit Weather/Remote lifecycle specialisation.
 
 **Merge:** [PR #73 — Integrate persisted Remote presets into the running app](https://github.com/mdrmx/esp32-gadget/pull/73), merged into `main` on 2026-12-01 at `a80d73def53663e87255045c94700e169cdc45a1`. Final PR head: `81efe6c699c12e5761ed27c06cc23de42da262c4`.
 
-- [x] Compose `PreferencesRemotePresetStorage`, `RemotePresetStore` and `RemotePresetRuntime` in the sketch.
+- [x] In PR #73, initially compose `PreferencesRemotePresetStorage`, `RemotePresetStore` and `RemotePresetRuntime` in the sketch; PR #76 subsequently moves the store/runtime/editor ownership into `RemoteControlApp`.
 - [x] On an empty store, persist a factory `Default` preset from the existing 15-command NEC catalogue; on later boots, load the persisted active preset.
 - [x] Resolve each logical Remote button through the active preset and transmit its stored NEC address/value through the platform-owned `IRTransceiverService`.
 - [x] Pass active-preset labels into both full and incremental renderer paths; retain catalogue labels for empty custom labels.
@@ -614,7 +614,7 @@ This completes the explicit Weather/Remote lifecycle specialisation.
 - [x] Pass all seven strict C++11 host runners in both the final PR workflow [run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793) and push workflow [run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798).
 - [x] User-confirmed device validation: after a reboot, startup again reported `[IR] Active preset 'Default' ready (15 commands)`; all 15 Remote commands were tested and each operated the TV as intended. The supplied serial log does not carry a source SHA, so it cannot independently identify the exact binary.
 
-The preset store and runtime are complete. The next active code slice is the user-facing preset editor and its save-current/save-as-new/discard flows. Decoded NEC learning/capture remains separate and explicitly user-enabled; periodic receiver sampling remains disabled because it previously interfered with touch.
+The PR #73 runtime was an intermediate composition: the subsequent PR #76 moves `RemotePresetStore`, `RemotePresetRuntime` and `RemotePresetEditor` into `RemoteControlApp`. The user-facing editor and its SAVE / SAVE AS / DISCARD / confirmed DELETE flows are complete in PR #74, and bounded decoded NEC learning/capture is complete in PR #75. Normal operation remains transmit-only; periodic receiver sampling remains disabled because it previously interfered with touch.
 
 #### Location work — retained and paused
 
@@ -683,7 +683,7 @@ This phase establishes the stationary, household-facing Home Portal and integrat
 - Raspberry Pi 3B+ — already owned.
 - Official Raspberry Pi touchscreen — attached to the Pi.
 - CC1101 radio module — already owned.
-- An operating-system image is currently being prepared on an SD card. The selected OS and version are not yet recorded.
+- The last recorded preparation state was writing an operating-system image to an SD card. The selected OS/version and current first-boot state remain to be confirmed.
 - The Pi is intended to be located beside the thermostat / heating controls, with the CC1101 and appropriate antenna connected locally.
 
 **Product boundary:** the ESP32 Gadget remains the user's portable personal skeleton key and primary personal controller. The Home Portal is a separate household-facing gateway to home systems. The Pi does not own or govern the gadget's personal domain. Family-facing permissions expose home capabilities only. See [Personal Gadget and Home Portal Architecture](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md).
@@ -919,7 +919,7 @@ PR #75 — [Add bounded, user-enabled NEC learning to Remote Control](https://gi
 
 The full decision is recorded in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md).
 
-**Confirmed Home Portal hardware/preparation:** the user already owns a Raspberry Pi 3B+, its official Raspberry Pi touchscreen is attached, and the CC1101 module is already available. The user is currently imaging an operating-system image to an SD card; the exact OS/version and completed first-boot state are not yet recorded. The Pi is intended to sit beside the thermostat/heating receiver.
+**Confirmed Home Portal hardware/preparation:** the user already owns a Raspberry Pi 3B+, its official Raspberry Pi touchscreen is attached, and the CC1101 module is already available. The last recorded preparation state was imaging an operating-system image to an SD card; the exact OS/version and current first-boot state remain to be confirmed. The Pi is intended to sit beside the thermostat/heating receiver.
 
 **Current agreed implementation order:**
 

@@ -8,7 +8,7 @@
 
 The ESP32 Gadget is the user's portable personal skeleton key and primary personal controller. The Raspberry Pi Home Portal is a separate household-facing gateway to home systems, using its attached official touchscreen as the shared family interface. The Portal is home-scoped; it does not own or govern the gadget's personal domain. Device communication may be direct from the gadget or gateway-mediated through the Pi where a home-specific adapter is required.
 
-The Pi 3B+, official Raspberry Pi touchscreen and CC1101 module are already owned; OS imaging is in progress. The first Home Portal device integration is the existing boiler/thermostat radio system through the CC1101 attached to the Pi. See [Personal Gadget and Home Portal Architecture](PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md) for the complete authority, security, routing and resilience decision.
+The Pi 3B+, official Raspberry Pi touchscreen and CC1101 module are already owned. The last recorded preparation state was OS imaging to an SD card; the current first-boot state must be confirmed. The first Home Portal device integration is the existing boiler/thermostat radio system through the CC1101 attached to the Pi. See [Personal Gadget and Home Portal Architecture](PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md) for the complete authority, security, routing and resilience decision.
 
 ## Ownership
 

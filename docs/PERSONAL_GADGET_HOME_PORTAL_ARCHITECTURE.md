@@ -31,7 +31,7 @@ The gadget is the user's personal controller. The Home Portal is not its parent 
 
 ### 2.2 Raspberry Pi Home Portal — household-facing home gateway
 
-The Home Portal is a stationary Raspberry Pi 3B+ with the official Raspberry Pi touchscreen attached. The user already owns the Pi and CC1101 radio module and is currently preparing an operating-system image on an SD card. The exact operating-system image and the completed first-boot configuration are not yet recorded.
+The Home Portal is a stationary Raspberry Pi 3B+ with the official Raspberry Pi touchscreen attached. The user already owns the Pi and CC1101 radio module. The last recorded preparation state was writing an operating-system image to an SD card; the current first-boot state is not confirmed here.
 
 The Home Portal is the shared, household-facing interface and integration point for the home environment.
 
@@ -178,7 +178,7 @@ The first real home-device integration is the existing thermostat / boiler radio
 - Raspberry Pi 3B+.
 - Official Raspberry Pi touchscreen attached to the Pi.
 - CC1101 radio module.
-- The Pi operating-system image is being prepared on an SD card.
+- The last recorded Pi preparation state was writing an operating-system image to an SD card; confirm the current first-boot state and exact OS/version during bring-up.
 
 The exact operating-system image, CC1101 breakout revision, crystal frequency, antenna variant and completed wiring must be recorded during bring-up.
 
@@ -255,14 +255,13 @@ Broader RF exploration — additional devices, sensor networking, generic sub-GH
 7. **Explicit capability permissions:** household and personal access are separate and intentional.
 8. **Truthful state:** accepted, transmitted, acknowledged and confirmed are distinct outcomes.
 9. **Safety preservation:** integrating controls must not bypass manufacturer safety arrangements.
-10. **Incremental delivery:** complete and validate the ESP32 application-ownership boundary before starting the Home Portal workstream; then implement the Pi foundation and boiler as its first device integration.
+10. **Incremental delivery:** the ESP32 Remote Control application-ownership boundary is complete and validated. The next implementation workstream is the Home Portal foundation and its first boiler/thermostat device integration.
 
 ## 10. Current agreed implementation order
 
-1. Complete the remaining ESP32 application-ownership boundary work.
-2. Build the Raspberry Pi Home Portal and integrate the CC1101 boiler gateway as its first real device integration. The Pi 3B+, official touchscreen and CC1101 are already owned; OS imaging is in progress.
-3. Resume GNSS, NFC and integrated IR hardware work as the selected modules are purchased and available. Their exact implementation order can be adjusted to hardware availability.
-4. Resume Maps only after GNSS integration and map-data decisions.
-5. Keep cellular and broader RF / audio expansion as separate future decisions.
+1. Build the Raspberry Pi Home Portal and integrate the CC1101 boiler gateway as its first real device integration. The ESP32 Remote Control application-ownership boundary is complete; Phase 1 remains in progress for broader module-structure and memory follow-ups.
+2. Resume GNSS, NFC and integrated IR hardware work as the selected modules are purchased and available. Their exact implementation order can be adjusted to hardware availability.
+3. Resume Maps only after GNSS integration and map-data decisions.
+4. Keep cellular and broader RF / audio expansion as separate future decisions.
 
 This order does not start a generic RF test phase ahead of the boiler integration. The first radio work is specifically scoped to the existing boiler/thermostat system and is part of the Home Portal workstream.
