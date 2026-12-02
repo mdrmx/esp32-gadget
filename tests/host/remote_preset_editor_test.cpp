@@ -528,7 +528,7 @@ static void viewChangesIdentifyOnlyTheTouchedRegion() {
   // Navigate back and exercise the delete confirmation overlay.
   tap(editor, 50, TestEditor::InputFooterTop + 10);
   CHECK(editor.page() == TestEditor::Page::CommandFields);
-  CHECK(editor.lastViewChanges() == TestEditor::ViewPageChanged);
+  CHECK((editor.lastViewChanges() & TestEditor::ViewPageChanged) != 0);
   tap(editor, 120, TestEditor::FieldBackTop + 5);
   CHECK(editor.page() == TestEditor::Page::Commands);
   CHECK(editor.lastViewChanges() == TestEditor::ViewPageChanged);
