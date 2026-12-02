@@ -5,23 +5,29 @@
 
 #include "../Application.h"
 #include "../../services/RemoteCommandCatalog.h"
+#include "../../services/RemotePresetStore.h"
+#include "../../services/RemotePresetRuntime.h"
+#include "../../services/RemotePresetEditor.h"
 #include "RemoteControlLayout.h"
 
-// Event-driven Remote Control application. It borrows the platform's IR
-// sender, clock and drawing services and owns only its interaction state.
+// Remote Control owns its complete application domain: preset store, active
+// preset runtime, editor/draft state and foreground interaction. It borrows
+// platform storage and IR capture hardware and receives narrow send/draw hooks.
+template <typename Storage, typename LearningService>
 class RemoteControlApp : public Application {
  public:
-  enum : uint8_t {
-    NoCommand = 0xFF
-  };
+  typedef RemotePresetStore<Storage> PresetStore;
+  typedef RemotePresetRuntime<PresetStore> PresetRuntime;
+  typedef RemotePresetEditor<
+      PresetStore, PresetRuntime, LearningService> PresetEditor;
+  typedef typename PresetStore::Status PresetStatus;
 
-  enum {
-    ButtonHighlightDurationMs = 120
-  };
+  enum : uint8_t { NoCommand = 0xFF };
+  enum { ButtonHighlightDurationMs = 120 };
 
   struct Hooks {
-    bool (*serviceReady)();
-    bool (*sendCommand)(uint8_t commandIndex);
+    bool (*transmitterReady)();
+    bool (*sendNEC)(uint16_t address, uint16_t command);
     uint32_t (*millisNow)();
     void (*draw)(
         uint8_t highlightedCommandIndex,
@@ -29,29 +35,26 @@ class RemoteControlApp : public Application {
         bool fullRedraw,
         uint8_t previousCommandIndex,
         bool hadPreviousHighlight);
-    bool (*editorIsOpen)();
-    bool (*openEditor)();
-    bool (*handleEditorTap)(
-        int x, int y, int displayWidth, int displayHeight);
-    void (*drawEditor)();
-    void (*updateEditor)();
-    void (*discardEditor)();
+    void (*drawPresetEditor)(PresetEditor& editor);
+    void (*updatePresetEditor)(PresetEditor& editor);
+    void (*presetStatusChanged)(uint8_t status, const char* activeName);
 
     Hooks()
-        : serviceReady(nullptr),
-          sendCommand(nullptr),
+        : transmitterReady(nullptr),
+          sendNEC(nullptr),
           millisNow(nullptr),
           draw(nullptr),
-          editorIsOpen(nullptr),
-          openEditor(nullptr),
-          handleEditorTap(nullptr),
-          drawEditor(nullptr),
-          updateEditor(nullptr),
-          discardEditor(nullptr) {}
+          drawPresetEditor(nullptr),
+          updatePresetEditor(nullptr),
+          presetStatusChanged(nullptr) {}
   };
 
-  RemoteControlApp()
+  RemoteControlApp(Storage& storage, LearningService& learning)
       : hooks_(),
+        presetStore_(storage),
+        presetRuntime_(presetStore_),
+        presetEditor_(presetStore_, presetRuntime_, learning),
+        presetStatus_(PresetStatus::NotReady),
         configured_(false),
         hasStarted_(false),
         active_(false),
@@ -66,19 +69,14 @@ class RemoteControlApp : public Application {
         touchStartX_(0),
         touchStartY_(0) {}
 
-  const char* id() const override {
-    return "remote";
-  }
+  const char* id() const override { return "remote"; }
 
   bool configure(const Hooks& hooks) {
-    if (active_ || hooks.serviceReady == nullptr ||
-        hooks.sendCommand == nullptr || hooks.millisNow == nullptr ||
-        hooks.draw == nullptr || hooks.editorIsOpen == nullptr ||
-        hooks.openEditor == nullptr ||
-        hooks.handleEditorTap == nullptr ||
-        hooks.drawEditor == nullptr ||
-        hooks.updateEditor == nullptr ||
-        hooks.discardEditor == nullptr) {
+    if (active_ || hooks.transmitterReady == nullptr ||
+        hooks.sendNEC == nullptr || hooks.millisNow == nullptr ||
+        hooks.draw == nullptr || hooks.drawPresetEditor == nullptr ||
+        hooks.updatePresetEditor == nullptr ||
+        hooks.presetStatusChanged == nullptr) {
       return false;
     }
     hooks_ = hooks;
@@ -86,32 +84,25 @@ class RemoteControlApp : public Application {
     return true;
   }
 
-  // First activation marks the application as initialised. Later foreground
-  // entries must use resume(), not begin().
+  // Preset storage is initialised when Remote first enters the foreground,
+  // not by unrelated platform setup. Failed initialisation remains fail-closed.
   bool begin() override {
-    if (active_ || hasStarted_ || !configured_) {
-      return false;
-    }
-
+    if (active_ || hasStarted_ || !configured_) return false;
+    initialisePresetRuntime();
     hasStarted_ = true;
     enterForeground();
     return true;
   }
 
-  // Re-entry restores the fixed remote layout while retaining command history.
-  // Any contact/highlight from before suspension is intentionally discarded.
+  // A failed storage read may be retried on a later visit. A healthy runtime
+  // and its active preset snapshot are retained across normal app suspension.
   bool resume() override {
-    if (active_ || !hasStarted_ || !configured_) {
-      return false;
-    }
-
+    if (active_ || !hasStarted_ || !configured_) return false;
+    initialisePresetRuntime();
     enterForeground();
     return true;
   }
 
-  // Owns the full touch-to-command gesture for this app. The platform
-  // delivers samples only after global gestures and overlays have had first
-  // refusal, so a Remote tap cannot interfere with launcher or Wi-Fi input.
   void handleInput(const ApplicationInputEvent& event) override {
     if (!active_) {
       touchActive_ = false;
@@ -134,36 +125,27 @@ class RemoteControlApp : public Application {
 
     if (touchActive_ && event.touchReleased) {
       if (!touchMoved_) {
-        handleTap(
-            touchStartX_,
-            touchStartY_,
-            event.displayWidth,
-            event.displayHeight);
+        handleTap(touchStartX_, touchStartY_,
+                  event.displayWidth, event.displayHeight);
       }
       touchActive_ = false;
       touchMoved_ = false;
     }
   }
 
-  // The platform manager calls update() once per loop. The press highlight is
-  // cleared here without blocking touch sampling or delaying other services.
   void update() override {
-    if (!active_) {
-      return;
-    }
-    if (hooks_.editorIsOpen()) {
-      hooks_.updateEditor();
-      return;
-    }
-    if (!highlightActive_) {
+    if (!active_) return;
+
+    if (presetEditor_.isOpen()) {
+      presetEditor_.update();
+      hooks_.updatePresetEditor(presetEditor_);
+      presetEditor_.clearViewChanges();
       return;
     }
 
+    if (!highlightActive_) return;
     const uint32_t now = hooks_.millisNow();
-    // Signed subtraction keeps the deadline check safe across millis() wrap.
-    if (static_cast<int32_t>(now - highlightUntilMs_) < 0) {
-      return;
-    }
+    if (static_cast<int32_t>(now - highlightUntilMs_) < 0) return;
 
     const uint8_t expiredCommandIndex = highlightedCommandIndex_;
     highlightedCommandIndex_ = NoCommand;
@@ -171,37 +153,27 @@ class RemoteControlApp : public Application {
     redraw(false, expiredCommandIndex, true);
   }
 
-  // Suspending Remote must never complete a partial tap or transmit a command.
-  // Last-command/result history is retained for the next foreground visit.
+  // Leaving Remote discards an unsaved draft and cancels active NEC capture.
+  // Persisted preset data and last-command/result history are retained.
   void suspend() override {
-    if (configured_ && hooks_.editorIsOpen()) {
-      hooks_.discardEditor();
-    }
+    if (presetEditor_.isOpen()) presetEditor_.discardAndClose();
     active_ = false;
     resetTransientInteraction();
   }
 
-  void end() override {
-    suspend();
-  }
+  void end() override { suspend(); }
 
-  // Executes a validated logical tap and starts the temporary visual press
-  // acknowledgement. The application input handler is the normal entry point.
-  bool handleTap(
-      int x,
-      int y,
-      int displayWidth,
-      int displayHeight) {
-    if (!active_) {
-      return false;
-    }
+  bool handleTap(int x, int y, int displayWidth, int displayHeight) {
+    if (!active_) return false;
 
-    if (hooks_.editorIsOpen()) {
-      (void)hooks_.handleEditorTap(
-          x, y, displayWidth, displayHeight);
-      if (hooks_.editorIsOpen()) {
-        hooks_.updateEditor();
+    if (presetEditor_.isOpen()) {
+      (void)presetEditor_.handleTap(x, y, displayWidth, displayHeight);
+      presetEditor_.update();
+      if (presetEditor_.isOpen()) {
+        hooks_.updatePresetEditor(presetEditor_);
+        presetEditor_.clearViewChanges();
       } else {
+        presetEditor_.clearViewChanges();
         redraw(true);
       }
       return true;
@@ -209,13 +181,11 @@ class RemoteControlApp : public Application {
 
     if (RemoteControlLayout::presetEditorHit(
             x, y, displayWidth, displayHeight)) {
-      // The editor is a separate UI mode. Clear transient press feedback so
-      // the timer cannot repaint a Remote button over the editor screen.
       highlightActive_ = false;
       highlightedCommandIndex_ = NoCommand;
       highlightUntilMs_ = 0;
-      if (hooks_.openEditor()) {
-        hooks_.drawEditor();
+      if (presetEditor_.open()) {
+        hooks_.drawPresetEditor(presetEditor_);
         return true;
       }
       return false;
@@ -232,58 +202,53 @@ class RemoteControlApp : public Application {
 
     hasLastCommand_ = true;
     lastCommandIndex_ = commandIndex;
+    RemoteCommand command = {};
     lastSendSucceeded_ =
-        hooks_.serviceReady() && hooks_.sendCommand(commandIndex);
+        hooks_.transmitterReady() &&
+        presetRuntime_.getCommand(commandIndex, command) &&
+        hooks_.sendNEC(command.address, command.command);
 
     highlightedCommandIndex_ = commandIndex;
     highlightActive_ = true;
     highlightUntilMs_ =
         hooks_.millisNow() + ButtonHighlightDurationMs;
-
     redraw(false, previousCommandIndex, hadPreviousHighlight);
     return true;
   }
 
-  // A platform overlay or screen operation may invalidate the whole display.
-  // Re-entry therefore has an explicit full-redraw path; ordinary taps and
-  // highlight expiry repaint only the affected button cells.
+  // Platform overlays can invalidate the display. Restore whichever Remote
+  // mode currently owns it: command grid or app-owned preset editor.
   void refreshDisplay() {
-    if (!active_) {
-      return;
-    }
-    if (hooks_.editorIsOpen()) {
-      hooks_.drawEditor();
+    if (!active_) return;
+    if (presetEditor_.isOpen()) {
+      hooks_.drawPresetEditor(presetEditor_);
     } else {
       redraw(true);
     }
   }
 
-  bool isActive() const {
-    return active_;
-  }
+  bool isActive() const { return active_; }
+  bool hasLastCommand() const { return hasLastCommand_; }
+  uint8_t lastCommandIndex() const { return lastCommandIndex_; }
+  bool lastSendSucceeded() const { return lastSendSucceeded_; }
+  bool isHighlightActive() const { return highlightActive_; }
+  uint8_t highlightedCommandIndex() const { return highlightedCommandIndex_; }
 
-  bool hasLastCommand() const {
-    return hasLastCommand_;
+  bool presetsReady() const { return presetRuntime_.isReady(); }
+  PresetStatus presetStatus() const { return presetStatus_; }
+  const char* activePresetName() const { return presetRuntime_.activeName(); }
+  const char* commandLabel(uint8_t commandIndex) const {
+    return presetRuntime_.labelAt(commandIndex);
   }
-
-  uint8_t lastCommandIndex() const {
-    return lastCommandIndex_;
-  }
-
-  bool lastSendSucceeded() const {
-    return lastSendSucceeded_;
-  }
-
-  bool isHighlightActive() const {
-    return highlightActive_;
-  }
-
-  uint8_t highlightedCommandIndex() const {
-    return highlightedCommandIndex_;
-  }
+  PresetEditor& presetEditor() { return presetEditor_; }
+  const PresetEditor& presetEditor() const { return presetEditor_; }
 
  private:
   Hooks hooks_;
+  PresetStore presetStore_;
+  PresetRuntime presetRuntime_;
+  PresetEditor presetEditor_;
+  PresetStatus presetStatus_;
   bool configured_;
   bool hasStarted_;
   bool active_;
@@ -297,6 +262,13 @@ class RemoteControlApp : public Application {
   bool touchMoved_;
   int16_t touchStartX_;
   int16_t touchStartY_;
+
+  void initialisePresetRuntime() {
+    if (presetRuntime_.isReady()) return;
+    presetStatus_ = presetRuntime_.begin();
+    hooks_.presetStatusChanged(
+        static_cast<uint8_t>(presetStatus_), presetRuntime_.activeName());
+  }
 
   void resetTransientInteraction() {
     touchActive_ = false;

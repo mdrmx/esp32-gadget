@@ -1,6 +1,25 @@
 #!/usr/bin/env sh
 set -eu
 
+# Remote preset domain state belongs to RemoteControlApp. The platform sketch
+# may own the Preferences adapter and physical IR services, but not the app's
+# store, active-preset runtime or editor controller.
+if grep -Eq 'RemotePreset(Store|Runtime|Editor)<|remotePreset(Store|Runtime|Editor)([[:space:]]|;|\()' \
+    "$ROOT_DIR/weatherDashboard.ino"; then
+  echo "FAIL: Remote preset state/controllers must be owned by RemoteControlApp"
+  exit 1
+fi
+if ! grep -Fq 'PresetStore presetStore_' \
+    "$ROOT_DIR/src/apps/remote/RemoteControlApp.h" || \
+    ! grep -Fq 'PresetRuntime presetRuntime_' \
+    "$ROOT_DIR/src/apps/remote/RemoteControlApp.h" || \
+    ! grep -Fq 'PresetEditor presetEditor_' \
+    "$ROOT_DIR/src/apps/remote/RemoteControlApp.h"; then
+  echo "FAIL: RemoteControlApp must own its preset store, runtime and editor"
+  exit 1
+fi
+
+
 ROOT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 BUILD_DIR=$(mktemp -d "${TMPDIR:-/tmp}/remote-control-app.XXXXXX")
 
