@@ -9,7 +9,7 @@ trap 'exit 1' HUP INT TERM
 
 CXX="${CXX:-g++}"
 "$CXX" -std=c++11 -Wall -Wextra -Werror -pedantic -DNDEBUG \
-  -I"$ROOT_DIR/tests/host/stubs" \
+  -I"$ROOT_DIR/tests/host/ir_capture_stubs" \
   -I"$ROOT_DIR" \
   "$ROOT_DIR/tests/host/ir_nec_capture_service_test.cpp" \
   "$ROOT_DIR/src/services/IRNecCaptureService.cpp" \
