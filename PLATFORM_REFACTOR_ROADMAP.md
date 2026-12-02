@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.58  
-**Last reviewed:** 2026-12-01  
+**Version:** 5.59  
+**Last reviewed:** 2026-12-02  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 audit/build baseline is complete, with follow-up measurements and fault-path checks retained. Phase 1 foundations and renderer extractions are substantially delivered but broader structural cleanup remains in progress. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, P1 global location coordination, Weather and Remote Control app ownership, foreground input dispatch, Weather input ownership, explicit Weather/Remote lifecycle policies, and the Remote preset store/runtime are merged into `main` (PRs #62–#73). PR #73 is merged at `a80d73def53663e87255045c94700e169cdc45a1`; both PR and push strict C++11 workflows passed all seven host runners on final head `81efe6c699c12e5761ed27c06cc23de42da262c4` ([PR run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793), [push run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798)). The user confirmed that the persisted `Default` preset reloads after reboot and all 15 Remote commands operate the TV. The next Phase 4 slice is the user-facing preset editor and save-current/save-as-new/discard workflow; explicit NEC capture/learning follows separately and must not reintroduce continuous receiver sampling. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending GNSS hardware. Phase 5 cellular awaits hardware and network/power decisions; Phase 6 Maps is not started.
+**Current roadmap status:** Phase 0 audit/build baseline is complete, with follow-up measurements and fault-path checks retained. Phase 1 foundations and renderer extractions are substantially delivered but broader structural cleanup remains in progress. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, P1 global location coordination, Weather and Remote Control app ownership, foreground input dispatch, Weather input ownership, explicit Weather/Remote lifecycle policies, Remote preset storage/runtime and the touchscreen preset editor are merged into `main` (PRs #62–#74). PR #74 merged at `4d179d7d97651ef8558f70d10ad104e716b76845`; the user confirmed the Remote settings/preset UI, delete confirmation, incremental redraw fix and final regression tests. The next implementation slice is Phase 5 IR Remote MVP completion: explicitly user-started, bounded decoded NEC learning using the ESP32-S3 RMT RX path. The decoder, capture service, editor flow and ten strict C++11 host runners are implemented on `phase5/01-bounded-nec-learning` (current host workflow run [46861897475](https://github.com/mdrmx/esp32-gadget/actions/runs/46861897475) passed all ten runners). The receive GPIO remains deliberately unset (`IR_RECEIVER_INPUT_PIN = -1`) until the receiver module and OUT wiring are confirmed; physical receive/touch coexistence validation remains outstanding. After IR MVP, the planned component sequence is Phase 6 NFC reader/writer exploration using the Velleman VMA405, then Phase 7 controlled 433 MHz RF testing using the CC1101. The VMA405 and CC1101 feature scopes are intentionally left for clarification after the preceding phase. GNSS remains pending arrival of its hardware. Cellular integration is deferred, and Maps remains paused pending GNSS and a later scope decision.
 
 ---
 
@@ -506,7 +506,7 @@ The user confirmed host runner, Arduino Verify, upload/hash verification and ful
 
 ### Phase 4 — Application Manager, launcher and shared platform services
 
-**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Weather and Remote Control app ownership, foreground input dispatch, Weather input ownership, explicit Weather/Remote suspend/resume specialisation and persistent Remote presets/runtime are merged into `main` (PRs #62–#73). PR #73 merged at `a80d73def53663e87255045c94700e169cdc45a1`; all seven strict C++11 host runners passed in both [PR workflow run 46767962793](https://github.com/mdrmx/esp32-gadget/actions/runs/46767962793) and [push workflow run 46767973798](https://github.com/mdrmx/esp32-gadget/actions/runs/46767973798) on head `81efe6c699c12e5761ed27c06cc23de42da262c4`. The user confirmed NVS persistence across reboot and successful transmission from all 15 Remote controls. Next: implement the user-facing preset editor; keep explicit NEC learning/capture as a later, separate mode. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending the GNSS module.
+**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Weather and Remote Control app ownership, foreground input dispatch, Weather input ownership, explicit Weather/Remote suspend/resume specialisation, persistent Remote presets/runtime and the user-facing Remote preset editor are merged into `main` (PRs #62–#74). PR #74 merged at `4d179d7d97651ef8558f70d10ad104e716b76845`. The user confirmed all 15 Remote commands, preset UI, deletion confirmation, persistence and incremental redraw behaviour. Phase 4's agreed Remote application functionality is complete; the remaining decoded NEC learning slice is tracked separately as Phase 5 IR Remote MVP completion. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending GNSS hardware.
 
 #### Completed platform/application foundations
 
@@ -607,11 +607,84 @@ See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md) for th
 - [x] Specialise suspend/resume behaviour for Weather and Remote Control in merged PR #71; both apps now define explicit first-start, resume and suspend policies.
 - [x] Implement the Remote presets foundation in merged PR #72: bounded named presets, 15 NEC mappings per preset, optional custom labels and a platform-neutral versioned/CRC32 NVS store.
 - [x] Integrate persisted presets into the running app in merged PR #73: first-boot Default creation, active-preset loading, mapped transmissions, dynamic labels and fail-closed storage handling. User-confirmed reboot persistence and all 15 command transmissions.
-- [ ] Implement the user-facing preset editor and save-current/save-as-new/discard flows. Add NEC learning only behind an explicit user-enabled capture mode; do not re-enable periodic receiver sampling, which previously interfered with touch. Raw timing learning, extra protocols, combined receive/transmit and repeat/hold remain later work.
+- [x] Complete the user-facing Remote preset list/editor in merged PR #74: SETTINGS entry point, label/NEC mapping edits, SAVE, SAVE AS, DISCARD, confirmed DELETE, final-preset protection, active-preset fallback and incremental redraw.
+- [x] Keep the normal Remote app transmit-only and do not start the periodic IR receiver sampler; the separate Phase 5 learning service uses explicitly started RMT RX capture.
+- [ ] Complete physical decoded NEC learning validation in Phase 5. Raw timing learning, extra protocols, combined receive/transmit and repeat/hold remain outside the IR MVP.
 
-### Phase 5 — Cellular integration
+### Phase 5 — IR Remote MVP completion: decoded NEC learning
 
-**Status: NOT STARTED — HARDWARE NOT YET PURCHASED**
+**Status: IN PROGRESS — HOST IMPLEMENTATION COMPLETE; RECEIVER GPIO AND PHYSICAL VALIDATION PENDING**
+
+The existing Remote application already sends the 15 captured NEC commands, persists editable presets and provides the complete preset UI. This phase adds the final minimum user-facing capability: learn one decoded NEC command from an existing remote and assign it to the currently selected button.
+
+**Implemented on `phase5/01-bounded-nec-learning`:**
+
+- [x] Add a platform-neutral NEC frame decoder for standard and extended 32-bit NEC frames.
+- [x] Validate command/inverse bytes and reject malformed or truncated frames. Repeat frames are recognised but never accepted as a new mapping.
+- [x] Add a bounded ESP32-S3 RMT RX capture service. Reception starts only after the user taps LEARN; no receiver is started at boot and no periodic IRremote receiver sampler is reintroduced.
+- [x] Bound each capture session to 8 seconds, with at most four malformed complete-frame attempts. Empty receive windows and valid NEC repeats do not consume the malformed-frame budget. Success, timeout, error and cancel release the RMT channel.
+- [x] Add a LEARN page to the existing per-button editor, with listening, captured, timeout, invalid-frame, receiver-error and unconfigured states.
+- [x] Show the decoded address and command for review. USE copies the values into the editor's unsaved working copy; the existing SAVE action remains required to persist them. RETRY and CANCEL are available where appropriate.
+- [x] Add strict C++11 host tests for the decoder, capture-service lifecycle, bounded timeout/attempt semantics and editor integration. Ten host runners passed on final implementation head `f7b959d39db2172ea24cf834b068ed80d4d92c41` in [workflow run 46861897475](https://github.com/mdrmx/esp32-gadget/actions/runs/46861897475).
+
+**Hardware and acceptance still required:**
+
+- [ ] Confirm the exact demodulating IR receiver module and the ESP32-S3 GPIO connected to its OUT pin.
+- [ ] Set `IR_RECEIVER_INPUT_PIN` in `src/hardware/IRHardwareConfig.h`. It intentionally remains `-1`, which disables receive capture rather than assuming a pin that might conflict with the display or touch wiring.
+- [ ] Run Arduino IDE Verify and upload on the Waveshare ESP32-S3 after the receive pin is configured.
+- [ ] Verify learning starts only after LEARN is tapped; one valid NEC frame is decoded and previewed; USE changes only the working copy; SAVE persists it; DISCARD leaves the stored mapping untouched.
+- [ ] Verify timeout, repeat frames, malformed/unsupported signals, retry and cancel all return safely to the editor and release the RMT resource.
+- [ ] Verify normal touch, the existing 15 transmit commands, preset editing and display redraw remain unaffected while learning is idle and during a capture session.
+
+Do not add raw timing capture, arbitrary protocol decoding, continuous receive, combined receive/transmit or repeat/hold behaviour to this MVP. Those are separate future decisions.
+
+### Phase 6 — NFC card/tag reader and writer foundation
+
+**Status: PLANNED — HARDWARE AVAILABLE; SCOPE TO BE CLARIFIED AFTER PHASE 5**
+
+Initial hardware is the Velleman VMA405 RFID/NFC reader/writer. Velleman's current replacement listing identifies the related WPI405 module as MFRC522-based, 13.56 MHz, SPI, 3.3 V and MIFARE-card compatible; confirm that the user's exact VMA405 board revision matches before fixing pin assignments or library choice. See the [Velleman replacement product listing](https://www.velleman.co.uk/contents/en-uk/p938_Velleman_RFID_Read_Write_Module_%28with_2_tags%29.html).
+
+**Initial investigation only; clarify the final feature scope after IR MVP:**
+
+- [ ] Confirm the VMA405 board revision, controller marking, supply/logic requirements, pinout and included tag types.
+- [ ] Establish an SPI hardware boundary and decide which pins/chip-select/reset lines can be used without disturbing the display, touch or existing peripherals.
+- [ ] Verify reliable tag detection and UID reading.
+- [ ] Identify supported card/tag families and memory layout before designing data formats.
+- [ ] Test authenticated read/write on a sacrificial test tag, with explicit protection against overwriting manufacturer data or unrelated sectors.
+- [ ] Decide the first user-facing NFC utility and its storage/security model.
+- [ ] Add isolated host tests for any platform-neutral card/tag data handling and physical tests for the reader/writer adapter.
+
+Do not assume generic NFC compatibility from the product name: scope the first implementation to the exact supported card family and the supplied VMA405 hardware.
+
+### Phase 7 — 433 MHz RF test implementation
+
+**Status: PLANNED — CC1101 MODULE AVAILABLE; SCOPE TO BE CLARIFIED AFTER PHASE 6**
+
+The proposed hardware is a CC1101 sub-1 GHz transceiver module with a stubby antenna. TI documents CC1101 as an SPI-controlled transceiver whose supported tunable bands include 300–348 MHz, 387–464 MHz and 779–928 MHz, including the 433 MHz band; modulation options include OOK/ASK and FSK variants. See the [TI CC1101 product page](https://www.ti.com/product/CC1101) and [CC1101 datasheet](https://www.ti.com/lit/ds/symlink/cc1101.pdf).
+
+**Initial investigation only; clarify the final feature scope after NFC:**
+
+- [ ] Confirm the exact CC1101 breakout, crystal frequency, antenna and board voltage/logic compatibility with the ESP32-S3.
+- [ ] Establish SPI, chip-select, GDO and antenna connections without conflicting with existing display/touch hardware.
+- [ ] Verify chip identity, register access, frequency configuration and receive/transmit state control.
+- [ ] Begin with controlled 433 MHz receive tests: noise floor, carrier/signal presence and RSSI/LQI observations.
+- [ ] Determine modulation, data rate, bandwidth, packet framing and timing only from actual signals and test evidence.
+- [ ] Keep transmission disabled until the intended frequency, output power, antenna and duty-cycle use are checked against applicable UK requirements.
+- [ ] Decide whether the application is a receiver/test utility, a packet-radio experiment or a later protocol-specific remote; do not assume it is a generic 433 MHz decoder.
+
+### Deferred — Cellular integration (formerly Phase 5)
+
+**Status: DEFERRED — NOT PART OF THE NEXT IMPLEMENTATION SEQUENCE**
+
+The A7670E Cat-1 / GNSS HAT has been discussed as a candidate, but cellular integration is deferred while the IR, NFC and 433 MHz component foundations are developed. Revisit modem purchase, regional band support, networking mode, TLS, power delivery and battery suitability as a separate future planning decision.
+
+### Deferred — Maps / route-planning application
+
+**Status: NOT STARTED — DEPENDS ON A FUTURE GNSS AND MAP-DATA DECISION**
+
+The strategic direction discussed is an OpenStreetMap-based data foundation with a lightweight custom renderer designed for the small ESP32 display. Maps remains paused while GNSS hardware is pending and until map/routing/geocoding provider, licensing, data-cache, renderer and offline decisions are made.
+
+
 
 The A7670E Cat-1 / GNSS HAT has been discussed as a budget candidate, but it is not a final hardware decision. Confirm the exact board revision, modem variant, regional bands, interface and library support before implementation.
 
@@ -754,7 +827,7 @@ Recheck GitHub before acting. PR #73 is merged into `main` at `a80d73def53663e87
 
 **Paused location roadmap:** P1 shared snapshot/background one-shot is complete and retained. P2 consumer one-shot demand/tracking sessions, P3 GNSS provider integration and P4 Maps remain paused pending selection and availability of the GNSS module. Do not represent Wi-Fi/IP positioning as live navigation.
 
-**Later phases and standing follow-ups:** Phase 1's broader sketch/module-boundary cleanup remains in progress; Phase 2 TLS certificate verification, runtime heap/largest-block/PSRAM profiling and credential-at-rest encryption remain separate security/performance work; Phase 5 cellular integration is not started until modem hardware, bands, networking mode and safe power design are decided; Phase 6 Maps is not started and still needs map/routing/geocoding provider, licensing, data-cache, renderer and offline decisions. Recheck the live repository, open PRs and current hardware before selecting the next small slice.
+**Deferred phases and standing follow-ups:** Phase 1's broader sketch/module-boundary cleanup remains in progress; Phase 2 TLS certificate verification, runtime heap/largest-block/PSRAM profiling and credential-at-rest encryption remain separate security/performance work. GNSS provider integration remains paused until the receiver hardware arrives. Cellular is deferred. Maps remains paused pending GNSS plus map/routing/geocoding provider, licensing, data-cache, renderer and offline decisions. Recheck the live repository, open PRs and current hardware before selecting the next small slice.
 ### Completed P1 location coordination — historical implementation record
 
 The P1 work was developed on `phase4/05-platform-location-coordinator` and merged to `main` by PR #67 at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. The earlier sketch-owned Weather resolver was replaced by a platform-owned worker; the main loop publishes a shared latest-known snapshot, and Weather consumes it read-only. The source-order remains Google Wi-Fi positioning → IP geolocation → configured fallback; IP positioning remains coarse, not GNSS.
