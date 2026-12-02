@@ -74,6 +74,54 @@ class RemotePresetEditorRenderer {
     }
   }
 
+  template <typename Editor>
+  void updateAfterTap(Editor& editor, const String& clock) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr || !editor.isOpen()) {
+      return;
+    }
+
+    const uint8_t changes = editor.lastViewChanges();
+    if (changes == Editor::ViewUnchanged) {
+      return;
+    }
+
+    if ((changes & Editor::ViewPageChanged) != 0) {
+      draw(editor, clock);
+      return;
+    }
+
+    if ((changes & Editor::ViewConfirmationChanged) != 0) {
+      if (editor.deleteConfirmationOpen()) {
+        drawDeleteConfirmation(target, editor);
+      } else {
+        restoreCommandGridBehindConfirmation(target, editor);
+      }
+    }
+
+    if ((changes & Editor::ViewPresetSelectionChanged) != 0 &&
+        editor.page() == Editor::Page::PresetList) {
+      drawPresetListRow(target, editor, editor.previousSelectedPresetIndex());
+      drawPresetListRow(target, editor, editor.selectedPresetIndex());
+    }
+
+    if ((changes & Editor::ViewKeyboardChanged) != 0 &&
+        editor.page() == Editor::Page::TextInput) {
+      drawTextKeyboard(target, editor);
+      drawTextShiftButton(target, editor);
+    }
+
+    if ((changes & Editor::ViewInputChanged) != 0 &&
+        (editor.page() == Editor::Page::TextInput ||
+         editor.page() == Editor::Page::HexInput)) {
+      drawInputValueField(target, editor);
+    }
+
+    if ((changes & Editor::ViewStatusChanged) != 0) {
+      drawStatusForCurrentPage(target, editor);
+    }
+  }
+
  private:
   DisplayManager& displayManager_;
   HeaderRenderer& headerRenderer_;
@@ -142,6 +190,11 @@ class RemotePresetEditorRenderer {
   }
 
   void drawStatus(Arduino_GFX* target, const char* status, int y) const {
+    if (target == nullptr) {
+      return;
+    }
+    target->fillRect(
+        8, y, displayManager_.width() - 16, 16, colours_.background);
     if (status != nullptr && status[0] != '\0') {
       drawCentered(
           target, status,
@@ -153,28 +206,75 @@ class RemotePresetEditorRenderer {
   }
 
   template <typename Editor>
+  void drawStatusForCurrentPage(Arduino_GFX* target, Editor& editor) const {
+    switch (editor.page()) {
+      case Editor::Page::PresetList:
+        drawStatus(target, editor.statusText(), 186);
+        break;
+      case Editor::Page::Commands:
+        drawCommandStatus(target, editor.statusText());
+        break;
+      case Editor::Page::CommandFields:
+        drawStatus(target, editor.statusText(), 187);
+        break;
+      case Editor::Page::TextInput:
+      case Editor::Page::HexInput:
+        drawStatus(target, editor.statusText(), 82);
+        break;
+      case Editor::Page::Closed:
+      default:
+        break;
+    }
+  }
+
+  void drawCommandStatus(Arduino_GFX* target, const char* status) const {
+    const int statusLeft = 145;
+    const int statusTop = 39;
+    const int statusWidth = displayManager_.width() - statusLeft;
+    target->fillRect(
+        statusLeft, statusTop, statusWidth, 16, colours_.background);
+    if (status != nullptr && status[0] != '\0') {
+      drawCentered(
+          target, status,
+          RemoteControlLayout::Rect{
+            statusLeft, statusTop, statusWidth, 16
+          },
+          1, colours_.muted);
+    }
+  }
+
+  template <typename Editor>
+  void drawPresetListRow(
+      Arduino_GFX* target, Editor& editor, uint8_t index) const {
+    if (index >= editor.presetCount()) {
+      return;
+    }
+    typename Editor::Preset preset = {};
+    if (!editor.getPresetAt(index, preset)) {
+      return;
+    }
+    const int y = Editor::PresetListTop +
+        index * Editor::PresetListRowHeight;
+    const bool selected = index == editor.selectedPresetIndex();
+    const bool active = presetIsActive(editor, index);
+    target->fillRoundRect(
+        8, y, displayManager_.width() - 16, 30, 4,
+        selected ? colours_.selected : colours_.buttonFill);
+    target->drawRoundRect(
+        8, y, displayManager_.width() - 16, 30, 4, colours_.ink);
+    drawText(target, preset.name, 16, y + 11, 1, colours_.ink);
+    const char* tag = active ? "ACTIVE" : "SAVED";
+    RemoteControlLayout::Rect tagBounds = {
+      displayManager_.width() - 76, y + 4, 60, 22
+    };
+    drawCentered(target, tag, tagBounds, 1, colours_.ink);
+  }
+
+  template <typename Editor>
   void drawPresetList(Arduino_GFX* target, Editor& editor) const {
     drawText(target, "SAVED REMOTES", 10, 43, 1, colours_.ink);
     for (uint8_t index = 0; index < editor.presetCount(); ++index) {
-      typename Editor::Preset preset = {};
-      if (!editor.getPresetAt(index, preset)) {
-        continue;
-      }
-      const int y = Editor::PresetListTop +
-          index * Editor::PresetListRowHeight;
-      const bool selected = index == editor.selectedPresetIndex();
-      const bool active = presetIsActive(editor, index);
-      target->fillRoundRect(
-          8, y, displayManager_.width() - 16, 30, 4,
-          selected ? colours_.selected : colours_.buttonFill);
-      target->drawRoundRect(
-          8, y, displayManager_.width() - 16, 30, 4, colours_.ink);
-      drawText(target, preset.name, 16, y + 11, 1, colours_.ink);
-      const char* tag = active ? "ACTIVE" : "SAVED";
-      RemoteControlLayout::Rect tagBounds = {
-        displayManager_.width() - 76, y + 4, 60, 22
-      };
-      drawCentered(target, tag, tagBounds, 1, colours_.ink);
+      drawPresetListRow(target, editor, index);
     }
 
     drawStatus(target, editor.statusText(), 186);
@@ -195,21 +295,42 @@ class RemotePresetEditorRenderer {
   }
 
   template <typename Editor>
-  void drawCommandGrid(Arduino_GFX* target, Editor& editor) const {
-    const typename Editor::Preset& preset = editor.workingPreset();
-    const char* name = preset.name[0] != '\0'
-        ? preset.name
-        : "NEW PRESET";
-    // Keep the preset name and any save error on the header row above the
-    // 3x5 grid; status text must never overwrite the bottom command buttons.
-    drawText(target, name, 10, 42, 1, colours_.ink);
-    const char* status = editor.statusText();
-    if (status != nullptr && status[0] != '\\0') {
-      RemoteControlLayout::Rect statusBounds = {
-        145, 39, displayManager_.width() - 153, 16
-      };
-      drawCentered(target, status, statusBounds, 1, colours_.muted);
+  void drawCommandButton(
+      Arduino_GFX* target, Editor& editor, uint8_t index) const {
+    RemoteControlLayout::Rect bounds;
+    if (!RemoteControlLayout::buttonBounds(
+            index, displayManager_.width(), displayManager_.height(),
+            bounds)) {
+      return;
     }
+    target->fillRoundRect(
+        bounds.x, bounds.y, bounds.width, bounds.height, 5,
+        colours_.buttonFill);
+    target->drawRoundRect(
+        bounds.x, bounds.y, bounds.width, bounds.height, 5,
+        colours_.ink);
+    const typename Editor::Preset& preset = editor.workingPreset();
+    const char* label = preset.commands[index].label;
+    if (label[0] == '\0') {
+      const RemoteCommand* catalogue = RemoteCommandCatalog::get(index);
+      label = catalogue != nullptr ? catalogue->label : "";
+    }
+    RemoteControlLayout::Rect labelBounds = {
+      bounds.x + 2, bounds.y + 1, bounds.width - 4, bounds.height - 2
+    };
+    drawCentered(target, label, labelBounds, 1, colours_.ink);
+  }
+
+  template <typename Editor>
+  void restoreCommandGridBehindConfirmation(
+      Arduino_GFX* target, Editor& editor) const {
+    const int left = Editor::DeleteDialogLeft;
+    const int top = Editor::DeleteDialogTop;
+    const int right = left + Editor::DeleteDialogWidth;
+    const int bottom = top + Editor::DeleteDialogHeight;
+    target->fillRect(
+        left, top, Editor::DeleteDialogWidth, Editor::DeleteDialogHeight,
+        colours_.background);
 
     for (uint8_t index = 0; index < RemoteCommandCatalog::Count; ++index) {
       RemoteControlLayout::Rect bounds;
@@ -218,21 +339,28 @@ class RemotePresetEditorRenderer {
               bounds)) {
         continue;
       }
-      target->fillRoundRect(
-          bounds.x, bounds.y, bounds.width, bounds.height, 5,
-          colours_.buttonFill);
-      target->drawRoundRect(
-          bounds.x, bounds.y, bounds.width, bounds.height, 5,
-          colours_.ink);
-      const char* label = preset.commands[index].label;
-      if (label[0] == '\0') {
-        const RemoteCommand* catalogue = RemoteCommandCatalog::get(index);
-        label = catalogue != nullptr ? catalogue->label : "";
+      const bool intersects = bounds.x < right &&
+          bounds.x + bounds.width > left &&
+          bounds.y < bottom && bounds.y + bounds.height > top;
+      if (intersects) {
+        drawCommandButton(target, editor, index);
       }
-      RemoteControlLayout::Rect labelBounds = {
-        bounds.x + 2, bounds.y + 1, bounds.width - 4, bounds.height - 2
-      };
-      drawCentered(target, label, labelBounds, 1, colours_.ink);
+    }
+  }
+
+  template <typename Editor>
+  void drawCommandGrid(Arduino_GFX* target, Editor& editor) const {
+    const typename Editor::Preset& preset = editor.workingPreset();
+    const char* name = preset.name[0] != '\0'
+        ? preset.name
+        : "NEW PRESET";
+    // Keep the preset name and any save error on the header row above the
+    // 3x5 grid; status text must never overwrite the bottom command buttons.
+    drawText(target, name, 10, 42, 1, colours_.ink);
+    drawCommandStatus(target, editor.statusText());
+
+    for (uint8_t index = 0; index < RemoteCommandCatalog::Count; ++index) {
+      drawCommandButton(target, editor, index);
     }
 
     drawButton(
@@ -329,14 +457,16 @@ class RemotePresetEditorRenderer {
   }
 
   template <typename Editor>
-  void drawTextInput(Arduino_GFX* target, Editor& editor) const {
-    drawInputHeading(target, editor);
+  void drawInputValueField(Arduino_GFX* target, const Editor& editor) const {
     target->fillRoundRect(8, 57, displayManager_.width() - 16, 22, 4,
                           colours_.buttonFill);
     target->drawRoundRect(8, 57, displayManager_.width() - 16, 22, 4,
                           colours_.ink);
     drawText(target, editor.inputText(), 14, 64, 1, colours_.ink);
+  }
 
+  template <typename Editor>
+  void drawTextKeyboard(Arduino_GFX* target, const Editor& editor) const {
     static const char* alphaRows[] = {
       "1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm.,-"
     };
@@ -369,10 +499,18 @@ class RemotePresetEditorRenderer {
             1, colours_.ink);
       }
     }
+  }
 
+  template <typename Editor>
+  void drawTextShiftButton(Arduino_GFX* target, const Editor& editor) const {
     drawButton(
         target, editor.isShifted() ? "SHIFT*" : "SHIFT",
         8, Editor::TextFunctionTop, 60, Editor::TextFunctionHeight);
+  }
+
+  template <typename Editor>
+  void drawTextFunctionActions(Arduino_GFX* target, const Editor& editor) const {
+    drawTextShiftButton(target, editor);
     drawButton(
         target, "SPACE", 74, Editor::TextFunctionTop,
         60, Editor::TextFunctionHeight);
@@ -382,24 +520,27 @@ class RemotePresetEditorRenderer {
     drawButton(
         target, "CLEAR", 206, Editor::TextFunctionTop,
         106, Editor::TextFunctionHeight);
-
     drawButton(
         target, "CANCEL", 8, Editor::InputFooterTop, 148,
         Editor::InputFooterHeight);
     drawButton(
         target, "DONE", 164, Editor::InputFooterTop, 148,
         Editor::InputFooterHeight, true);
+  }
+
+  template <typename Editor>
+  void drawTextInput(Arduino_GFX* target, Editor& editor) const {
+    drawInputHeading(target, editor);
+    drawInputValueField(target, editor);
+    drawTextKeyboard(target, editor);
+    drawTextFunctionActions(target, editor);
     drawStatus(target, editor.statusText(), 82);
   }
 
   template <typename Editor>
   void drawHexInput(Arduino_GFX* target, Editor& editor) const {
     drawInputHeading(target, editor);
-    target->fillRoundRect(8, 57, displayManager_.width() - 16, 22, 4,
-                          colours_.buttonFill);
-    target->drawRoundRect(8, 57, displayManager_.width() - 16, 22, 4,
-                          colours_.ink);
-    drawText(target, editor.inputText(), 14, 64, 1, colours_.ink);
+    drawInputValueField(target, editor);
 
     static const char* hexRows[] = {
       "0123", "4567", "89AB", "CDEF"
