@@ -639,9 +639,19 @@ class RemotePresetEditor {
       return;
     }
 
-    // Timeout, no valid frame or hardware error: retry or return to fields.
-    if (x >= LearningUseLeft &&
-        x < LearningCancelLeft) {
+    // An absent GPIO is a configuration error, not a retryable capture.
+    // USE is also unavailable until a valid complete frame has been decoded.
+    if (state == LearningState::Unconfigured) {
+      if (x >= LearningCancelLeft &&
+          x < LearningCancelLeft + LearningActionWidth) {
+        cancelLearning();
+      }
+      return;
+    }
+
+    // Timed out, invalid frame or hardware error: retry or return to fields.
+    if (x >= LearningRetryLeft &&
+        x < LearningRetryLeft + LearningActionWidth) {
       beginLearning();
     } else if (x >= LearningCancelLeft &&
                x < LearningCancelLeft + LearningActionWidth) {

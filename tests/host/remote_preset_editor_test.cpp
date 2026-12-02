@@ -765,6 +765,14 @@ static void learningRejectsInvalidFramesAndUnconfiguredReceiver() {
   CHECK(unavailableEditor.learningState() ==
         FakeLearningService::State::Unconfigured);
   CHECK(unavailableLearning.startCalls() == 0);
+  // The disabled USE and RETRY actions cannot start an unconfigured receiver.
+  tap(unavailableEditor, TestEditor::LearningUseLeft + 10,
+      TestEditor::LearningActionTop + 5);
+  tap(unavailableEditor, TestEditor::LearningRetryLeft + 10,
+      TestEditor::LearningActionTop + 5);
+  CHECK(unavailableLearning.startCalls() == 0);
+  CHECK(unavailableEditor.learningState() ==
+        FakeLearningService::State::Unconfigured);
   tap(unavailableEditor, TestEditor::LearningCancelLeft + 10,
       TestEditor::LearningActionTop + 5);
   CHECK(unavailableEditor.page() == TestEditor::Page::CommandFields);
