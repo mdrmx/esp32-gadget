@@ -34,8 +34,74 @@ class RemotePresetEditorRenderer {
     if (target == nullptr || !editor.isOpen()) {
       return;
     }
+    drawPage(target, editor, clock, true);
+  }
 
-    target->fillScreen(colours_.background);
+  template <typename Editor>
+  void updateAfterTap(Editor& editor, const String& clock) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr || !editor.isOpen()) {
+      return;
+    }
+
+    const uint8_t changes = editor.lastViewChanges();
+    if (changes == Editor::ViewUnchanged) {
+      return;
+    }
+
+    if ((changes & Editor::ViewPageChanged) != 0) {
+      // Page transitions retain the physical header and repaint only the body.
+      drawPage(target, editor, clock, false);
+      return;
+    }
+
+    if ((changes & Editor::ViewConfirmationChanged) != 0) {
+      if (editor.deleteConfirmationOpen()) {
+        drawDeleteConfirmation(target, editor);
+      } else {
+        restoreCommandGridBehindConfirmation(target, editor);
+      }
+    }
+
+    if ((changes & Editor::ViewPresetSelectionChanged) != 0 &&
+        editor.page() == Editor::Page::PresetList) {
+      drawPresetListRow(target, editor, editor.previousSelectedPresetIndex());
+      drawPresetListRow(target, editor, editor.selectedPresetIndex());
+    }
+
+    if ((changes & Editor::ViewKeyboardChanged) != 0 &&
+        editor.page() == Editor::Page::TextInput) {
+      drawTextKeyboard(target, editor);
+      drawTextShiftButton(target, editor);
+    }
+
+    if ((changes & Editor::ViewInputChanged) != 0 &&
+        (editor.page() == Editor::Page::TextInput ||
+         editor.page() == Editor::Page::HexInput)) {
+      drawInputValueField(target, editor);
+    }
+
+    if ((changes & Editor::ViewStatusChanged) != 0) {
+      drawStatusForCurrentPage(target, editor);
+    }
+  }
+
+ private:
+  template <typename Editor>
+  void drawPage(
+      Arduino_GFX* target,
+      Editor& editor,
+      const String& clock,
+      bool clearFullScreen) const {
+    if (clearFullScreen) {
+      target->fillScreen(colours_.background);
+    } else {
+      // HeaderRenderer owns y=0..37. Preserve it; clear the page body only.
+      target->fillRect(
+          0, 38, displayManager_.width(), displayManager_.height() - 38,
+          colours_.background);
+    }
+
     const char* title = "Presets";
     if (editor.page() == Editor::Page::Commands) {
       title = "Edit Remote";
@@ -74,55 +140,6 @@ class RemotePresetEditorRenderer {
     }
   }
 
-  template <typename Editor>
-  void updateAfterTap(Editor& editor, const String& clock) const {
-    Arduino_GFX* target = displayManager_.target();
-    if (target == nullptr || !editor.isOpen()) {
-      return;
-    }
-
-    const uint8_t changes = editor.lastViewChanges();
-    if (changes == Editor::ViewUnchanged) {
-      return;
-    }
-
-    if ((changes & Editor::ViewPageChanged) != 0) {
-      draw(editor, clock);
-      return;
-    }
-
-    if ((changes & Editor::ViewConfirmationChanged) != 0) {
-      if (editor.deleteConfirmationOpen()) {
-        drawDeleteConfirmation(target, editor);
-      } else {
-        restoreCommandGridBehindConfirmation(target, editor);
-      }
-    }
-
-    if ((changes & Editor::ViewPresetSelectionChanged) != 0 &&
-        editor.page() == Editor::Page::PresetList) {
-      drawPresetListRow(target, editor, editor.previousSelectedPresetIndex());
-      drawPresetListRow(target, editor, editor.selectedPresetIndex());
-    }
-
-    if ((changes & Editor::ViewKeyboardChanged) != 0 &&
-        editor.page() == Editor::Page::TextInput) {
-      drawTextKeyboard(target, editor);
-      drawTextShiftButton(target, editor);
-    }
-
-    if ((changes & Editor::ViewInputChanged) != 0 &&
-        (editor.page() == Editor::Page::TextInput ||
-         editor.page() == Editor::Page::HexInput)) {
-      drawInputValueField(target, editor);
-    }
-
-    if ((changes & Editor::ViewStatusChanged) != 0) {
-      drawStatusForCurrentPage(target, editor);
-    }
-  }
-
- private:
   DisplayManager& displayManager_;
   HeaderRenderer& headerRenderer_;
   Colours colours_;
