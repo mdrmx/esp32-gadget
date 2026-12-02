@@ -1,6 +1,6 @@
 # Phase 4 — Application Manager and lifecycle
 
-**Status (2026-12-02):** Phase 4 lifecycle/launcher foundations, P1 global location coordination, Weather and Remote Control ownership, foreground input dispatch, Weather input ownership, explicit lifecycle policies and Remote preset functionality are merged through PR #74. Phase 5 decoded NEC learning is complete and merged through PR #75 at `07a8730f8b3bbed28a688e3b5ea548e329538d18`; all nine physical acceptance checks and both final strict C++11 workflows passed. The next ESP32 work is the remaining application-ownership boundary. After that, the agreed next major workstream is the Raspberry Pi Home Portal, with CC1101 boiler/thermostat control as its first real device integration.
+**Status (2026-12-02):** Phase 4 lifecycle/launcher foundations, P1 global location coordination, Weather and Remote Control ownership, foreground input dispatch, Weather input ownership, explicit lifecycle policies and the Remote preset workflow are merged through PR #76. PR #76 closes the final Remote Control application-ownership boundary. Phase 5 decoded NEC learning is complete and merged through PR #75 at `07a8730f8b3bbed28a688e3b5ea548e329538d18`; all nine physical acceptance checks and both final strict C++11 workflows passed. The PR #76 strict C++11 workflow passed all ten host-test stages in [run 46912321451](https://github.com/mdrmx/esp32-gadget/actions/runs/46912321451), and the user confirms final physical regression: presets are editable and usable and all Remote UI behaviour works as intended. The next major workstream is the Raspberry Pi Home Portal, with CC1101 boiler/thermostat control as its first real device integration.
 **Base:** PR #62 merge `bf4e0120d3be330f5b4113aa5e80bb3ff3eb9f14`; launcher PR #63 merge `0af82bf94d2419f8d59be9aecb1d13f67e5d10c`.  
 **Goal:** Give the platform one bounded, transport- and hardware-neutral way to register, start, update, switch and stop applications.
 
@@ -23,8 +23,23 @@ The Pi 3B+, official Raspberry Pi touchscreen and CC1101 module are already owne
 - `RemotePresetStore` is Arduino-independent and uses injected storage. It supports up to four named presets, with 15 logical command slots per preset. Each slot stores an NEC address/value mapping and an optional label; an empty label falls back to the corresponding `RemoteCommandCatalog` label.
 - `PreferencesRemotePresetStorage` stores the fixed-size, versioned and CRC32-checked record as one NVS blob under namespace `remote_presets`, key `presets`. Corrupt or unsupported records are rejected; they are not silently reset.
 - `RemotePresetRuntime` owns first-boot factory initialisation and the active-preset snapshot. An empty store is populated with a persisted `Default` preset built from the existing 15-command catalogue; later boots load the persisted active preset.
-- The sketch composition root owns the storage, store and runtime instances. The Remote app resolves logical button indices through the runtime and sends the resulting NEC address/value through the platform-owned `IRTransceiverService`. The runtime also supplies custom labels to both complete and incremental renderer paths.
+- The platform composition root owns the `PreferencesRemotePresetStorage` adapter and physical IR services. `RemoteControlApp` owns the `RemotePresetStore`, `RemotePresetRuntime` and `RemotePresetEditor`, resolves logical button indices through its active runtime and sends the resulting NEC address/value through the platform-owned `IRTransceiverService`. Custom labels are supplied to both complete and incremental renderer paths.
 - A preset-storage/runtime failure disables Remote transmission rather than falling back to unpersisted command values or overwriting existing data. The IR service remains transmit-only; no periodic receiver sampling is started.
+
+## Remote Control application-ownership boundary — merged PR #76
+
+**Merge:** [PR #76 — Complete Remote Control application ownership boundary](https://github.com/mdrmx/esp32-gadget/pull/76), merged into `main` on 2026-12-02 at `3fbc30effecdacc2aaf9e8a39741ee1880f199da` (PR head `3eb1f8d7334866d397e04ad8694b5ffc3cb276ec`).
+
+`RemoteControlApp<Storage, LearningService>` owns the complete Remote application domain:
+
+- `RemotePresetStore`, `RemotePresetRuntime` and `RemotePresetEditor` are app-owned members; the platform sketch no longer declares those objects or delegates their lifecycle through editor-open/tap/discard callbacks.
+- The app owns lazy preset-store initialisation, retry after a failed read on a later resume, active-preset mapping resolution, editor draft state, touch routing, command dispatch policy and suspend/resume behaviour.
+- The platform still owns `PreferencesRemotePresetStorage`, `IRTransceiverService`, `IRNecCaptureService`, GPIO and hardware lifetimes, display/clock services and `RemotePresetEditorRenderer`. The renderer receives an editor reference from RemoteControlApp; it does not own editor state.
+- A healthy preset runtime is retained across suspension. Suspending Remote discards an unsaved editor draft and cancels an active learning capture; persisted presets and command/result history remain intact.
+- `IRNecCaptureService.update()` remains in the platform loop unconditionally so its bounded capture deadline advances even when Remote is not foregrounded or a modal is open. Normal Remote operation stays transmit-only; RMT RX is used only for explicitly user-started learning.
+
+**Validation:** the final strict C++11 workflow passed all ten host-test stages in [GitHub Actions run 46912321451](https://github.com/mdrmx/esp32-gadget/actions/runs/46912321451). The final PR review thread is resolved. The user confirms final physical regression on the Waveshare device: presets are editable and usable, and all Remote UI behaviour works as intended. No new firmware size figures were supplied for this revision.
+
 
 ## Lifecycle semantics
 
@@ -195,14 +210,15 @@ sh scripts/test-remote-preset-store.sh
 
 ## Phase 4 completion and Phase 5 acceptance complete
 
-Phase 4 Remote Control scope is complete through merged PR #74. Phase 5 decoded NEC learning acceptance is complete and PR #75 is merged into main.
+Phase 4 Remote Control preset/editor scope is complete through merged PR #74; PR #76 completes the remaining Remote application-ownership boundary. Phase 5 decoded NEC learning acceptance is complete and PR #75 is merged into `main`.
 
 - PR #74 merged into `main` at `4d179d7d97651ef8558f70d10ad104e716b76845`; the user confirmed the settings/preset editor, delete confirmation, persistence, incremental redraw and final physical regression.
 - PR #75 has both inline review threads resolved. Both final strict C++11 CI workflows passed on PR head `7428601` ([PR run 46869098251](https://github.com/mdrmx/esp32-gadget/actions/runs/46869098251), [push run 46869092998](https://github.com/mdrmx/esp32-gadget/actions/runs/46869092998)).
 - The user supplied the Arduino IDE Verify/upload log: ESP32 core 3.3.12; 1,264,786 bytes program storage (40%); 104,916 bytes global dynamic memory (32%); flash hash verified; hard reset completed. The user confirms the build/upload was performed on the PR branch; the log itself does not encode a Git SHA.
 - All nine physical acceptance checks are user-confirmed complete: NEC learning workflow, DISCARD isolation, timeout, RETRY, CANCEL/resource release, malformed/unsupported rejection, repeat-frame handling, touch responsiveness during capture and all 15 existing transmitter commands.
+- PR #76's final physical regression is separately user-confirmed: saved presets are editable and usable and all Remote UI behaviour works as intended.
 
-No further Phase 5 implementation or physical validation is outstanding. PR #75 is merged into main; Phase 5 acceptance is closed.
+No further Phase 5 implementation or Remote Control ownership-boundary physical validation is outstanding. PRs #75 and #76 are merged into `main`; the NEC MVP and Remote app-domain boundary are closed.
 
 ## Firmware and device validation
 
@@ -280,9 +296,8 @@ All UI roles use those four supplied colours; generic cards and panels use the p
 
 ## Updated implementation sequence — 2026-12-02
 
-1. **Finish the ESP32 application-ownership boundary.** Continue the remaining Phase 1 structural cleanup and preserve Weather/Remote behaviour.
-2. **Build the Raspberry Pi Home Portal and boiler gateway.** Use the already-owned Pi 3B+, attached official touchscreen and CC1101. The Home Portal is the household-facing home gateway; the ESP32 Gadget remains the user's portable personal skeleton key and is not governed by the Pi. Boiler control is the first device integration, not a generic RF-scanner phase.
-3. **Resume hardware-dependent gadget work as purchases arrive:** GNSS (Whadda WPI430 with integrated ceramic patch), NFC (Seeed Grove PN532) and integrated IR upgrade (Adafruit ADA5990). Adjust their order to purchase availability.
-4. **Resume Maps after GNSS** and map-data decisions. Cellular, broader RF experimentation and audio/multimedia remain deferred.
+1. **Build the Raspberry Pi Home Portal and boiler gateway.** The final Remote Control application-ownership boundary is complete and merged in PR #76. Use the already-owned Pi 3B+, attached official touchscreen and CC1101. Confirm current OS imaging / first-boot state. The Home Portal is the household-facing home gateway; the ESP32 Gadget remains the user's portable personal skeleton key and is not governed by the Pi. Boiler control is the first device integration, not a generic RF-scanner phase.
+2. **Resume hardware-dependent gadget work as purchases arrive:** GNSS (Whadda WPI430 with integrated ceramic patch), NFC (Seeed Grove PN532) and integrated IR upgrade (Adafruit ADA5990). Adjust their order to purchase availability.
+3. **Resume Maps after GNSS** and map-data decisions. Cellular, broader RF experimentation and audio/multimedia remain deferred.
 
 The exact architecture and Home Portal / CC1101 acceptance checklist are in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md) and the canonical [Platform Refactor Roadmap](../PLATFORM_REFACTOR_ROADMAP.md). The Pi OS image, target thermostat/receiver model, CC1101 breakout variant and RF frequency/protocol must be recorded during bring-up; do not assume 433 MHz or enable transmission before those are verified.
