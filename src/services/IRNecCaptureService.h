@@ -56,6 +56,8 @@ class IRNecCaptureService {
   State state() const;
   Error error() const;
   const NECDecodedCommand& capturedCommand() const;
+  uint16_t capturedAddress() const;
+  uint16_t capturedValue() const;
 
   // Starts a new finite capture window. Repeated/invalid frames are ignored
   // up to MaxFrameAttempts or CaptureTimeoutMs, whichever comes first.

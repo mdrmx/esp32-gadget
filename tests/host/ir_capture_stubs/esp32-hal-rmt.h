@@ -13,14 +13,11 @@ typedef enum {
   RMT_MEM_NUM_BLOCKS_1 = 1
 } rmt_reserve_memsize_t;
 
-typedef union {
-  struct {
-    uint32_t duration0 : 15;
-    uint32_t level0 : 1;
-    uint32_t duration1 : 15;
-    uint32_t level1 : 1;
-  };
-  uint32_t val;
+typedef struct {
+  uint32_t duration0;
+  uint32_t level0;
+  uint32_t duration1;
+  uint32_t level1;
 } rmt_data_t;
 
 enum { FAKE_RMT_SYMBOL_CAPACITY = 48 };

@@ -50,6 +50,14 @@ const NECDecodedCommand& IRNecCaptureService::capturedCommand() const {
   return capturedCommand_;
 }
 
+uint16_t IRNecCaptureService::capturedAddress() const {
+  return capturedCommand_.address;
+}
+
+uint16_t IRNecCaptureService::capturedValue() const {
+  return capturedCommand_.command;
+}
+
 bool IRNecCaptureService::startCapture() {
   if (!isConfigured()) {
     finish(State::Unconfigured, Error::ReceiverPinNotConfigured);
