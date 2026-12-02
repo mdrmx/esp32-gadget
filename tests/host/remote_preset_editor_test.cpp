@@ -477,6 +477,78 @@ static void finalPresetCannotBeDeletedAndFailedRemovalIsSafe() {
   CHECK(runtime.getCommand(0, active));
   CHECK(active.address == 0x04);
 }
+
+static void viewChangesIdentifyOnlyTheTouchedRegion() {
+  MemoryStorage storage;
+  TestStore store(storage);
+  TestRuntime runtime(store);
+  createFactoryRuntime(store, runtime);
+
+  TestStore::Preset second = {};
+  CHECK(TestStore::makeFactoryPreset("Bedroom", second));
+  CHECK(store.saveAsNew(second, false) == TestStore::Status::Success);
+
+  TestEditor editor(store, runtime);
+  CHECK(editor.open());
+  CHECK(editor.lastViewChanges() == TestEditor::ViewUnchanged);
+
+  // Selecting a preset invalidates only the previous and current rows.
+  tap(editor, 100, TestEditor::PresetListTop +
+                   TestEditor::PresetListRowHeight + 10);
+  CHECK(editor.page() == TestEditor::Page::PresetList);
+  CHECK(editor.previousSelectedPresetIndex() == 0);
+  CHECK(editor.selectedPresetIndex() == 1);
+  CHECK(editor.lastViewChanges() ==
+        TestEditor::ViewPresetSelectionChanged);
+
+  // Navigating to a different page is distinct from editing a control.
+  tap(editor, 120, TestEditor::PresetListActionTop + 10);
+  CHECK(editor.page() == TestEditor::Page::Commands);
+  CHECK(editor.lastViewChanges() == TestEditor::ViewPageChanged);
+
+  RemoteControlLayout::Rect bounds;
+  CHECK(RemoteControlLayout::buttonBounds(0, 320, 240, bounds));
+  tap(editor, bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
+  CHECK(editor.page() == TestEditor::Page::CommandFields);
+  CHECK(editor.lastViewChanges() == TestEditor::ViewPageChanged);
+
+  tap(editor, 120, TestEditor::FieldLabelTop + 10);
+  CHECK(editor.page() == TestEditor::Page::TextInput);
+  CHECK(editor.lastViewChanges() == TestEditor::ViewPageChanged);
+
+  // A character tap invalidates only the value field.
+  tapTextKey(editor, 1, 0);
+  CHECK(editor.page() == TestEditor::Page::TextInput);
+  CHECK(editor.lastViewChanges() == TestEditor::ViewInputChanged);
+
+  // Shift invalidates the letter keyboard and its shift button only.
+  tap(editor, 32, TestEditor::TextFunctionTop + 10);
+  CHECK(editor.lastViewChanges() == TestEditor::ViewKeyboardChanged);
+
+  // Navigate back and exercise the delete confirmation overlay.
+  tap(editor, 50, TestEditor::InputFooterTop + 10);
+  CHECK(editor.page() == TestEditor::Page::CommandFields);
+  CHECK(editor.lastViewChanges() == TestEditor::ViewPageChanged);
+  tap(editor, 120, TestEditor::FieldBackTop + 5);
+  CHECK(editor.page() == TestEditor::Page::Commands);
+  CHECK(editor.lastViewChanges() == TestEditor::ViewPageChanged);
+
+  tap(editor, TestEditor::CommandDeleteLeft + 10,
+      TestEditor::CommandActionTop + 8);
+  CHECK(editor.deleteConfirmationOpen());
+  CHECK(editor.lastViewChanges() == TestEditor::ViewConfirmationChanged);
+
+  tap(editor, TestEditor::DeleteDialogCancelLeft + 10,
+      TestEditor::DeleteDialogButtonTop + 5);
+  CHECK(!editor.deleteConfirmationOpen());
+  CHECK(editor.page() == TestEditor::Page::Commands);
+  CHECK(editor.lastViewChanges() == TestEditor::ViewConfirmationChanged);
+
+  // A blank tap is owned by the editor but requires no repaint.
+  tap(editor, 4, 60);
+  CHECK(editor.lastViewChanges() == TestEditor::ViewUnchanged);
+}
+
 int main() {
   editLabelAndNecMappingThenSaveCurrent();
   saveAsNewCreatesAndActivatesDistinctPreset();
@@ -487,6 +559,7 @@ int main() {
   deleteRequiresConfirmationAndPersistsRemoval();
   deletingActivePresetActivatesRemainingPreset();
   finalPresetCannotBeDeletedAndFailedRemovalIsSafe();
+  viewChangesIdentifyOnlyTheTouchedRegion();
   printf("RemotePresetEditor tests passed.\n");
   return EXIT_SUCCESS;
 }
