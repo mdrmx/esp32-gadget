@@ -148,7 +148,14 @@ class RemoteControlApp : public Application {
   // The platform manager calls update() once per loop. The press highlight is
   // cleared here without blocking touch sampling or delaying other services.
   void update() override {
-    if (!active_ || hooks_.editorIsOpen() || !highlightActive_) {
+    if (!active_) {
+      return;
+    }
+    if (hooks_.editorIsOpen()) {
+      hooks_.updateEditor();
+      return;
+    }
+    if (!highlightActive_) {
       return;
     }
 

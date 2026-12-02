@@ -597,12 +597,13 @@ static bool testPresetEditorTakesTouchAndDisplayOwnership() {
   const int drawsBeforeUpdate = platformState.drawCalls;
   app.update();
   CHECK(platformState.drawCalls == drawsBeforeUpdate);
+  CHECK(platformState.editorUpdateCalls == 2);
 
   // An explicit editor close returns to the full Remote rendering path.
   CHECK(app.handleTap(290, 225, 320, 240));
   CHECK(!platformState.editorOpen);
   CHECK(platformState.editorTapCalls == 2);
-  CHECK(platformState.editorUpdateCalls == 1);
+  CHECK(platformState.editorUpdateCalls == 2);
   CHECK(platformState.lastDrawFullRedraw);
   CHECK(platformState.sendCalls == 0);
 
