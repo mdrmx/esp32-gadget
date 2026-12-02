@@ -78,7 +78,7 @@ class IRNecCaptureService {
   bool startRmtRead();
   void releaseRmt();
   void finish(State state, Error error = Error::None);
-  bool decodeReceivedSymbols();
+  NECFrameDecoder::Result decodeReceivedSymbols();
 };
 
 #endif  // ESP32_GADGET_IR_NEC_CAPTURE_SERVICE_H

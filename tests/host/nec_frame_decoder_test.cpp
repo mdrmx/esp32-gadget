@@ -177,9 +177,12 @@ static void testTimingJitterWithinExpectedWindow() {
 static void testNullAndEmptyBuffersAreRejected() {
   NECDecodedCommand output = {};
   CHECK(NECFrameDecoder::decode(nullptr, 10, output) ==
-        NECFrameDecoder::Result::Invalid);
+        NECFrameDecoder::Result::NoFrame);
   CHECK(NECFrameDecoder::decode(nullptr, 0, output) ==
-        NECFrameDecoder::Result::Invalid);
+        NECFrameDecoder::Result::NoFrame);
+  const NECDecodedPulse noSignal[] = {{900, 1}, {900, 0}};
+  CHECK(NECFrameDecoder::decode(noSignal, 2, output) ==
+        NECFrameDecoder::Result::NoFrame);
 }
 
 int main() {

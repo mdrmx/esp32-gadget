@@ -85,20 +85,24 @@ void IRNecCaptureService::update() {
     return;
   }
 
-  const bool decoded = decodeReceivedSymbols();
-  ++frameAttempts_;
-  if (decoded) {
+  const NECFrameDecoder::Result result = decodeReceivedSymbols();
+  if (result == NECFrameDecoder::Result::Decoded) {
     finish(State::Captured);
     return;
   }
 
-  if (frameAttempts_ >= MaxFrameAttempts) {
-    finish(State::NoValidFrame);
-    return;
+  // An empty receive window and a valid NEC repeat frame do not count as a
+  // malformed command attempt. Keep listening until the overall deadline.
+  if (result == NECFrameDecoder::Result::Invalid) {
+    ++frameAttempts_;
+    if (frameAttempts_ >= MaxFrameAttempts) {
+      finish(State::NoValidFrame);
+      return;
+    }
   }
 
-  // Repeat frames, partial frames and non-NEC traffic do not complete a
-  // learning session. Arm another one-shot read within the original deadline.
+  // Only malformed full/headered frames consume the bounded attempt budget.
+  // Empty windows and repeat frames re-arm within the same original deadline.
   if (!startRmtRead()) {
     finish(State::Error, error_);
   }
@@ -161,9 +165,9 @@ void IRNecCaptureService::finish(State state, Error error) {
   error_ = error;
 }
 
-bool IRNecCaptureService::decodeReceivedSymbols() {
+NECFrameDecoder::Result IRNecCaptureService::decodeReceivedSymbols() {
   if (symbolCount_ == 0 || symbolCount_ > RmtSymbolCapacity) {
-    return false;
+    return NECFrameDecoder::Result::NoFrame;
   }
 
   size_t pulseCount = 0;
@@ -183,6 +187,5 @@ bool IRNecCaptureService::decodeReceivedSymbols() {
   }
 
   return NECFrameDecoder::decode(
-      pulses_, pulseCount, capturedCommand_) ==
-      NECFrameDecoder::Result::Decoded;
+      pulses_, pulseCount, capturedCommand_);
 }

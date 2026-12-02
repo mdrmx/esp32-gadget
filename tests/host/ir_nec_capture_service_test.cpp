@@ -137,13 +137,18 @@ static size_t makeNECFrame(
   return symbolCount;
 }
 
-static void setNoiseFrame() {
-  fakeRmtState.inputCount = 1;
-  memset(fakeRmtState.input, 0, sizeof(fakeRmtState.input));
-  fakeRmtState.input[0].duration0 = 500;
-  fakeRmtState.input[0].level0 = 0;
-  fakeRmtState.input[0].duration1 = 500;
-  fakeRmtState.input[0].level1 = 1;
+static void setMalformedNECFrame() {
+  fakeRmtState.inputCount = makeNECFrame(
+      0x0004, 0x08, fakeRmtState.input);
+  // Flip one bit in the command-inverse byte while retaining valid timing.
+  const size_t inverseBitSpacePulseIndex = 2 + 24 * 2 + 1;
+  const size_t symbolIndex = inverseBitSpacePulseIndex / 2;
+  const bool isSecondPulse = (inverseBitSpacePulseIndex % 2) != 0;
+  if (isSecondPulse) {
+    fakeRmtState.input[symbolIndex].duration1 = 560;
+  } else {
+    fakeRmtState.input[symbolIndex].duration0 = 560;
+  }
 }
 
 static void testReceiverPinMustBeExplicitlyConfigured() {
@@ -225,7 +230,7 @@ static void testCaptureTimeoutIsBoundedAcrossMillisWrap() {
 
 static void testInvalidFramesAreBoundedToFourAttempts() {
   resetFakeRmt();
-  setNoiseFrame();
+  setMalformedNECFrame();
 
   IRNecCaptureService service;
   CHECK(service.configure(9));
@@ -258,12 +263,60 @@ static void testFailedRmtReadReleasesChannelAndReportsError() {
   CHECK(fakeRmtState.deinitCalls == 1);
 }
 
+
+static void testEmptyReceiveWindowsDoNotConsumeFrameAttempts() {
+  resetFakeRmt();
+  fakeRmtState.inputCount = 0;
+
+  IRNecCaptureService service;
+  CHECK(service.configure(11));
+  CHECK(service.startCapture());
+
+  for (uint8_t window = 0; window < 6; ++window) {
+    service.update();
+    CHECK(service.state() == IRNecCaptureService::State::Listening);
+  }
+  CHECK(fakeRmtState.readCalls == 7);
+  CHECK(fakeRmtState.deinitCalls == 0);
+
+  fakeMillisValue += IRNecCaptureService::CaptureTimeoutMs;
+  service.update();
+  CHECK(service.state() == IRNecCaptureService::State::TimedOut);
+  CHECK(fakeRmtState.deinitCalls == 1);
+}
+
+static void testRepeatFramesDoNotConsumeFrameAttempts() {
+  resetFakeRmt();
+  fakeRmtState.inputCount = 2;
+  fakeRmtState.input[0].duration0 = 9000;
+  fakeRmtState.input[0].level0 = 0;
+  fakeRmtState.input[0].duration1 = 2250;
+  fakeRmtState.input[0].level1 = 1;
+  fakeRmtState.input[1].duration0 = 560;
+  fakeRmtState.input[1].level0 = 0;
+
+  IRNecCaptureService service;
+  CHECK(service.configure(12));
+  CHECK(service.startCapture());
+  for (uint8_t repeat = 0; repeat < 6; ++repeat) {
+    service.update();
+    CHECK(service.state() == IRNecCaptureService::State::Listening);
+  }
+  CHECK(fakeRmtState.readCalls == 7);
+  CHECK(fakeRmtState.deinitCalls == 0);
+  service.cancel();
+  CHECK(service.state() == IRNecCaptureService::State::Idle);
+  CHECK(fakeRmtState.deinitCalls == 1);
+}
+
 int main() {
   testReceiverPinMustBeExplicitlyConfigured();
   testCaptureStartsOnlyOnUserRequestAndCancelReleasesRmt();
   testOneShotReceiveDecodesAndReleases();
   testCaptureTimeoutIsBoundedAcrossMillisWrap();
   testInvalidFramesAreBoundedToFourAttempts();
+  testEmptyReceiveWindowsDoNotConsumeFrameAttempts();
+  testRepeatFramesDoNotConsumeFrameAttempts();
   testFailedRmtReadReleasesChannelAndReportsError();
   printf("IRNecCaptureService tests passed.\\n");
   return EXIT_SUCCESS;

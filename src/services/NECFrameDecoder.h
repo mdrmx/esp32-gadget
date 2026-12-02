@@ -23,7 +23,8 @@ struct NECDecodedCommand {
 class NECFrameDecoder {
  public:
   enum class Result : uint8_t {
-    Invalid = 0,
+    NoFrame = 0,
+    Invalid,
     Repeat,
     Decoded
   };
@@ -33,13 +34,15 @@ class NECFrameDecoder {
       size_t pulseCount,
       NECDecodedCommand& output) {
     if (pulses == nullptr || pulseCount < 3) {
-      return Result::Invalid;
+      return Result::NoFrame;
     }
 
+    bool sawHeader = false;
     for (size_t header = 0; header + 2 < pulseCount; ++header) {
       if (!isHeader(pulses[header], pulses[header + 1])) {
         continue;
       }
+      sawHeader = true;
 
       const uint8_t markLevel = pulses[header].level;
       const uint8_t spaceLevel = pulses[header + 1].level;
@@ -116,7 +119,7 @@ class NECFrameDecoder {
       return Result::Decoded;
     }
 
-    return Result::Invalid;
+    return sawHeader ? Result::Invalid : Result::NoFrame;
   }
 
  private:
