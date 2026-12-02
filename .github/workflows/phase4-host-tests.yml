@@ -18,6 +18,7 @@ on:
       - "phase4/09-remote-presets-foundation"
       - "phase4/10-remote-preset-integration"
       - "phase4/11-remote-preset-editor"
+      - "phase5/01-bounded-nec-learning"
 
 permissions:
   contents: read
@@ -57,3 +58,6 @@ jobs:
 
       - name: Remote preset editor
         run: sh scripts/test-remote-preset-editor.sh
+
+      - name: NEC frame decoder
+        run: sh scripts/test-nec-frame-decoder.sh
