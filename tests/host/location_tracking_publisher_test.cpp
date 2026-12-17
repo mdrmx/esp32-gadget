@@ -240,12 +240,12 @@ void freshInputKeepsAStationarySampleAvailableAndRecoveryPublishesImmediately() 
   CHECK(publisher.update(true, trackingOptions, first, 1000));
 
   const LocationSnapshotStore::Snapshot stationaryFresh = makeLocation(
-    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 7000);
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 4000);
   CHECK(!publisher.update(
     true, trackingOptions, stationaryFresh, 7000));
   CHECK(publisher.hasFreshSample(7000));
   CHECK(publisher.snapshot().fixObservedAtMs == 1000);
-  CHECK(publisher.snapshot().currentGnssFixObservedAtMs == 7000);
+  CHECK(publisher.snapshot().currentGnssFixObservedAtMs == 4000);
 
   CHECK(!publisher.update(
     true, trackingOptions, stationaryFresh, 12001));
