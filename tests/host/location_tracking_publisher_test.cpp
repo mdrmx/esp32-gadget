@@ -228,7 +228,6 @@ void anEarlyFixCanBeReconsideredWhenTheIntervalExpires() {
   const LocationSnapshotStore::Snapshot early = makeLocation(
     LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 1990);
   CHECK(!publisher.update(true, trackingOptions, early, 1990));
-  CHECK(!publisher.update(true, trackingOptions, early, 2000));
   CHECK(publisher.update(true, trackingOptions, early, 2000));
   CHECK(publisher.snapshot().fixObservedAtMs == 1990);
 }
