@@ -401,20 +401,20 @@ private:
     if (field.length > 6 && field.data[6] != '.') return false;
     if (field.length == 7) return false;
 
-    uint8_t milliseconds = 0;
+    uint16_t milliseconds = 0;
     if (field.length > 7) {
       size_t fractionalDigits = 0;
       for (size_t i = 7; i < field.length; ++i) {
         const char character = field.data[i];
         if (character < '0' || character > '9') return false;
         if (fractionalDigits < 3) {
-          milliseconds = static_cast<uint8_t>(
-            milliseconds * 10U + static_cast<uint8_t>(character - '0'));
+          milliseconds = static_cast<uint16_t>(
+            milliseconds * 10U + static_cast<uint16_t>(character - '0'));
         }
         ++fractionalDigits;
       }
       while (fractionalDigits < 3) {
-        milliseconds = static_cast<uint8_t>(milliseconds * 10U);
+        milliseconds = static_cast<uint16_t>(milliseconds * 10U);
         ++fractionalDigits;
       }
     }
