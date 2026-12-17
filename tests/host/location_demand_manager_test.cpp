@@ -41,7 +41,14 @@ LocationOptions options(
 }
 
 void absentProvidersRejectDemandExplicitly() {
+  LocationDemandManager unavailableManager;
+  CHECK(unavailableManager.requestOneShot(LocationOptions()).status ==
+        LocationDemandManager::RequestStatus::ProviderUnavailable);
+  CHECK(unavailableManager.startTracking(LocationOptions()).status ==
+        LocationDemandManager::SessionStatus::ProviderUnavailable);
+
   LocationDemandManager manager;
+  CHECK(manager.configureProviderCapabilities(networkProvider()));
   const LocationDemandManager::OneShotRequestResult oneShot =
     manager.requestOneShot(LocationOptions());
   const LocationDemandManager::TrackingSessionResult tracking =
@@ -55,6 +62,12 @@ void absentProvidersRejectDemandExplicitly() {
   CHECK(tracking.sessionId == 0);
   CHECK(!manager.hasPendingOneShot());
   CHECK(!manager.hasTrackingDemand());
+
+  CHECK(!manager.configureProviderCapabilities(
+    LocationDemandManager::ProviderCapabilities()));
+  CHECK(manager.requestOneShot(LocationOptions()).accepted());
+  CHECK(!manager.configureProviderCapabilities(
+    LocationDemandManager::ProviderCapabilities()));
 }
 
 void oneShotRequestsAreBoundedAndReturnDistinctTokens() {
@@ -96,8 +109,8 @@ void oneShotRequestsCoalesceAndNewRequestsWaitForNextBatch() {
   CHECK(manager.beginOneShotBatch(merged));
   CHECK(merged.preferredAccuracy ==
         LocationAccuracyPreference::Balanced);
-  CHECK(merged.updateIntervalMs == 2000UL);
-  CHECK(merged.minimumMovementMeters == 5UL);
+  CHECK(merged.updateIntervalMs == LocationOptions::MinUpdateIntervalMs);
+  CHECK(merged.minimumMovementMeters == 0UL);
   CHECK(manager.hasOneShotBatchInFlight());
   CHECK(!manager.beginOneShotBatch(merged));
 
@@ -114,8 +127,8 @@ void oneShotRequestsCoalesceAndNewRequestsWaitForNextBatch() {
   CHECK(manager.beginOneShotBatch(merged));
   CHECK(merged.preferredAccuracy ==
         LocationAccuracyPreference::LowPower);
-  CHECK(merged.updateIntervalMs == 3000UL);
-  CHECK(merged.minimumMovementMeters == 10UL);
+  CHECK(merged.updateIntervalMs == LocationOptions::MinUpdateIntervalMs);
+  CHECK(merged.minimumMovementMeters == 0UL);
   CHECK(manager.completeOneShotBatch());
   CHECK(manager.oneShotRequestCount() == 0);
   CHECK(!manager.completeOneShotBatch());
