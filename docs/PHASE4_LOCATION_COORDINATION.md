@@ -172,23 +172,44 @@ The user reported all 13 P1/adjacent host suites passing on 2026-11-30. The firs
 
 The Whadda WPI430 / u-blox NEO-7M is physically validated on the Waveshare ESP32-S3 Touch LCD 2. The temporary serial passthrough confirmed continuous NMEA reception on Serial1 at 9600 baud, using GPIO44 RX and GPIO43 TX. The final outdoor capture ran for 2 minutes 47 seconds and contains 168 RMC, GGA and GSA epochs. All 168 RMC records were active, all 168 GGA records reported autonomous fix quality 1, and all 168 GSA records reported 3D mode. Six to eight satellites were used; HDOP was 0.97–2.46 (median 1.75), PDOP 1.63–3.42 (median 2.65), and VDOP 1.31–2.60 (median 2.00). The user confirmed the final reported coordinate was within 2–4 metres of their actual position.
 
-The evidence, wiring table, antenna observations and capture caveats are recorded in [GNSS_HARDWARE_VALIDATION.md](GNSS_HARDWARE_VALIDATION.md). This closes hardware bring-up only; no firmware or source code has yet been changed for GNSS.
+The evidence, wiring table, antenna observations and capture caveats are recorded in [GNSS_HARDWARE_VALIDATION.md](GNSS_HARDWARE_VALIDATION.md). Hardware bring-up is closed. The platform-neutral NMEA parsing slice is now implemented on branch `phase7/01-platform-neutral-nmea-parser`; no ESP32 UART adapter or live GNSS provider has been integrated into firmware.
 
 ### Current implementation boundary
 
 - P1 remains complete and unchanged. Applications continue to read the shared snapshot only.
 - P2 remains unimplemented: consumer-callable one-shot demand and bounded tracking-session/token management are not yet exposed.
-- P3 is now ready to begin: no NMEA parser, ESP32 UART adapter or GNSS provider exists yet.
+- P3 state: the platform-neutral NMEA parser and host tests are implemented on branch `phase7/01-platform-neutral-nmea-parser` (pending review/merge). No ESP32 UART adapter, provider orchestration or snapshot publisher integration exists yet.
 - LocationSnapshotStore::Source::Gnss is already defined, but Snapshot does not contain satellites-used, fix type or DOP fields. Introduce a fixed-size typed GNSS metadata value without treating DOP as metres or populating accuracyRadiusMeters from HDOP.
 - GNSS provider arbitration must protect a fresh GNSS fix from a late lower-priority Google Wi-Fi/IP result. Fix loss, stale GNSS data and reacquisition must preserve the existing last-known-good snapshot policy.
 - The parser should be platform-neutral and strict-C++11-testable. The ESP32 adapter should drain UART data non-blockingly with bounded per-loop work; applications must never access Serial1 or parse NMEA themselves.
 
 ### Next development sequence
 
-1. Build and test the platform-neutral NMEA parser for checksum validation, RMC/GGA/GSA/GSV, coordinate conversion, optional fields, malformed input and coherent UTC epochs.
+1. **Completed in branch `phase7/01-platform-neutral-nmea-parser`:** add and test the platform-neutral NMEA parser; see the implementation details below. Merge this parser slice before building on it.
 2. Implement the P2 one-shot request and tracking-session contract with fixed-capacity tokens and host tests.
 3. Add the ESP32 Serial1 adapter and platform GNSS provider; publish only validated/coherent fixes through the main-loop snapshot publisher.
 4. Add GNSS quality metadata and source-priority/freshness arbitration, including no-fix, fix-loss and reacquisition behaviour.
 5. Run the focused location/application host suites, Arduino Verify and physical regression before considering P3 complete.
 
 Maps remains P4 and is not part of this GNSS hardware acceptance.
+
+### Step 1 implementation — platform-neutral NMEA parser
+
+**Branch:** `phase7/01-platform-neutral-nmea-parser` (pending review/merge)  
+**Files:** `src/services/Nmea0183Parser.h`, `tests/host/gnss_nmea_parser_test.cpp`, `scripts/test-gnss-nmea-parser.sh`.
+
+The parser slice contains three hardware-neutral pieces:
+
+- `Nmea0183Parser` validates NMEA framing and mandatory XOR checksums, accepts GP/GN talker IDs, and decodes RMC, GGA, GSA and GSV into fixed-size value records. Other correctly checksummed sentence types (for example VTG/GLL) are reported as unsupported so a later receiver adapter can ignore them safely.
+- `NmeaFixAssembler` pairs timestamped RMC and GGA records only when their talker IDs and UTC time-of-day match exactly. It emits a coordinate fix only when RMC status is active, both sentences contain valid coordinates and GGA fix quality is positive. Duplicate epochs, void RMC, no-fix GGA and mismatched timestamps do not emit a fix. GGA altitude and geoid-separation values are accepted only when their corresponding unit fields explicitly specify metres (`M`).
+- `NmeaGsvAccumulator` assembles contiguous multi-sentence GSV fragments for one talker and publishes only a complete bounded satellite-view snapshot. Missing SNR fields remain explicitly unavailable rather than becoming zero.
+
+The value records preserve date/time, signed decimal-degree coordinates, fix quality, satellites used, optional HDOP/PDOP/VDOP, altitude/geoid separation, speed/course, satellite identifiers and optional per-satellite signal strength. UTC fractions are represented to millisecond precision. The NMEA two-digit RMC date uses the conventional 80-year pivot (80–99 → 1980–1999; 00–79 → 2000–2079).
+
+Standard GSA and GSV sentences do not carry UTC epoch timestamps. Their parsed values are therefore separate receiver-status observations; this slice does not falsely claim they are synchronised with a particular RMC/GGA coordinate epoch. The provider will own their freshness when it is implemented.
+
+**Application boundary:** this parser is a platform service implementation detail. Weather, Maps and future applications must not instantiate it, read UART data or depend on NMEA sentence types. They continue to consume the shared location snapshot. The parser is not connected to `LocationSnapshotStore`, the sketch, Weather or Maps in this step.
+
+**Validation on the development branch:** `sh scripts/test-gnss-nmea-parser.sh` passed with GCC and Clang under strict C++11 warnings. The same host test binary passed AddressSanitizer and UndefinedBehaviorSanitizer. The parser has fixed sentence/field/satellite bounds and no Arduino headers, `String`, dynamic allocation, UART or FreeRTOS dependency. The Phase 4 host workflow now invokes the new runner on pull requests.
+
+**Explicitly not part of Step 1:** UART line buffering, Serial1 initialisation, receiver power control, GNSS provider scheduling, P2 tracking sessions, location-source priority, snapshot metadata extension and Maps integration. Those remain later slices in the sequence above.

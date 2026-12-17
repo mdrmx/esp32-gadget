@@ -50,6 +50,9 @@ jobs:
       - name: Weather input controller
         run: sh scripts/test-weather-input-controller.sh
 
+      - name: GNSS NMEA parser
+        run: sh scripts/test-gnss-nmea-parser.sh
+
       - name: Remote Control application
         run: sh scripts/test-remote-control-app.sh
 
