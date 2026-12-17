@@ -40,6 +40,7 @@ void testCrLfSentenceAndParserIntegration() {
   ++completed;
   CHECK(stream.push('\n') ==
         gnss::Nmea0183StreamBuffer::FeedResult::None);
+  CHECK(stream.length() == 0);
 
   CHECK(completed == 1);
   CHECK(capturedLength == inputLength);

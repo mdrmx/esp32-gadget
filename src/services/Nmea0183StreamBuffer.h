@@ -43,14 +43,14 @@ public:
   // data()/length() until the next byte is fed. CR, LF and CRLF are accepted.
   // Bytes before '$' are ignored. A new '$' safely restarts a truncated line.
   FeedResult push(char value) {
+    readyLength_ = 0;
+
     if (skipLineFeed_) {
       skipLineFeed_ = false;
       if (value == '\n') {
         return FeedResult::None;
       }
     }
-
-    readyLength_ = 0;
 
     if (value == '$') {
       const bool interrupted = collecting_ && length_ > 0;
