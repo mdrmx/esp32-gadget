@@ -53,6 +53,9 @@ jobs:
       - name: GNSS NMEA parser
         run: sh scripts/test-gnss-nmea-parser.sh
 
+      - name: Location demand manager
+        run: sh scripts/test-location-demand-manager.sh
+
       - name: Remote Control application
         run: sh scripts/test-remote-control-app.sh
 
