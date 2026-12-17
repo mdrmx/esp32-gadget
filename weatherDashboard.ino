@@ -3714,9 +3714,10 @@ void updatePlatformLocation(uint32_t nowMs) {
           // names that arrive after a newer source/fix has taken over.
           const bool nameMatchesSelectedFix =
             message.fix.valid &&
-            currentSnapshot.valid &&
-            currentSnapshot.source == message.fix.source &&
-            currentSnapshot.observedAtMs == message.fix.observedAtMs;
+            LocationSourceArbitration::matchesSelectedFix(
+              currentSnapshot,
+              message.fix.source,
+              message.fix.observedAtMs);
           if (nameMatchesSelectedFix) {
             locationSnapshotStore.publishDisplayName(message.displayName);
             applyPlatformLocationSnapshot();
