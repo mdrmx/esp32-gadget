@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include "HttpRequestClient.h"
 #include "LocationSnapshot.h"
+#include "LocationOptions.h"
 #include "WiFiGeolocationScanner.h"
 #include <ArduinoJson.h>
 #include <math.h>
@@ -66,10 +67,22 @@ public:
     bool networkConnected,
     const char* googleGeolocationApiKey,
     float fallbackLatitude,
-    float fallbackLongitude
+    float fallbackLongitude,
+    LocationAccuracyPreference preferredAccuracy =
+      LocationAccuracyPreference::Balanced
   ) {
     Result result = {};
     result.fix = configuredFallback(fallbackLatitude, fallbackLongitude);
+
+    if (preferredAccuracy != LocationAccuracyPreference::LowPower &&
+        preferredAccuracy != LocationAccuracyPreference::Balanced) {
+      // The current Wi-Fi/IP providers cannot honour a high-accuracy request.
+      // The demand manager rejects this preference before worker submission;
+      // retain this guard for direct provider callers as well.
+      Serial.println(
+        "[LOCATION] Requested accuracy is not supported by current providers.");
+      return result;
+    }
 
     if (!networkConnected) {
       Serial.println(
@@ -79,9 +92,14 @@ public:
 
     LocationFix resolvedFix = {};
     String resolvedName;
-    if (resolveFromWiFi(googleGeolocationApiKey, resolvedFix)) {
+    if (preferredAccuracy == LocationAccuracyPreference::Balanced &&
+        resolveFromWiFi(googleGeolocationApiKey, resolvedFix)) {
       result.fix = resolvedFix;
       return result;
+    }
+    if (preferredAccuracy == LocationAccuracyPreference::LowPower) {
+      Serial.println(
+        "[LOCATION] Low-power request: skipping Wi-Fi scan and using IP lookup.");
     }
 
     if (resolveFromIP(resolvedFix, resolvedName)) {

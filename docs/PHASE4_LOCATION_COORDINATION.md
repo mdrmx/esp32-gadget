@@ -100,11 +100,17 @@ LocationSessionId startTracking(const LocationOptions& options);
 void stopTracking(LocationSessionId session);
 ```
 
-P1 exposes the shared snapshot as a read-only reference to apps (Weather receives `const LocationSnapshotStore*` through its hooks and exposes `sharedLocationSnapshot()`) and runs the platform-scheduled startup/retry one-shot. A consumer-callable `requestOneShot()` is not yet exposed; it belongs with the P2 demand API. Do not ship a tracking method that reports success while no provider can honour it. The eventual tracking manager should use fixed-capacity sessions/tokens and provide explicit rejection when capacity or provider support is unavailable.
+P1 exposes the shared snapshot as a read-only reference to apps (Weather receives `const LocationSnapshotStore*` through its hooks and exposes `sharedLocationSnapshot()`) and runs the platform-scheduled startup/retry one-shot.
 
-Weather only reads the snapshot. It does not call `resolve()`, start a one-shot request or own a worker. The configured fallback remains visible in the shared snapshot while acquisition is pending. P1 Weather waits for the initial provider workflow to finish before its own HTTP stage; when providers fail, Weather uses the configured fallback (or retained last-known measured fix) and preserves the source distinction when calling `WeatherDataService`.
+**P2 implementation (branch `phase7/02-location-demand-manager`, pending review):** `LocationDemandManager` provides a bounded consumer one-shot queue (four outstanding request IDs) and bounded tracking-session tokens (four sessions). A platform provider batch coalesces pending one-shot requests using the strongest requested accuracy. Active tracking sessions merge to the shortest update interval, smallest movement threshold and strongest accuracy; stopping a token recomputes demand from the remaining sessions. All options are validated and all operations are strict-C++11 host-testable.
 
-Maps receives the same read-only snapshot reference and requests active tracking only for a mode that needs live movement updates. A future app can request a one-shot refresh without owning a provider once the P2 consumer-demand API is implemented.
+After the background lookup worker initialises successfully, the current platform advertises one-shot capability up to `Balanced`: `LowPower` skips the Wi-Fi scan and uses coarse IP geolocation, while `Balanced` uses Google Wi-Fi positioning with IP fallback. `HighAccuracy` is rejected because no GNSS provider is integrated yet. If the worker fails to initialise (or demo mode is enabled), no provider capability is advertised and requests are rejected. Tracking capability is deliberately disabled in the live composition root, so `startTracking()` returns `ProviderUnavailable` rather than reporting a session that cannot receive updates. The tracking token and option-merging behaviour is tested with a simulated capable provider; that does not claim a live tracking provider exists.
+
+Accepted one-shot requests survive the requesting app's suspension/closure and remain queued while offline, while a Wi-Fi scan or lookup is active, or while an app owns foreground network work. The platform submits them when connectivity and shared resources permit. A worker submission rejection requeues the batch; provider completion releases its request IDs, while success/failure is reflected through the shared snapshot. Do not ship a tracking method that reports success while no provider can honour it.
+
+Weather currently only reads the snapshot. It does not call `resolve()`, start a one-shot request or own a worker. Its platform hooks expose the demand manager for a future explicit refresh control, but normal Weather startup/update remains passive. The configured fallback remains visible in the shared snapshot while acquisition is pending. P1 Weather waits for the initial provider workflow to finish before its own HTTP stage; when providers fail, Weather uses the configured fallback (or retained last-known measured fix) and preserves the source distinction when calling `WeatherDataService`.
+
+Maps receives the same read-only snapshot reference and will receive the demand manager as a platform-owned service. It should request active tracking only for a mode that needs live movement updates; the current runtime correctly rejects that request until a continuous provider exists. A future app can request a one-shot refresh without owning a provider through the same bounded API.
 
 ## 7. Revised Phase 4 priority
 
@@ -115,7 +121,7 @@ Maps receives the same read-only snapshot reference and requests active tracking
 | P3 | GNSS provider integration | Hardware is validated; implement the NMEA parser, UART adapter, GNSS quality metadata, source arbitration, freshness/loss handling and device tests |
 | P4 | Maps application integration | First non-Weather app consumes snapshot and requests tracking; validate app switching and shared services end-to-end |
 
-P1 was the scope of the location-coordination implementation and is now complete and validated on `main` through PR #67. PR #68 subsequently added Remote Control as the second managed application. The existing launcher catalogue is unchanged; the Map tile remains a placeholder until P4 Maps integration is implemented. P3 GNSS software work is now unblocked by the WPI430 hardware validation.
+P1 was the scope of the location-coordination implementation and is now complete and validated on `main` through PR #67. PR #68 subsequently added Remote Control as the second managed application. P2's bounded demand manager is now implemented on branch `phase7/02-location-demand-manager` (pending review). The existing launcher catalogue is unchanged; the Map tile remains a placeholder until P4 Maps integration is implemented. P3 GNSS software work is now unblocked by the WPI430 hardware validation.
 
 ## 8. P1 implementation and acceptance checklist
 
@@ -177,16 +183,16 @@ The evidence, wiring table, antenna observations and capture caveats are recorde
 ### Current implementation boundary
 
 - P1 remains complete and unchanged. Applications continue to read the shared snapshot only.
-- P2 remains unimplemented: consumer-callable one-shot demand and bounded tracking-session/token management are not yet exposed.
-- P3 state: the platform-neutral NMEA parser and host tests are implemented on branch `phase7/01-platform-neutral-nmea-parser` (pending review/merge). No ESP32 UART adapter, provider orchestration or snapshot publisher integration exists yet.
+- P2's bounded one-shot request and tracking-session manager is implemented on branch `phase7/02-location-demand-manager` (pending review). The live provider configuration supports one-shot requests only; tracking remains explicitly unavailable.
+- P3's platform-neutral NMEA parser was merged to `main` in PR #77. No ESP32 UART adapter, live GNSS provider orchestration or snapshot publisher integration exists yet.
 - LocationSnapshotStore::Source::Gnss is already defined, but Snapshot does not contain satellites-used, fix type or DOP fields. Introduce a fixed-size typed GNSS metadata value without treating DOP as metres or populating accuracyRadiusMeters from HDOP.
 - GNSS provider arbitration must protect a fresh GNSS fix from a late lower-priority Google Wi-Fi/IP result. Fix loss, stale GNSS data and reacquisition must preserve the existing last-known-good snapshot policy.
 - The parser should be platform-neutral and strict-C++11-testable. The ESP32 adapter should drain UART data non-blockingly with bounded per-loop work; applications must never access Serial1 or parse NMEA themselves.
 
 ### Next development sequence
 
-1. **Completed in branch `phase7/01-platform-neutral-nmea-parser`:** add and test the platform-neutral NMEA parser; see the implementation details below. Merge this parser slice before building on it.
-2. Implement the P2 one-shot request and tracking-session contract with fixed-capacity tokens and host tests.
+1. **Merged in PR #77:** add and test the platform-neutral NMEA parser; see the implementation details below.
+2. **Implemented on branch `phase7/02-location-demand-manager` (pending review):** add the P2 one-shot request and tracking-session contract with fixed-capacity tokens, merged options, provider-capability rejection and host tests.
 3. Add the ESP32 Serial1 adapter and platform GNSS provider; publish only validated/coherent fixes through the main-loop snapshot publisher.
 4. Add GNSS quality metadata and source-priority/freshness arbitration, including no-fix, fix-loss and reacquisition behaviour.
 5. Run the focused location/application host suites, Arduino Verify and physical regression before considering P3 complete.
@@ -195,7 +201,7 @@ Maps remains P4 and is not part of this GNSS hardware acceptance.
 
 ### Step 1 implementation — platform-neutral NMEA parser
 
-**Branch:** `phase7/01-platform-neutral-nmea-parser` (pending review/merge)  
+**Branch:** `phase7/01-platform-neutral-nmea-parser` (merged to `main` through PR #77)  
 **Files:** `src/services/Nmea0183Parser.h`, `tests/host/gnss_nmea_parser_test.cpp`, `scripts/test-gnss-nmea-parser.sh`.
 
 The parser slice contains three hardware-neutral pieces:
