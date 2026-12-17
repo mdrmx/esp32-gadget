@@ -269,11 +269,11 @@ The exact operating-system image, CC1101 breakout revision, crystal frequency, a
 
 Hardware readiness as of 2026-12-17:
 
-- **GNSS:** the Whadda WPI430 / u-blox NEO-7M has been acquired and physically validated with the Waveshare ESP32-S3. The receiver delivers 9600-baud NMEA over GPIO44 RX / GPIO43 TX and has sustained outdoor 3D fixes; the final coordinate was user-verified within 2–4 metres of the actual position. Hardware bring-up is complete, but the platform-neutral NMEA parser, ESP32 UART adapter, GNSS provider, quality metadata and source arbitration remain to be implemented. See [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).
+- **GNSS:** the Whadda WPI430 / u-blox NEO-7M is integrated with the Waveshare ESP32-S3 over Serial1 (9600 baud, GPIO44 RX / GPIO43 TX). PRs #77–#79 deliver the NMEA parser, P2 demand manager and ESP32 provider; PR #80 adds typed receiver metadata, source/freshness arbitration and exact-fix place-name protection. The user-confirmed integrated outdoor position 53.528735, -2.267590 matched ground truth to approximately 2–3 metres. The provider is continuously read because no power-enable line is wired; tracking-session lifecycle/power policy remains separate. See [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).
 - **NFC:** the user reports that an NFC module has arrived, but its exact model and revision are not yet recorded. The Seeed Grove PN532 was the preferred purchase candidate discussed for broader protocol support than the Velleman MFRC522-based VMA405; confirm the actual module before choosing the interface and library.
 - **IR upgrade:** the Adafruit ADA5990 integrated IR transceiver is the preferred simple assembled-board candidate. It is an upgrade to the existing NEC MVP, not a reopening of the completed NEC-learning scope.
 
-Maps depends on the GNSS provider and a later map-data/routing decision. Cellular remains deferred pending a separate modem, network-mode and power decision.
+Maps can consume the shared GNSS snapshot, but live tracking still depends on connecting P2 session demand to provider cadence/lifecycle and making the later map-data/routing decision. Cellular remains deferred pending a separate modem, network-mode and power decision.
 
 Broader RF exploration — additional devices, sensor networking, generic sub-GHz experimentation or digital voice — is not part of the first boiler-control integration. Revisit those capabilities separately after the Home Portal and target boiler integration are understood.
 
@@ -296,13 +296,13 @@ Broader RF exploration — additional devices, sensor networking, generic sub-GH
 2. Integrate the existing boiler/thermostat system through the Pi's CC1101 adapter as the first device capability.
 3. Implement the Gadget Smart Home client behind the existing launcher tile, using the Home API over the home LAN.
 4. Add secure away-from-home Gadget access to that same Home API. Initially the Gadget needs a Wi-Fi uplink (such as a phone hotspot); cellular remains deferred.
-5. Implement the platform GNSS provider using the validated WPI430. Confirm the received NFC module's exact identity before NFC implementation; keep the integrated IR upgrade separate. Resume Maps after GNSS and map-data decisions. Keep broader RF/audio expansion separate.
+5. Close P4 GNSS validation (Arduino Verify, stale-fix fallback, fix-loss and reacquisition); then connect tracking-session demand to provider lifecycle/cadence before live Maps work. Confirm the received NFC module's exact identity before NFC implementation; keep the integrated IR upgrade separate.
 
 This sequencing does not make the Pi the authority over the Gadget's personal domain. It makes the Pi the authority for registered home devices and shared home state.
 
 
 1. Build the Raspberry Pi Home Portal and integrate the CC1101 boiler gateway as its first real device integration. The ESP32 Remote Control application-ownership boundary is complete; Phase 1 remains in progress for broader module-structure and memory follow-ups.
-2. Implement the GNSS provider using the WPI430, whose hardware validation is complete. Confirm the received NFC module's exact model/revision before selecting its implementation. Keep the integrated IR upgrade as a separate hardware decision.
+2. Close the remaining P4 GNSS validation and tracking-lifecycle work using the integrated WPI430 provider. Confirm the received NFC module's exact model/revision before selecting its implementation. Keep the integrated IR upgrade as a separate hardware decision.
 3. Resume Maps only after GNSS integration and map-data decisions.
 4. Keep cellular and broader RF / audio expansion as separate future decisions.
 
