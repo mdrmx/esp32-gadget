@@ -1,6 +1,6 @@
 # Phase 4 — Platform location coordination
 
-**Status:** P1 snapshot/background one-shot, P2 demand manager and P3 GNSS UART provider are merged into `main` (PRs #67–#79). P4 GNSS metadata and time-aware source arbitration are implemented on `phase7/04-gnss-metadata-freshness-arbitration` for review. Maps remains a later application slice. See [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).  
+**Status:** P1 snapshot/background one-shot, P2 demand manager and P3 GNSS UART provider are merged into `main` (PRs #67–#79). P4 GNSS metadata and time-aware source arbitration are implemented on PR #80 for review; all 16 strict C++11 host workflow stages pass and all three review threads are resolved. The integrated outdoor device test produced a user-verified coordinate within about 2–3 m of ground truth. Further P4 device regression remains. Maps is a later application slice. See [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).
 **Reviewed:** 2026-12-17  
 **Merged baseline:** `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`  
 **Canonical roadmap:** [`PLATFORM_REFACTOR_ROADMAP.md`](../PLATFORM_REFACTOR_ROADMAP.md)
@@ -16,7 +16,7 @@ The model has two different consumer behaviours:
 1. **Snapshot consumers** (Weather): read the most recently published fix and its metadata. Reading does not activate a provider or cause a network request.
 2. **Tracking consumers** (Maps/navigation): request an active tracking session. The platform activates suitable providers, publishes subsequent fixes into the same snapshot and releases provider demand when the session ends.
 
-The platform schedules a one-shot lookup after startup connectivity and eligible retry/stale conditions. A consumer-triggered `requestOneShot(options)` API is a separate demand operation planned for P2; reading the snapshot never starts acquisition. One-shot demand remains distinct from an active tracking session.
+The platform schedules a one-shot lookup after startup connectivity and eligible retry/stale conditions. The P2 `requestOneShot(options)` API is implemented; reading the snapshot never starts acquisition. One-shot demand remains distinct from an active tracking session.
 
 ## 2. Ownership boundaries
 
@@ -51,11 +51,11 @@ When a refresh begins, the current good snapshot is retained. A failed refresh m
 1. Initialise the snapshot with the configured fallback coordinates so offline applications always have a known fallback.
 2. Draw the launcher and start platform Wi-Fi association as already implemented.
 3. The platform loop observes connectivity. Once the link is connected and the Wi-Fi scan resource is available, it submits one background location request.
-4. The location worker performs the existing provider sequence (Google Wi-Fi positioning, then IP geolocation, then configured fallback) away from the UI/main-loop task.
-5. As soon as a coordinate fix is resolved, the worker posts that fix to the platform loop. The loop publishes it immediately, before optional reverse geocoding.
-6. Reverse geocoding is a separate optional worker stage. A place-name update increments the snapshot revision but does not replace the coordinate fix or its source/accuracy.
-7. The launcher, touch sampling, clock, connectivity and active app continue to update throughout the lookup.
-8. The platform also continuously drains the WPI430 Serial1 UART in bounded main-loop slices. A coherent active RMC / positive-quality GGA pair publishes a GNSS coordinate; GGA/GSA quality records update snapshot metadata independently of whether a coordinate fix is currently available.
+4. In parallel with the network lookup, the platform continuously drains the WPI430 Serial1 provider in bounded main-loop slices. A coherent active RMC / positive-quality GGA pair can publish a GNSS coordinate.
+5. The background network worker performs its own candidate sequence (Google Wi-Fi positioning, then IP geolocation, then configured fallback) away from the UI/main-loop task. Overall source arbitration ranks a fresh GNSS fix above Google Wi-Fi, IP geolocation and configured fallback.
+6. As soon as a network candidate is resolved, the worker posts it to the platform loop. The loop applies source/freshness arbitration before publishing; a rejected candidate does not replace the selected snapshot.
+7. Reverse geocoding is a separate optional worker stage. A place-name update is accepted only when its originating source and observation timestamp still match the selected coordinate fix; it never changes the coordinate source or accuracy.
+8. The launcher, touch sampling, clock, connectivity and active app continue to update throughout network lookup.
 
 If the device boots offline, the fallback is available immediately and the platform begins acquisition after connectivity is restored. Failed attempts use a bounded retry cadence; they must not create a tight retry loop.
 
@@ -75,7 +75,7 @@ For Maps, the expected lifecycle is:
 - On each provider update: publish a new snapshot revision; Maps redraws only when its own policy requires it.
 - Leave live-navigation mode or close Maps: release the session. If no consumer needs live updates, the platform may reduce cadence or power down GNSS.
 
-The WPI430 / NEO-7M hardware is now validated, but its software provider is not yet integrated. The session contract and provider lifecycle must be implemented against the confirmed UART interface; do not present Wi-Fi/IP lookup as live tracking.
+The WPI430 / NEO-7M hardware and ESP32 Serial1 provider are now integrated (PR #79). The provider is continuously read outside deterministic demo mode because the validated wiring has no power-enable line. P2 tracking-session tokens exist, but they are not yet connected to provider cadence or power lifecycle; do not present this as demand-managed live tracking.
 
 ## 5. Concurrency and resource rules
 
@@ -105,13 +105,13 @@ P1 exposes the shared snapshot as a read-only reference to apps (Weather receive
 
 **P2 implementation (merged through PR #78):** `LocationDemandManager` provides a bounded consumer one-shot queue (four outstanding request IDs) and bounded tracking-session tokens (four sessions). A platform provider batch coalesces pending one-shot requests using the strongest requested accuracy. Active tracking sessions merge to the shortest update interval, smallest movement threshold and strongest accuracy; stopping a token recomputes demand from the remaining sessions. All options are validated and all operations are strict-C++11 host-testable.
 
-After the background lookup worker initialises successfully, the current platform advertises one-shot capability up to `Balanced`: `LowPower` skips the Wi-Fi scan and uses coarse IP geolocation, while `Balanced` uses Google Wi-Fi positioning with IP fallback. `HighAccuracy` is rejected because no GNSS provider is integrated yet. If the worker fails to initialise (or demo mode is enabled), no provider capability is advertised and requests are rejected. Tracking capability is deliberately disabled in the live composition root, so `startTracking()` returns `ProviderUnavailable` rather than reporting a session that cannot receive updates. The tracking token and option-merging behaviour is tested with a simulated capable provider; that does not claim a live tracking provider exists.
+After the background lookup worker initialises successfully, the network one-shot path advertises capability up to `Balanced`: `LowPower` skips the Wi-Fi scan and uses coarse IP geolocation, while `Balanced` uses Google Wi-Fi positioning with IP fallback. This describes the network lookup worker, not the overall source hierarchy. Independently, the live GNSS provider publishes fixes with highest source priority and a five-second freshness window. The GNSS provider is not yet wired to P2 demand/options or a tracking-session lifecycle, so the current P2 capability API must not be treated as controlling GNSS update cadence or receiver power. Tracking capability remains disabled in the live composition root; `startTracking()` returns `ProviderUnavailable`. The receiver remains powered and continuously read outside demo mode because no power-enable line is wired.
 
 Accepted one-shot requests survive the requesting app's suspension/closure and remain queued while offline, while a Wi-Fi scan or lookup is active, or while an app owns foreground network work. The platform submits them when connectivity and shared resources permit. A worker submission rejection requeues the batch; provider completion releases its request IDs, while success/failure is reflected through the shared snapshot. Do not ship a tracking method that reports success while no provider can honour it.
 
 Weather currently only reads the snapshot. It does not call `resolve()`, start a one-shot request or own a worker. Its platform hooks expose the demand manager for a future explicit refresh control, but normal Weather startup/update remains passive. The configured fallback remains visible in the shared snapshot while acquisition is pending. P1 Weather waits for the initial provider workflow to finish before its own HTTP stage; when providers fail, Weather uses the configured fallback (or retained last-known measured fix) and preserves the source distinction when calling `WeatherDataService`.
 
-Maps receives the same read-only snapshot reference and will receive the demand manager as a platform-owned service. It should request active tracking only for a mode that needs live movement updates; the current runtime correctly rejects that request until a continuous provider exists. A future app can request a one-shot refresh without owning a provider through the same bounded API.
+Maps receives the same read-only snapshot reference and will receive the demand manager as a platform-owned service. It can now consume GNSS snapshots, but it should request active tracking only for a mode that needs live movement updates. The current runtime rejects tracking until session demand is connected to the continuous provider lifecycle/cadence; a one-shot refresh does not make Maps the provider owner.
 
 ## 7. Revised Phase 4 priority
 
@@ -119,10 +119,10 @@ Maps receives the same read-only snapshot reference and will receive the demand 
 |---|---|---|
 | P1 | Platform location snapshot and background one-shot acquisition | All apps can read one global fix; lookup starts after connectivity and never blocks touch/launcher/app updates; Weather becomes a snapshot consumer |
 | P2 | Provider demand API and active-tracking session manager | Bounded consumer one-shot requests plus tracking-session tokens, option merging, release semantics and host coverage; no GNSS success reported before a provider exists |
-| P3 | GNSS provider integration | Hardware validation, NMEA parser, Serial1 provider and shared-snapshot publication |
-| P4 | GNSS quality and source policy | Typed receiver metadata, source priority, freshness, stale-fix fallback and GNSS reacquisition |
+| P3 | GNSS provider integration | Hardware validation, NMEA parser, Serial1 provider and shared-snapshot publication — merged PRs #77–#79 |
+| P4 | GNSS quality and source policy | Typed receiver metadata, source priority, freshness, stale-fix fallback, exact-fix place-name protection and GNSS reacquisition — implemented on PR #80 |
 
-P1 and P2 are merged. P3 provider integration is merged through PR #79 and has passed user-reported device runtime checks. P4 quality metadata and source/freshness arbitration are the current implementation slice. The Map launcher tile remains a placeholder; Maps follows completion of the provider lifecycle and a map-data/routing decision.
+P1–P3 are merged (PRs #67–#79). P4 is implemented on PR #80; all 16 strict C++11 host workflow stages pass. The user-confirmed integrated outdoor device test reports 53.528735, -2.267590 within about 2–3 m of ground truth, and the Google Wi-Fi candidate was rejected while GNSS remained selected. Arduino Verify for the P4 head and device tests for fix loss, stale fallback and reacquisition remain. The Map launcher tile remains a placeholder; Maps follows the provider lifecycle and a map-data/routing decision.
 
 ## 8. P1 implementation and acceptance checklist
 
@@ -179,14 +179,14 @@ The user reported all 13 P1/adjacent host suites passing on 2026-11-30. The firs
 
 The Whadda WPI430 / u-blox NEO-7M is physically validated on the Waveshare ESP32-S3 Touch LCD 2. The temporary serial passthrough confirmed continuous NMEA reception on Serial1 at 9600 baud, using GPIO44 RX and GPIO43 TX. The final outdoor capture ran for 2 minutes 47 seconds and contains 168 RMC, GGA and GSA epochs. All 168 RMC records were active, all 168 GGA records reported autonomous fix quality 1, and all 168 GSA records reported 3D mode. Six to eight satellites were used; HDOP was 0.97–2.46 (median 1.75), PDOP 1.63–3.42 (median 2.65), and VDOP 1.31–2.60 (median 2.00). The user confirmed the final reported coordinate was within 2–4 metres of their actual position.
 
-The evidence, wiring table, antenna observations and capture caveats are recorded in [GNSS_HARDWARE_VALIDATION.md](GNSS_HARDWARE_VALIDATION.md). Hardware bring-up is closed. The platform-neutral NMEA parsing slice is now implemented on branch `phase7/01-platform-neutral-nmea-parser`; no ESP32 UART adapter or live GNSS provider has been integrated into firmware.
+The evidence, wiring table, antenna observations and capture caveats are recorded in [GNSS_HARDWARE_VALIDATION.md](GNSS_HARDWARE_VALIDATION.md). The platform-neutral NMEA parser, P2 demand manager and ESP32 Serial1 provider are merged through PRs #77–#79; PR #80 adds typed metadata and source/freshness arbitration, including the exact-fix place-name guard. The integrated outdoor runtime result is recorded in §11 and [GNSS_HARDWARE_VALIDATION.md](GNSS_HARDWARE_VALIDATION.md).
 
 ### Current implementation boundary
 
 - P1 remains complete and unchanged. Applications continue to read the shared snapshot only.
 - P2's bounded one-shot request and tracking-session manager merged through PR #78. The live provider configuration supports one-shot requests only; tracking remains explicitly unavailable.
-- P3's platform-neutral NMEA parser was merged to `main` in PR #77. No ESP32 UART adapter, live GNSS provider orchestration or snapshot publisher integration exists yet.
-- LocationSnapshotStore::Source::Gnss is already defined, but Snapshot does not contain satellites-used, fix type or DOP fields. Introduce a fixed-size typed GNSS metadata value without treating DOP as metres or populating accuracyRadiusMeters from HDOP.
+- P3's platform-neutral parser, bounded Serial1 adapter and live provider were merged through PRs #77 and #79. The provider publishes coherent RMC/GGA fixes through the main-loop snapshot publisher; user-confirmed device tests previously exercised both GNSS-first and Wi-Fi-first startup orders.
+- PR #80 adds typed GGA/GSA metadata and source/freshness arbitration. GGA and GSA observations have independent monotonic timestamps; DOP is not converted into `accuracyRadiusMeters`.
 - GNSS provider arbitration must protect a fresh GNSS fix from a late lower-priority Google Wi-Fi/IP result. Fix loss, stale GNSS data and reacquisition must preserve the existing last-known-good snapshot policy.
 - The parser should be platform-neutral and strict-C++11-testable. The ESP32 adapter should drain UART data non-blockingly with bounded per-loop work; applications must never access Serial1 or parse NMEA themselves.
 
@@ -194,9 +194,9 @@ The evidence, wiring table, antenna observations and capture caveats are recorde
 
 1. **Merged in PR #77:** add and test the platform-neutral NMEA parser; see the implementation details below.
 2. **Implemented on branch `phase7/02-location-demand-manager` (pending review):** add the P2 one-shot request and tracking-session contract with fixed-capacity tokens, merged options, provider-capability rejection and host tests.
-3. **Current slice — ESP32 Serial1 adapter/provider:** add bounded UART draining, NMEA sentence framing and coherent RMC/GGA fix publication through the main-loop snapshot publisher.
-4. Add typed GNSS quality metadata and complete source-priority/freshness arbitration, including no-fix, fix-loss and reacquisition behaviour. A narrow GNSS-over-Wi-Fi/IP guard is included to prevent a late network result replacing a GNSS fix.
-5. Connect tracking demand to a provider lifecycle/power policy, then run the focused location/application host suites, Arduino Verify and physical regression before considering P3 complete.
+3. **Merged through PR #79 — ESP32 Serial1 adapter/provider:** bounded UART draining, NMEA sentence framing and coherent RMC/GGA fix publication through the main-loop snapshot publisher.
+4. **Implemented on PR #80:** add typed GNSS quality metadata and source-priority/freshness arbitration, including no-fix, stale-candidate and reacquisition policy.
+5. **Remaining:** connect tracking demand to a provider lifecycle/power policy, then run P4 Arduino Verify and physical fix-loss/stale fallback/reacquisition regression before considering this location workstream fully validated.
 
 Maps remains P4 and is not part of this GNSS hardware acceptance.
 
@@ -238,3 +238,13 @@ The slice adds:
 The receiver has no separately wired power-enable control in the validated hardware setup. This initial slice therefore leaves it powered and continuously drains the UART stream in live mode; demo mode leaves Serial1 uninitialised. The P2 manager continues to advertise only the current Wi-Fi/IP one-shot capability and no live tracking capability. This PR does not claim that tracking tokens control GNSS power or provider cadence.
 
 **Validation in this slice:** the new stream-buffer runner is added to the Phase 4 strict C++11 GitHub Actions workflow. Device-side Arduino Verify, upload and physical GNSS/UI regression remain pending.
+
+## 11. Integrated P4 runtime validation — 2026-12-17
+
+The user tested the integrated provider outdoors. GNSS published **53.528735, -2.267590**, which the user independently matched to their actual position to approximately **2–3 metres**. The initial GGA status reported quality 1 and six satellites; a later GSA observation reported a 3D fix with six satellites and PDOP 3.30 / HDOP 2.00 / VDOP 2.62.
+
+The background Google Wi-Fi lookup then returned **53.528716, -2.267614** with an API-reported accuracy radius of about 20 m. This candidate was rejected while the fresh GNSS snapshot remained selected. The Google candidate's reverse-geocoded name (`Bury`) was also ignored because its originating fix did not match the selected snapshot. The two coordinates are approximately 2.6 m apart; this is a consistency check, not a guarantee of 2.6 m accuracy.
+
+The same integrated build was previously observed indoors with intermittent GGA quality 0/1, GSA fix-type changes and only 3–4 satellites; DOP values varied widely. The user reported a more specific Weather place name indoors than with Google-only positioning, but the supplied log does not independently establish which selected coordinate produced that display name. Do not treat indoor place-name specificity as positional accuracy.
+
+P4 host CI passed all 16 strict C++11 stages and all three review threads on PR #80 are resolved. Remaining device validation: P4 Arduino Verify; sustained runtime; valid-fix loss and five-second stale transition; network fallback taking over; and GNSS reacquisition regaining priority. P2 tracking-session demand is not yet wired to provider cadence/power, and the WPI430 has no wired power-enable line.
