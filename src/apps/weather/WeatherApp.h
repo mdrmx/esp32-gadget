@@ -5,6 +5,7 @@
 
 #include "../Application.h"
 #include "../../services/LocationSnapshot.h"
+#include "../../services/LocationDemandManager.h"
 #include "WeatherViewState.h"
 #include "WeatherAssetCache.h"
 #include "WeatherInputState.h"
@@ -45,6 +46,9 @@ class WeatherApp : public Application {
 
     // Read-only platform snapshot shared with every location-aware app.
     const LocationSnapshotStore* locationSnapshot;
+    // Optional consumer-demand API for explicit refresh or future tracking
+    // modes. Reading the snapshot above never causes provider acquisition.
+    LocationDemandManager* locationDemand;
     // Network/provider work has completed; this also waits for optional reverse geocoding.
     bool (*locationAcquisitionComplete)();
     bool (*fetchCurrentWeather)();
@@ -69,6 +73,7 @@ class WeatherApp : public Application {
           connectionPending(nullptr),
           isConnected(nullptr),
           locationSnapshot(nullptr),
+          locationDemand(nullptr),
           locationAcquisitionComplete(nullptr),
           fetchCurrentWeather(nullptr),
           fetchForecast(nullptr),
@@ -412,6 +417,12 @@ class WeatherApp : public Application {
   // future location-aware app integrations.
   const LocationSnapshotStore* sharedLocationSnapshot() const {
     return hooks_.locationSnapshot;
+  }
+
+  // Location-aware consumers may request provider work explicitly through
+  // this manager; the platform owns execution and request lifetime.
+  LocationDemandManager* sharedLocationDemandManager() const {
+    return hooks_.locationDemand;
   }
 
   uint32_t lastRefreshMs() const {
