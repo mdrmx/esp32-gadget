@@ -138,10 +138,10 @@ The P5 branch connects the P2 demand manager to a separate GNSS tracking sample 
 
 When a tracking session is active, the platform merges its options and publishes:
 - The first fresh GNSS fix immediately.
-- Later samples only after the merged minimum update interval has elapsed and the displacement from the last emitted sample reaches the merged minimum movement threshold.
+- Later samples only after the merged minimum update interval has elapsed and the displacement from the last emitted sample reaches the merged minimum movement threshold. An early-arriving fix is retained for reconsideration once the interval opens.
 - No sample for Google Wi-Fi/IP candidates, stale GNSS coordinates or while no tracking session is active.
 
-The last session release deactivates and clears the tracking sample stream. A session can be accepted before satellite lock; its publisher remains active with no sample until a fresh GNSS fix arrives. `platformLocationTrackingPublisher()` exposes a const view for future Maps/application composition.
+The last session release deactivates and clears the tracking sample stream. The demand manager increments a generation on each zero-to-one session transition, so a stop/restart boundary is detected even if the publisher is not polled while demand is inactive. If GNSS is lost, `hasFreshSample(nowMs)` becomes false based on current GNSS-input freshness, not sample-publication age. A nearby reacquired fix is immediately published to resume the stream, bypassing normal interval/movement filtering. During a stationary session, continuing fresh GNSS input keeps the existing emitted sample available even if no new sample passes the movement threshold. A session can be accepted before satellite lock; its publisher remains active with no sample until a fresh GNSS fix arrives. `platformLocationTrackingPublisher()` exposes a const view for future Maps/application composition.
 
 This is not receiver power management. No power-enable line is wired to the WPI430, so GNSS UART acquisition and ordinary location snapshots remain continuous regardless of tracking-session demand. The branch adds `sh scripts/test-location-tracking-publisher.sh`; CI and device checks are pending. On-device validation must confirm first-fix publication, interval/movement filtering, final-session release, and coexistence with the ordinary location snapshot and P4 fallback/reacquisition behaviour.
 
@@ -155,4 +155,4 @@ The implementation separates two responsibilities:
 
 When the final session is released, the tracking stream becomes inactive and clears its sample. If no fresh GNSS fix is available, the session can remain active while the stream has no fresh sample; it resumes after a new valid fix.
 
-The WPI430 has no wired power-enable line, so session demand does not power-cycle the module or pause UART ingestion. This branch implements demand-aware sample publication, not hardware power management. The full host suite passed 17 test stages (including the new tracking publisher test) in [run 50156267891](https://github.com/mdrmx/esp32-gadget/actions/runs/50156267891). P5 Arduino Verify/upload and physical session start/stop/cadence/movement checks remain.
+The WPI430 has no wired power-enable line, so session demand does not power-cycle the module or pause UART ingestion. This branch implements demand-aware sample publication, not hardware power management. The review-fix rerun must cover the early-interval, stationary-freshness, reacquisition and stop/restart-generation cases alongside the existing strict C++11 suites. P5 Arduino Verify/upload and physical session start/stop/cadence/movement/recovery checks remain.
