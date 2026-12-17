@@ -3695,7 +3695,7 @@ void updatePlatformLocation(uint32_t nowMs) {
             locationSnapshotStore.publishDisplayName(message.displayName);
           } else {
             Serial.printf(
-              "[LOCATION] Rejected %s candidate; %s snapshot remains preferred (priority/freshness).\\n",
+              "[LOCATION] Rejected %s candidate; %s snapshot remains preferred (priority/freshness).\n",
               LocationService::sourceName(message.fix.source),
               LocationService::sourceName(currentSnapshot.source));
           }
