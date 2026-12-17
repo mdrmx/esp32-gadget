@@ -1,6 +1,6 @@
 # Phase 4 — Platform location coordination
 
-**Status:** P1 global snapshot and boot-time background one-shot are merged into `main` in PR #67 and fully validated. All 13 reported host suites, Arduino Verify, the physical hardware regression and successful-path runtime memory/stack profiling are user-confirmed. Deliberate provider-failure injection and a pre/post worker-allocation heap comparison remain deferred, non-blocking follow-ups. Remote Control is merged as the second managed app through PR #68; its final firmware upload, post-review host suite and physical validation are complete. The WPI430 / NEO-7M hardware has now completed UART and outdoor positioning validation (2026-12-17); P2 consumer demand/tracking and P3 GNSS software integration remain unimplemented, while P4 Maps remains future work. See [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).  
+**Status:** P1 global snapshot/background one-shot and P2 bounded demand manager are merged into `main` (PRs #67 and #78). PR #77 added the platform-neutral NMEA parser. The WPI430 / NEO-7M hardware has completed UART and outdoor positioning validation. P3 ESP32 Serial1 provider integration is now underway on `phase7/03-esp32-gnss-provider`; GNSS snapshot metadata and full source/freshness arbitration remain follow-up work. P4 Maps remains future work. See [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).  
 **Reviewed:** 2026-12-17  
 **Merged baseline:** `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`  
 **Canonical roadmap:** [`PLATFORM_REFACTOR_ROADMAP.md`](../PLATFORM_REFACTOR_ROADMAP.md)
@@ -102,7 +102,7 @@ void stopTracking(LocationSessionId session);
 
 P1 exposes the shared snapshot as a read-only reference to apps (Weather receives `const LocationSnapshotStore*` through its hooks and exposes `sharedLocationSnapshot()`) and runs the platform-scheduled startup/retry one-shot.
 
-**P2 implementation (branch `phase7/02-location-demand-manager`, pending review):** `LocationDemandManager` provides a bounded consumer one-shot queue (four outstanding request IDs) and bounded tracking-session tokens (four sessions). A platform provider batch coalesces pending one-shot requests using the strongest requested accuracy. Active tracking sessions merge to the shortest update interval, smallest movement threshold and strongest accuracy; stopping a token recomputes demand from the remaining sessions. All options are validated and all operations are strict-C++11 host-testable.
+**P2 implementation (merged through PR #78):** `LocationDemandManager` provides a bounded consumer one-shot queue (four outstanding request IDs) and bounded tracking-session tokens (four sessions). A platform provider batch coalesces pending one-shot requests using the strongest requested accuracy. Active tracking sessions merge to the shortest update interval, smallest movement threshold and strongest accuracy; stopping a token recomputes demand from the remaining sessions. All options are validated and all operations are strict-C++11 host-testable.
 
 After the background lookup worker initialises successfully, the current platform advertises one-shot capability up to `Balanced`: `LowPower` skips the Wi-Fi scan and uses coarse IP geolocation, while `Balanced` uses Google Wi-Fi positioning with IP fallback. `HighAccuracy` is rejected because no GNSS provider is integrated yet. If the worker fails to initialise (or demo mode is enabled), no provider capability is advertised and requests are rejected. Tracking capability is deliberately disabled in the live composition root, so `startTracking()` returns `ProviderUnavailable` rather than reporting a session that cannot receive updates. The tracking token and option-merging behaviour is tested with a simulated capable provider; that does not claim a live tracking provider exists.
 
@@ -183,7 +183,7 @@ The evidence, wiring table, antenna observations and capture caveats are recorde
 ### Current implementation boundary
 
 - P1 remains complete and unchanged. Applications continue to read the shared snapshot only.
-- P2's bounded one-shot request and tracking-session manager is implemented on branch `phase7/02-location-demand-manager` (pending review). The live provider configuration supports one-shot requests only; tracking remains explicitly unavailable.
+- P2's bounded one-shot request and tracking-session manager merged through PR #78. The live provider configuration supports one-shot requests only; tracking remains explicitly unavailable.
 - P3's platform-neutral NMEA parser was merged to `main` in PR #77. No ESP32 UART adapter, live GNSS provider orchestration or snapshot publisher integration exists yet.
 - LocationSnapshotStore::Source::Gnss is already defined, but Snapshot does not contain satellites-used, fix type or DOP fields. Introduce a fixed-size typed GNSS metadata value without treating DOP as metres or populating accuracyRadiusMeters from HDOP.
 - GNSS provider arbitration must protect a fresh GNSS fix from a late lower-priority Google Wi-Fi/IP result. Fix loss, stale GNSS data and reacquisition must preserve the existing last-known-good snapshot policy.
@@ -193,9 +193,9 @@ The evidence, wiring table, antenna observations and capture caveats are recorde
 
 1. **Merged in PR #77:** add and test the platform-neutral NMEA parser; see the implementation details below.
 2. **Implemented on branch `phase7/02-location-demand-manager` (pending review):** add the P2 one-shot request and tracking-session contract with fixed-capacity tokens, merged options, provider-capability rejection and host tests.
-3. Add the ESP32 Serial1 adapter and platform GNSS provider; publish only validated/coherent fixes through the main-loop snapshot publisher.
-4. Add GNSS quality metadata and source-priority/freshness arbitration, including no-fix, fix-loss and reacquisition behaviour.
-5. Run the focused location/application host suites, Arduino Verify and physical regression before considering P3 complete.
+3. **Current slice — ESP32 Serial1 adapter/provider:** add bounded UART draining, NMEA sentence framing and coherent RMC/GGA fix publication through the main-loop snapshot publisher.
+4. Add typed GNSS quality metadata and complete source-priority/freshness arbitration, including no-fix, fix-loss and reacquisition behaviour. A narrow GNSS-over-Wi-Fi/IP guard is included to prevent a late network result replacing a GNSS fix.
+5. Connect tracking demand to a provider lifecycle/power policy, then run the focused location/application host suites, Arduino Verify and physical regression before considering P3 complete.
 
 Maps remains P4 and is not part of this GNSS hardware acceptance.
 
@@ -219,3 +219,21 @@ Standard GSA and GSV sentences do not carry UTC epoch timestamps. Their parsed v
 **Validation on the development branch:** `sh scripts/test-gnss-nmea-parser.sh` passed with GCC and Clang under strict C++11 warnings. The same host test binary passed AddressSanitizer and UndefinedBehaviorSanitizer. The parser has fixed sentence/field/satellite bounds and no Arduino headers, `String`, dynamic allocation, UART or FreeRTOS dependency. The Phase 4 host workflow now invokes the new runner on pull requests.
 
 **Explicitly not part of Step 1:** UART line buffering, Serial1 initialisation, receiver power control, GNSS provider scheduling, P2 tracking sessions, location-source priority, snapshot metadata extension and Maps integration. Those remain later slices in the sequence above.
+
+
+### Step 3 implementation — ESP32 Serial1 adapter and GNSS provider
+
+**Branch:** `phase7/03-esp32-gnss-provider` (under review)  
+**Hardware:** Whadda WPI430 / u-blox NEO-7M on Waveshare ESP32-S3 Touch LCD 2.  
+**UART:** Serial1, 9600 baud, 8N1, GPIO44 RX and GPIO43 TX (receiver TXD -> ESP32 RX; receiver RXD -> ESP32 TX).
+
+The slice adds:
+
+- `Nmea0183StreamBuffer`, a fixed-capacity, platform-neutral byte-to-sentence framer. It accepts CR, LF and CRLF endings, ignores boot/noise bytes before '$', bounds sentence length, drops non-printable input, and resynchronises on a new '$'. Its strict C++11 host runner covers CRLF/LF, leading noise, back-to-back sentences, resynchronisation, overflow recovery and parser hand-off.
+- `Esp32GnssProvider`, the thin ESP32 adapter/provider. It owns the injected `HardwareSerial`, configures the confirmed UART pins/baud and drains at most 128 bytes per platform-loop pass. It does not wait for a sentence terminator or a fix. Parsed RMC/GGA pairs are passed to the existing `NmeaFixAssembler`; only coherent active RMC plus positive-quality GGA pairs become provider fixes. Invalid, unsupported, framing and overlong counters are exposed for diagnostics.
+- `weatherDashboard.ino` initialises Serial1 outside deterministic demo mode and advances the provider on every main-loop pass, whether the launcher or an application is active. The provider never draws, accesses Weather state or mutates the snapshot directly. The main loop publishes coordinates with source `Gnss`, the monotonic receive time and no metre-based accuracy radius.
+- A minimal precedence guard prevents an already-published GNSS fix or its cleared display name from being overwritten by delayed Wi-Fi/IP coordinate or reverse-geocoding messages. Full source-priority/freshness policy, stale-fix expiry, fix-loss/reacquisition and GNSS quality metadata remain the next implementation slice.
+
+The receiver has no separately wired power-enable control in the validated hardware setup. This initial slice therefore leaves it powered and continuously drains the UART stream in live mode; demo mode leaves Serial1 uninitialised. The P2 manager continues to advertise only the current Wi-Fi/IP one-shot capability and no live tracking capability. This PR does not claim that tracking tokens control GNSS power or provider cadence.
+
+**Validation in this slice:** the new stream-buffer runner is added to the Phase 4 strict C++11 GitHub Actions workflow. Device-side Arduino Verify, upload and physical GNSS/UI regression remain pending.
