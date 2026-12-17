@@ -341,3 +341,9 @@ This change targets the ESP32 core's `NetworkClient` / `NetworkClientSecure` TCP
 - [ ] Runtime heap / largest-block / PSRAM measurements remain a separate follow-up; they must not be inferred from compile-time figures.
 
 **Phase 2 close-out:** PR #58 is merged. The separate TLS certificate-validation review, runtime heap/largest-block/PSRAM profile, NVS encryption configuration and any cellular-specific transport adapter remain follow-up decisions; none is implied by the HTTP client boundary extraction.
+
+## 2026-12-17 update — Google positioning within the current location hierarchy
+
+The PR #57 section above records the Google Wi-Fi scanner as a Phase 2 capability and correctly describes its internal network fallback order: Google Wi-Fi → IP geolocation → configured coordinates. That remains the order within the network lookup worker. It is no longer the complete platform-wide source hierarchy: the WPI430 / NEO-7M Serial1 provider is integrated (PR #79), and PR #80 gives a fresh GNSS fix higher priority than Google Wi-Fi, IP geolocation and configured fallback.
+
+The network lookup may still complete after GNSS has published a fix. Its candidate can be rejected by platform arbitration, and a reverse-geocoded place name is accepted only if it still belongs to the exact selected fix. See [Phase 4 Location Coordination](PHASE4_LOCATION_COORDINATION.md) and [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).
