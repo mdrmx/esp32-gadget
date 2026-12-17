@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.64  
-**Last reviewed:** 2026-12-02  
+**Version:** 5.65  
+**Last reviewed:** 2026-12-17  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 foundations and renderer extractions are substantially delivered. The final Remote Control application-ownership boundary is complete and merged via PR #76 at `3fbc30effecdacc2aaf9e8a39741ee1880f199da`; broader Phase 1 module-structure tasks and the remaining memory-baseline comparison remain tracked follow-ups, so Phase 1 overall is still in progress. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, global P1 location coordination, Weather/Remote application ownership, input dispatch, lifecycle policies and Remote preset workflow are merged (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75 at `07a8730f8b3bbed28a688e3b5ea548e329538d18`; its host CI, firmware upload and nine physical acceptance checks are recorded. The user's final physical regression for PR #76 also confirms that Remote presets are editable and usable and the UI behaves as intended. The next major implementation workstream is the Raspberry Pi 3B+ Home Portal, with the CC1101 boiler/thermostat gateway as its first real device integration. The user already owns the Pi, official Raspberry Pi touchscreen and CC1101 module; the Pi is now running; exact OS/version and touchscreen validation remain to be recorded. GNSS, NFC and upgraded integrated IR hardware remain purchase-dependent and deferred. Maps, cellular and broader RF exploration remain later work.
+**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 remains in progress for broader module-structure and memory-baseline follow-ups. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, global P1 location coordination, Weather/Remote application ownership, input dispatch, lifecycle policies and Remote preset workflow are merged (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75. The current active ESP32 Gadget workstream is GNSS provider integration: the Whadda WPI430 / u-blox NEO-7M is now acquired and its ESP32-S3 UART and outdoor positioning have been physically validated; the NMEA parser and platform provider are not yet implemented. The Home Portal / CC1101 boiler gateway remains a separate planned home-domain workstream. NFC hardware has been received, but its exact model/revision must be confirmed before implementation; the integrated IR upgrade remains deferred. Maps follows GNSS integration and map-data/routing decisions; cellular and broad RF/audio exploration remain later work.
 
 ---
 
@@ -345,10 +345,11 @@ The final structure may differ. Do not create empty placeholder modules simply t
 
 The numbered workstreams below follow this execution order:
 
-1. **Build the Raspberry Pi Home Portal and boiler gateway.** The ESP32 Remote Control application-ownership boundary is complete and merged in PR #76. Use the already-owned Raspberry Pi 3B+, attached official touchscreen and CC1101 module. The existing boiler/thermostat radio system is the first real device integration; this is not a generic RF-scanning phase.
-2. **Resume gadget hardware work as purchases arrive.** GNSS, NFC and upgraded integrated IR work remain deferred until their respective modules are acquired. Their ordering can be adjusted to purchase/availability.
-3. **Resume Maps after GNSS** and after map-data/routing decisions.
-4. **Keep cellular, broad RF exploration and audio/multimedia expansion separate and deferred** until explicitly reprioritised.
+1. **Implement the GNSS platform provider.** The Whadda WPI430 / u-blox NEO-7M is acquired and hardware-validated on the Waveshare ESP32-S3. The immediate software slice is a platform-neutral NMEA parser and host tests, followed by the P2 demand/tracking contract, ESP32 UART adapter, provider integration and source arbitration. See [GNSS Hardware Validation](docs/GNSS_HARDWARE_VALIDATION.md) and [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
+2. **Continue the Raspberry Pi Home Portal and CC1101 boiler gateway as a separate home-domain workstream.** Use the already-owned Raspberry Pi 3B+, official touchscreen and CC1101 module. The existing boiler/thermostat radio system remains the first real device integration; this is not a generic RF-scanning phase.
+3. **Confirm the received NFC module's exact model and revision** before selecting its interface/library and beginning the NFC platform capability. The integrated IR upgrade remains a separate deferred hardware decision.
+4. **Resume Maps after GNSS** and after map-data/routing decisions.
+5. **Keep cellular, broad RF exploration and audio/multimedia expansion separate and deferred** until explicitly reprioritised.
 
 The Home Portal architecture is defined in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md). The Home Portal does not become the authority over the personal gadget; family-facing access remains limited to home capabilities.
 
@@ -534,7 +535,7 @@ The user confirmed host runner, Arduino Verify, upload/hash verification and ful
 
 ### Phase 4 — Application Manager, launcher and shared platform services
 
-**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Weather and Remote Control ownership, foreground input dispatch, Weather input ownership, explicit Weather/Remote suspend/resume specialisation, persistent Remote presets/runtime and the user-facing Remote preset editor are merged into `main` (PRs #62–#76). PR #74 completed the preset editor; PR #76 completes the remaining Remote application-domain ownership boundary. The user's final physical regression confirms presets are editable and usable and all Remote UI behaviour works as intended. Phase 5 decoded NEC learning is also complete via PR #75. P2 tracking sessions, P3 GNSS integration and P4 Maps remain paused pending GNSS hardware.
+**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Weather and Remote Control ownership, foreground input dispatch, Weather input ownership, explicit Weather/Remote suspend/resume specialisation, persistent Remote presets/runtime and the user-facing Remote preset editor are merged into `main` (PRs #62–#76). PR #74 completed the preset editor; PR #76 completes the remaining Remote application-domain ownership boundary. The user's final physical regression confirms presets are editable and usable and all Remote UI behaviour works as intended. Phase 5 decoded NEC learning is also complete via PR #75. P2 tracking-session management remains unimplemented; the WPI430 GNSS hardware is now validated, so P3 software integration is unblocked; P4 Maps remains future work pending the provider and map-data decisions.
 
 #### Completed platform/application foundations
 
@@ -545,7 +546,7 @@ The user confirmed host runner, Arduino Verify, upload/hash verification and ful
 - [x] Complete the Weather shared-header/Current Conditions identity/layout cleanup.
 - [x] Implement and validate the P1 platform-owned location snapshot/background one-shot service in PR #67; the 13 reported host suites, Arduino IDE Verify, physical regression and successful-path runtime heap/stack measurements are complete.
 
-PR #66 merged the launcher catalogue into `main` at `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. PR #67 then merged the global location service into `main` at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. The shared location service is a completed platform capability, not a trigger to continue GNSS/Maps work without the required module.
+PR #66 merged the launcher catalogue into `main` at `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. PR #67 then merged the global location service into `main` at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. The shared location service is a completed platform capability and already includes the Gnss source enum. The WPI430 / NEO-7M hardware is now available and physically validated; parser, GNSS provider, quality metadata and source arbitration are the next software work.
 
 #### Completed second application — Remote Control (merged PR #68)
 
@@ -1474,3 +1475,9 @@ The checked-in `sh scripts/test-forecast-mode-selector-renderer.sh` runner passe
 - **2026-12-02 — Version 5.61:** Recorded completion of all nine user-confirmed Phase 5 physical acceptance checks and the supplied Arduino IDE Verify/upload log. Captured ESP32 core 3.3.12 build figures (1,264,786 bytes program storage / 40%; 104,916 bytes global memory / 32%), successful flash hash verification and RTS reset. Recorded both final-head strict C++11 workflows passing on PR head `7428601`, resolved review threads and PR #75 ready-for-review status. Phase 5 NEC MVP acceptance is complete; merge remains subject to review and explicit user instruction.
 
 - **2026-12-02 — Version 5.62:** Recorded PR #75 as merged at `07a8730f8b3bbed28a688e3b5ea548e329538d18` and closed Phase 5. Added the agreed Personal Gadget / Home Portal architecture: the ESP32 Gadget is the user's portable personal skeleton key and primary personal controller; the Raspberry Pi Home Portal is a separate household-facing, home-scoped gateway and does not govern the gadget's private domain. Reprioritised the implementation order to finish the remaining ESP32 application-ownership boundary, then build the already-owned Raspberry Pi 3B+ Home Portal with the already-owned CC1101 boiler/thermostat gateway as its first real device integration. Recorded the attached official Raspberry Pi touchscreen and OS imaging in progress. Deferred GNSS, NFC and upgraded integrated IR until the relevant hardware is purchased; kept Maps, cellular and broader RF exploration deferred. Added `docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md` as the detailed decision record.
+
+## GNSS hardware bring-up update (2026-12-17)
+
+The Whadda WPI430 / u-blox NEO-7M has completed physical bring-up on the Waveshare ESP32-S3 Touch LCD 2. The ESP32 receives 9600-baud NMEA on Serial1 using GPIO44 RX and GPIO43 TX; the outdoor capture contained 168 consecutive valid RMC/GGA/GSA epochs, all with active RMC status, autonomous GGA fix quality 1 and 3D GSA mode. The receiver used 6–8 satellites; HDOP ranged from 0.97 to 2.46 (median 1.75), PDOP from 1.63 to 3.42 and VDOP from 1.31 to 2.60. The user verified that the final reported coordinate was within 2–4 metres of their actual position. The complete record, antenna caveats and limitations are in [docs/GNSS_HARDWARE_VALIDATION.md](docs/GNSS_HARDWARE_VALIDATION.md).
+
+This closes hardware bring-up, not software integration. No NMEA parser, ESP32 UART adapter or GNSS provider is implemented. The existing LocationSnapshotStore already has Source::Gnss, but it does not yet carry satellite count, fix type or DOP metadata. NMEA DOP values must not be converted into an accuracy radius; the WPI430 sentences in the supplied capture do not provide a compatible horizontal accuracy-radius estimate. Applications must continue to consume the shared platform snapshot and must not access the receiver directly.
