@@ -105,7 +105,7 @@ P1 exposes the shared snapshot as a read-only reference to apps (Weather receive
 
 **P2 implementation (merged through PR #78):** `LocationDemandManager` provides a bounded consumer one-shot queue (four outstanding request IDs) and bounded tracking-session tokens (four sessions). A platform provider batch coalesces pending one-shot requests using the strongest requested accuracy. Active tracking sessions merge to the shortest update interval, smallest movement threshold and strongest accuracy; stopping a token recomputes demand from the remaining sessions. All options are validated and all operations are strict-C++11 host-testable.
 
-After the background lookup worker initialises successfully, the network one-shot path advertises capability up to `Balanced`: `LowPower` skips the Wi-Fi scan and uses coarse IP geolocation, while `Balanced` uses Google Wi-Fi positioning with IP fallback. This describes the network lookup worker, not the overall source hierarchy. Independently, the live GNSS provider publishes fixes with highest source priority and a five-second freshness window. The GNSS provider is not yet wired to P2 demand/options or a tracking-session lifecycle, so the current P2 capability API must not be treated as controlling GNSS update cadence or receiver power. Tracking capability remains disabled in the live composition root; `startTracking()` returns `ProviderUnavailable`. The receiver remains powered and continuously read outside demo mode because no power-enable line is wired.
+After the background lookup worker initialises successfully, the network one-shot path advertises capability up to `Balanced`: `LowPower` skips the Wi-Fi scan and uses coarse IP geolocation, while `Balanced` uses Google Wi-Fi positioning with IP fallback. This describes the network lookup worker, not the overall source hierarchy. Independently, the live GNSS provider publishes fixes with highest source priority and a five-second freshness window. `HighAccuracy` remains rejected by the current demand-capability configuration because the GNSS provider is not yet connected to the demand manager's provider-capability/options path; this does not mean the GNSS provider is absent. P2 tracking-session tokens exist, but the live composition root still returns `ProviderUnavailable` because tracking demand is not connected to GNSS provider cadence/lifecycle. The receiver remains powered and continuously read outside demo mode because no power-enable line is wired.
 
 Accepted one-shot requests survive the requesting app's suspension/closure and remain queued while offline, while a Wi-Fi scan or lookup is active, or while an app owns foreground network work. The platform submits them when connectivity and shared resources permit. A worker submission rejection requeues the batch; provider completion releases its request IDs, while success/failure is reflected through the shared snapshot. Do not ship a tracking method that reports success while no provider can honour it.
 
@@ -118,7 +118,7 @@ Maps receives the same read-only snapshot reference and will receive the demand 
 | Priority | Slice | Outcome |
 |---|---|---|
 | P1 | Platform location snapshot and background one-shot acquisition | All apps can read one global fix; lookup starts after connectivity and never blocks touch/launcher/app updates; Weather becomes a snapshot consumer |
-| P2 | Provider demand API and active-tracking session manager | Bounded consumer one-shot requests plus tracking-session tokens, option merging, release semantics and host coverage; no GNSS success reported before a provider exists |
+| P2 | Provider demand API and active-tracking session manager | Bounded consumer one-shot requests plus tracking-session tokens, option merging, release semantics and host coverage — merged PR #78; live GNSS tracking remains unavailable until demand is connected to provider lifecycle/cadence |
 | P3 | GNSS provider integration | Hardware validation, NMEA parser, Serial1 provider and shared-snapshot publication — merged PRs #77–#79 |
 | P4 | GNSS quality and source policy | Typed receiver metadata, source priority, freshness, stale-fix fallback, exact-fix place-name protection and GNSS reacquisition — implemented on PR #80 |
 
@@ -193,7 +193,7 @@ The evidence, wiring table, antenna observations and capture caveats are recorde
 ### Next development sequence
 
 1. **Merged in PR #77:** add and test the platform-neutral NMEA parser; see the implementation details below.
-2. **Implemented on branch `phase7/02-location-demand-manager` (pending review):** add the P2 one-shot request and tracking-session contract with fixed-capacity tokens, merged options, provider-capability rejection and host tests.
+2. **Merged in PR #78 — P2 one-shot request and tracking-session contract:** fixed-capacity tokens, merged options, provider-capability rejection and host tests.
 3. **Merged through PR #79 — ESP32 Serial1 adapter/provider:** bounded UART draining, NMEA sentence framing and coherent RMC/GGA fix publication through the main-loop snapshot publisher.
 4. **Implemented on PR #80:** add typed GNSS quality metadata and source-priority/freshness arbitration, including no-fix, stale-candidate and reacquisition policy.
 5. **Remaining:** connect tracking demand to a provider lifecycle/power policy, then run P4 Arduino Verify and physical fix-loss/stale fallback/reacquisition regression before considering this location workstream fully validated.
@@ -213,7 +213,7 @@ The parser slice contains three hardware-neutral pieces:
 
 The value records preserve date/time, signed decimal-degree coordinates, fix quality, satellites used, optional HDOP/PDOP/VDOP, altitude/geoid separation, speed/course, satellite identifiers and optional per-satellite signal strength. UTC fractions are represented to millisecond precision. The NMEA two-digit RMC date uses the conventional 80-year pivot (80–99 → 1980–1999; 00–79 → 2000–2079).
 
-Standard GSA and GSV sentences do not carry UTC epoch timestamps. Their parsed values are therefore separate receiver-status observations; this slice does not falsely claim they are synchronised with a particular RMC/GGA coordinate epoch. The provider will own their freshness when it is implemented.
+Standard GSA and GSV sentences do not carry UTC epoch timestamps. Their parsed values are therefore separate receiver-status observations; this slice does not falsely claim they are synchronised with a particular RMC/GGA coordinate epoch. The integrated provider now retains and timestamps those observations independently.
 
 **Application boundary:** this parser is a platform service implementation detail. Weather, Maps and future applications must not instantiate it, read UART data or depend on NMEA sentence types. They continue to consume the shared location snapshot. The parser is not connected to `LocationSnapshotStore`, the sketch, Weather or Maps in this step.
 
@@ -224,7 +224,7 @@ Standard GSA and GSV sentences do not carry UTC epoch timestamps. Their parsed v
 
 ### Step 3 implementation — ESP32 Serial1 adapter and GNSS provider
 
-**Branch:** `phase7/03-esp32-gnss-provider` (under review)  
+**Branch:** `phase7/03-esp32-gnss-provider` (merged through PR #79)
 **Hardware:** Whadda WPI430 / u-blox NEO-7M on Waveshare ESP32-S3 Touch LCD 2.  
 **UART:** Serial1, 9600 baud, 8N1, GPIO44 RX and GPIO43 TX (receiver TXD -> ESP32 RX; receiver RXD -> ESP32 TX).
 
@@ -233,11 +233,11 @@ The slice adds:
 - `Nmea0183StreamBuffer`, a fixed-capacity, platform-neutral byte-to-sentence framer. It accepts CR, LF and CRLF endings, ignores boot/noise bytes before '$', bounds sentence length, drops non-printable input, and resynchronises on a new '$'. Its strict C++11 host runner covers CRLF/LF, leading noise, back-to-back sentences, resynchronisation, overflow recovery and parser hand-off.
 - `Esp32GnssProvider`, the thin ESP32 adapter/provider. It owns the injected `HardwareSerial`, configures the confirmed UART pins/baud and drains at most 128 bytes per platform-loop pass. It does not wait for a sentence terminator or a fix. Parsed RMC/GGA pairs are passed to the existing `NmeaFixAssembler`; only coherent active RMC plus positive-quality GGA pairs become provider fixes. Invalid, unsupported, framing and overlong counters are exposed for diagnostics.
 - `weatherDashboard.ino` initialises Serial1 outside deterministic demo mode and advances the provider on every main-loop pass, whether the launcher or an application is active. The provider never draws, accesses Weather state or mutates the snapshot directly. The main loop publishes coordinates with source `Gnss`, the monotonic receive time and no metre-based accuracy radius.
-- A minimal precedence guard prevents an already-published GNSS fix or its cleared display name from being overwritten by delayed Wi-Fi/IP coordinate or reverse-geocoding messages. Full source-priority/freshness policy, stale-fix expiry, fix-loss/reacquisition and GNSS quality metadata remain the next implementation slice.
+- PR #79 included an initial guard against delayed lower-priority messages. PR #80 extends this to full source/freshness arbitration and exact originating-fix checks for reverse-geocoded place names.
 
 The receiver has no separately wired power-enable control in the validated hardware setup. This initial slice therefore leaves it powered and continuously drains the UART stream in live mode; demo mode leaves Serial1 uninitialised. The P2 manager continues to advertise only the current Wi-Fi/IP one-shot capability and no live tracking capability. This PR does not claim that tracking tokens control GNSS power or provider cadence.
 
-**Validation in this slice:** the new stream-buffer runner is added to the Phase 4 strict C++11 GitHub Actions workflow. Device-side Arduino Verify, upload and physical GNSS/UI regression remain pending.
+**Validation:** strict C++11 stream-buffer/provider tests are included in the Phase 4 host workflow. The user confirmed P3 Arduino Verify/upload and physical runtime acquisition-order tests in both GNSS-first and Wi-Fi-first sequences. P4 Arduino Verify and physical fix-loss/stale-fallback/reacquisition tests remain outstanding.
 
 ## 11. Integrated P4 runtime validation — 2026-12-17
 
