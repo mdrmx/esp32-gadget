@@ -111,6 +111,35 @@ static bool testGgaNoFixAndMissingFields() {
   return true;
 }
 
+
+static bool testGgaAltitudeAndGeoidRequireMetres() {
+  gnss::Sentence sentence;
+  if (!expect(!parsePayload(
+        "GPGGA,123519.00,4807.038,N,01131.000,E,1,06,1.2,10.0,F,48.5,M,,",
+        sentence), "non-metre altitude unit is rejected") ||
+      !expect(!parsePayload(
+        "GPGGA,123519.00,4807.038,N,01131.000,E,1,06,1.2,10.0,M,48.5,F,,",
+        sentence), "non-metre geoid separation unit is rejected") ||
+      !expect(!parsePayload(
+        "GPGGA,123519.00,4807.038,N,01131.000,E,1,06,1.2,10.0,48.5,M,,",
+        sentence), "altitude without its unit field is rejected") ||
+      !expect(!parsePayload(
+        "GPGGA,123519.00,4807.038,N,01131.000,E,1,06,1.2,10.0,M,48.5,,",
+        sentence), "geoid separation without its unit field is rejected")) {
+    return false;
+  }
+
+  if (!expect(parsePayload(
+        "GPGGA,123519.00,4807.038,N,01131.000,E,1,06,1.2,,M,,M,,",
+        sentence), "blank optional metre values remain valid") ||
+      !expect(!sentence.gga.hasAltitude &&
+        !sentence.gga.hasGeoidSeparation,
+        "blank optional metre values remain unavailable")) {
+    return false;
+  }
+  return true;
+}
+
 static bool testGsaParsing() {
   const char* line =
     "$GPGSA,A,3,01,03,17,32,19,22,,,,,,,2.32,1.63,1.65*0A";
@@ -241,6 +270,12 @@ static bool testMalformedFieldsAndCoordinateBounds() {
         "GPRMC,235956.00,A,5361.00000,N,00216.00000,W,0.0,,161226",
         sentence), "latitude minutes >= 60 rejected") ||
       !expect(!parsePayload(
+        "GPRMC,235956.00,A,531.00000,N,00216.00000,W,0.0,,161226",
+        sentence), "latitude minutes must start with two digits") ||
+      !expect(!parsePayload(
+        "GPRMC,235956.00,A,5331.00000,N,0021.00000,W,0.0,,161226",
+        sentence), "longitude minutes must start with two digits") ||
+      !expect(!parsePayload(
         "GPRMC,235956.00,A,9100.00000,N,00216.00000,W,0.0,,161226",
         sentence), "latitude degrees beyond 90 rejected") ||
       !expect(!parsePayload(
@@ -339,6 +374,53 @@ static bool testFixAssemblerRequiresMatchingValidEpoch() {
   return true;
 }
 
+
+static bool testFixAssemblerRequiresMatchingTalkerIds() {
+  gnss::Sentence rmc;
+  gnss::Sentence gga;
+  gnss::Fix fix = {};
+
+  if (!expect(parsePayload(
+        "GPRMC,123519.00,A,4807.038,N,01131.000,E,0.0,,230394", rmc),
+        "GP RMC for talker matching parses") ||
+      !expect(parsePayload(
+        "GNGGA,123519.00,4807.038,N,01131.000,E,1,06,1.2,10.0,M,48.5,M,,",
+        gga), "GN GGA for talker mismatch parses")) {
+    return false;
+  }
+
+  gnss::NmeaFixAssembler mixedTalkerAssembler;
+  if (!expect(!mixedTalkerAssembler.consume(rmc, fix),
+        "RMC alone waits for GGA") ||
+      !expect(!mixedTalkerAssembler.consume(gga, fix),
+        "different talker IDs are not correlated")) {
+    return false;
+  }
+
+  if (!expect(parsePayload(
+        "GPGGA,123519.00,4807.038,N,01131.000,E,1,06,1.2,10.0,M,48.5,M,,",
+        gga), "matching GP GGA parses") ||
+      !expect(mixedTalkerAssembler.consume(gga, fix),
+        "matching GP RMC and GP GGA produce a fix")) {
+    return false;
+  }
+
+  if (!expect(parsePayload(
+        "GNRMC,123519.00,A,4807.038,N,01131.000,E,0.0,,230394", rmc),
+        "GN RMC for talker matching parses") ||
+      !expect(parsePayload(
+        "GNGGA,123519.00,4807.038,N,01131.000,E,1,06,1.2,10.0,M,48.5,M,,",
+        gga), "matching GN GGA parses")) {
+    return false;
+  }
+
+  gnss::NmeaFixAssembler gnTalkerAssembler;
+  return expect(!gnTalkerAssembler.consume(rmc, fix),
+      "GN RMC alone waits for GGA") &&
+    expect(gnTalkerAssembler.consume(gga, fix),
+      "matching GN RMC and GN GGA produce a fix");
+}
+
 static bool testTimestampFractionAndTalkerVariants() {
   gnss::Sentence sentence;
   if (!expect(parsePayload(
@@ -434,11 +516,13 @@ int main() {
   if (!testRmcParsingAndCoordinateConversion()) return EXIT_FAILURE;
   if (!testGgaAndDopParsing()) return EXIT_FAILURE;
   if (!testGgaNoFixAndMissingFields()) return EXIT_FAILURE;
+  if (!testGgaAltitudeAndGeoidRequireMetres()) return EXIT_FAILURE;
   if (!testGsaParsing()) return EXIT_FAILURE;
   if (!testGsvFragmentsAndAccumulator()) return EXIT_FAILURE;
   if (!testChecksumsFramingAndUnsupportedSentences()) return EXIT_FAILURE;
   if (!testMalformedFieldsAndCoordinateBounds()) return EXIT_FAILURE;
   if (!testFixAssemblerRequiresMatchingValidEpoch()) return EXIT_FAILURE;
+  if (!testFixAssemblerRequiresMatchingTalkerIds()) return EXIT_FAILURE;
   if (!testTimestampFractionAndTalkerVariants()) return EXIT_FAILURE;
   if (!testFractionalMillisecondsPreserveValuesAndMatchEpochs()) return EXIT_FAILURE;
   if (!testGsvSequenceRejectsOutOfOrderFragments()) return EXIT_FAILURE;
