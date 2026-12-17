@@ -189,12 +189,118 @@ static bool testFreshnessUsesWrapSafeElapsedTime() {
       "fix older than maximum age is stale");
 }
 
+static bool testGnssMetadataIsTypedIndependentAndMonotonic() {
+  LocationSnapshotStore store;
+  store.initialiseFallback(53.0f, -2.0f, 10);
+  store.publishFix(
+    53.1f, -2.1f, LocationSnapshotStore::Source::Gnss,
+    0.0f, false, 100);
+
+  const LocationSnapshotStore::Snapshot before = store.snapshot();
+  LocationSnapshotStore::GnssMetadata metadata = {};
+  metadata.hasGgaStatus = true;
+  metadata.fixQuality = 1;
+  metadata.satellitesUsed = 7;
+  metadata.hasGgaHdop = true;
+  metadata.ggaHdop = 1.75f;
+  metadata.ggaObservedAtMs = 110;
+  metadata.hasGsaStatus = true;
+  metadata.fixType = 3;
+  metadata.gsaSatelliteCount = 7;
+  metadata.hasPdop = true;
+  metadata.pdop = 2.65f;
+  metadata.hasGsaHdop = true;
+  metadata.gsaHdop = 1.75f;
+  metadata.hasVdop = true;
+  metadata.vdop = 2.00f;
+  metadata.gsaObservedAtMs = 111;
+
+  if (!expect(store.publishGnssMetadata(metadata),
+        "valid GGA/GSA receiver metadata is accepted")) {
+    return false;
+  }
+
+  LocationSnapshotStore::Snapshot after = store.snapshot();
+  if (!expect(after.gnss.hasGgaStatus && after.gnss.fixQuality == 1,
+        "GGA fix quality retained") ||
+      !expect(after.gnss.satellitesUsed == 7 &&
+        after.gnss.hasGgaHdop &&
+        fabsf(after.gnss.ggaHdop - 1.75f) < 0.001f,
+        "GGA satellite count and HDOP retained") ||
+      !expect(after.gnss.hasGsaStatus && after.gnss.fixType == 3,
+        "GSA 3D mode retained") ||
+      !expect(after.gnss.gsaSatelliteCount == 7 &&
+        after.gnss.hasPdop && after.gnss.hasGsaHdop && after.gnss.hasVdop,
+        "GSA satellite count and DOP availability retained") ||
+      !expect(fabsf(after.gnss.pdop - 2.65f) < 0.001f &&
+        fabsf(after.gnss.gsaHdop - 1.75f) < 0.001f &&
+        fabsf(after.gnss.vdop - 2.0f) < 0.001f,
+        "GSA DOP values retained") ||
+      !expect(after.gnss.ggaObservedAtMs == 110 &&
+        after.gnss.gsaObservedAtMs == 111,
+        "GGA and GSA keep separate observation times") ||
+      !expect(after.observedAtMs == before.observedAtMs &&
+        after.source == before.source &&
+        !after.hasAccuracyRadius,
+        "receiver metadata does not change coordinate provenance or accuracy") ||
+      !expect(after.revision > before.revision,
+        "receiver metadata increments snapshot revision")) {
+    return false;
+  }
+
+  LocationSnapshotStore::GnssMetadata noFix = {};
+  noFix.hasGgaStatus = true;
+  noFix.fixQuality = 0;
+  noFix.satellitesUsed = 0;
+  noFix.ggaObservedAtMs = 120;
+  noFix.hasGsaStatus = true;
+  noFix.fixType = 1;
+  noFix.gsaSatelliteCount = 0;
+  noFix.gsaObservedAtMs = 121;
+  if (!expect(store.publishGnssMetadata(noFix),
+        "new no-fix receiver status is published")) {
+    return false;
+  }
+  after = store.snapshot();
+  if (!expect(after.valid && after.source == LocationSnapshotStore::Source::Gnss,
+        "no-fix status retains last-known GNSS coordinates") ||
+      !expect(after.gnss.fixQuality == 0 && after.gnss.fixType == 1,
+        "no-fix state is visible in receiver metadata")) {
+    return false;
+  }
+
+  LocationSnapshotStore::GnssMetadata older = {};
+  older.hasGgaStatus = true;
+  older.fixQuality = 1;
+  older.satellitesUsed = 8;
+  older.ggaObservedAtMs = 119;
+  if (!expect(!store.publishGnssMetadata(older),
+        "older GGA status cannot replace a newer no-fix status") ||
+      !expect(store.snapshot().gnss.fixQuality == 0,
+        "newer no-fix status remains intact")) {
+    return false;
+  }
+
+  const uint32_t revision = store.revision();
+  LocationSnapshotStore::GnssMetadata invalid = {};
+  invalid.hasGsaStatus = true;
+  invalid.fixType = 3;
+  invalid.hasPdop = true;
+  invalid.pdop = -1.0f;
+  invalid.gsaObservedAtMs = 130;
+  return expect(!store.publishGnssMetadata(invalid),
+      "negative DOP is rejected") &&
+    expect(store.revision() == revision,
+      "invalid receiver metadata does not mutate the snapshot");
+}
+
 int main() {
   if (!testConfiguredFallbackAndMeasuredFix()) return EXIT_FAILURE;
   if (!testValidationAndAccuracySemantics()) return EXIT_FAILURE;
   if (!testDisplayNameRevisionDoesNotChangeFix()) return EXIT_FAILURE;
   if (!testFailedRefreshRetainsLastKnownFix()) return EXIT_FAILURE;
   if (!testFreshnessUsesWrapSafeElapsedTime()) return EXIT_FAILURE;
+  if (!testGnssMetadataIsTypedIndependentAndMonotonic()) return EXIT_FAILURE;
 
   printf("LocationSnapshotStore tests passed.\n");
   return EXIT_SUCCESS;
