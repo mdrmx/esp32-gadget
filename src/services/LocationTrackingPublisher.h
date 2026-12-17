@@ -20,40 +20,56 @@ public:
   struct Snapshot {
     bool active;
     bool hasSample;
+    bool hasCurrentGnssFix;
     float latitude;
     float longitude;
     LocationSnapshotStore::Source source;
     uint32_t fixObservedAtMs;
+    uint32_t currentGnssFixObservedAtMs;
     uint32_t publishedAtMs;
     uint32_t revision;
 
     Snapshot()
         : active(false),
           hasSample(false),
+          hasCurrentGnssFix(false),
           latitude(0.0f),
           longitude(0.0f),
           source(LocationSnapshotStore::Source::Gnss),
           fixObservedAtMs(0),
+          currentGnssFixObservedAtMs(0),
           publishedAtMs(0),
           revision(0) {}
   };
 
-  LocationTrackingPublisher() : snapshot_(), hasEvaluatedFix_(false),
-      lastEvaluatedFixAtMs_(0), hasPublishedFix_(false),
-      lastPublishedAtMs_(0), lastPublishedLatitude_(0.0f),
-      lastPublishedLongitude_(0.0f) {}
+  LocationTrackingPublisher()
+      : snapshot_(),
+        hasTrackingGeneration_(false),
+        trackingGeneration_(0),
+        hasEvaluatedFix_(false),
+        lastEvaluatedFixAtMs_(0),
+        hasPublishedFix_(false),
+        lastPublishedAtMs_(0),
+        lastPublishedLatitude_(0.0f),
+        lastPublishedLongitude_(0.0f) {}
 
   // Returns true only when a new session-scoped sample is published.
   //
-  // A session's first available fresh GNSS fix is emitted immediately.
-  // Later samples require both the requested minimum interval and the
-  // minimum displacement from the last emitted sample. Displacement is
-  // measured from the last emitted point so small movements accumulate.
+  // A new tracking lifetime publishes its first available fresh GNSS fix
+  // immediately. Later samples require both the requested minimum interval
+  // and minimum displacement from the last emitted sample. A fix seen before
+  // the interval expires remains eligible for publication when that interval
+  // becomes due. A fresh fix after GNSS loss also resumes immediately.
+  //
+  // trackingGeneration changes only when the demand manager moves from zero
+  // sessions to one; it detects stop/restart boundaries even when this
+  // publisher is not polled during the gap.
   bool update(
     bool hasTrackingDemand,
     const LocationOptions& effectiveOptions,
     const LocationSnapshotStore::Snapshot& location,
-    uint32_t nowMs) {
+    uint32_t nowMs,
+    uint32_t trackingGeneration = 0) {
     if (!hasTrackingDemand) {
       deactivate();
       return false;
@@ -61,43 +77,60 @@ public:
 
     if (!snapshot_.active) {
       snapshot_.active = true;
-      advanceRevision();
-      hasEvaluatedFix_ = false;
-      hasPublishedFix_ = false;
     }
 
-    if (!LocationOptions::isValid(effectiveOptions) ||
-        !location.valid ||
-        location.source != LocationSnapshotStore::Source::Gnss ||
-        LocationSourceArbitration::isStale(location, nowMs)) {
+    if (!hasTrackingGeneration_ ||
+        trackingGeneration_ != trackingGeneration) {
+      beginTrackingLifetime(trackingGeneration);
+    }
+
+    if (!LocationOptions::isValid(effectiveOptions)) {
+      markGnssUnavailable();
       return false;
     }
 
-    if (hasEvaluatedFix_ &&
+    if (!location.valid ||
+        location.source != LocationSnapshotStore::Source::Gnss ||
+        LocationSourceArbitration::isStale(location, nowMs)) {
+      markGnssUnavailable();
+      return false;
+    }
+
+    const bool recoveredGnss = !snapshot_.hasCurrentGnssFix;
+    snapshot_.hasCurrentGnssFix = true;
+    snapshot_.currentGnssFixObservedAtMs = location.observedAtMs;
+
+    if (!recoveredGnss && hasEvaluatedFix_ &&
         !isNewer(location.observedAtMs, lastEvaluatedFixAtMs_)) {
       return false;
     }
+
+    // Do not consume an otherwise-new fix until the interval is due. The
+    // platform polls continuously, so the same current fix can be reconsidered
+    // on the next pass rather than waiting for another receiver epoch.
+    if (hasPublishedFix_ && !recoveredGnss) {
+      const uint32_t elapsedSincePublish =
+        static_cast<uint32_t>(nowMs - lastPublishedAtMs_);
+      if (elapsedSincePublish < effectiveOptions.updateIntervalMs) {
+        return false;
+      }
+    }
+
     hasEvaluatedFix_ = true;
     lastEvaluatedFixAtMs_ = location.observedAtMs;
 
-    if (!hasPublishedFix_) {
+    if (!hasPublishedFix_ || recoveredGnss) {
       publish(location, nowMs);
       return true;
     }
 
-    const uint32_t elapsedSincePublish =
-      static_cast<uint32_t>(nowMs - lastPublishedAtMs_);
-    if (elapsedSincePublish < effectiveOptions.updateIntervalMs) {
-      return false;
-    }
-
-    const double movedMeters = distanceMeters(
+    const float movedMeters = distanceMeters(
       lastPublishedLatitude_,
       lastPublishedLongitude_,
       location.latitude,
       location.longitude);
     if (movedMeters <
-        static_cast<double>(effectiveOptions.minimumMovementMeters)) {
+        static_cast<float>(effectiveOptions.minimumMovementMeters)) {
       return false;
     }
 
@@ -109,15 +142,23 @@ public:
     return snapshot_;
   }
 
+  // A filtered sample remains usable while fresh GNSS input continues, even
+  // when a stationary device or a long requested interval means no new sample
+  // has been emitted recently. The age of the latest GNSS input, not the age
+  // of the last emitted sample, determines availability.
   bool hasFreshSample(uint32_t nowMs) const {
     return snapshot_.active &&
       snapshot_.hasSample &&
-      static_cast<uint32_t>(nowMs - snapshot_.fixObservedAtMs) <=
-        LocationSnapshotStore::GnssFreshnessMs;
+      snapshot_.hasCurrentGnssFix &&
+      static_cast<uint32_t>(
+        nowMs - snapshot_.currentGnssFixObservedAtMs) <=
+          LocationSnapshotStore::GnssFreshnessMs;
   }
 
 private:
   Snapshot snapshot_;
+  bool hasTrackingGeneration_;
+  uint32_t trackingGeneration_;
   bool hasEvaluatedFix_;
   uint32_t lastEvaluatedFixAtMs_;
   bool hasPublishedFix_;
@@ -125,16 +166,47 @@ private:
   float lastPublishedLatitude_;
   float lastPublishedLongitude_;
 
+  void beginTrackingLifetime(uint32_t trackingGeneration) {
+    snapshot_.active = true;
+    snapshot_.hasSample = false;
+    snapshot_.hasCurrentGnssFix = false;
+    snapshot_.latitude = 0.0f;
+    snapshot_.longitude = 0.0f;
+    snapshot_.fixObservedAtMs = 0;
+    snapshot_.currentGnssFixObservedAtMs = 0;
+    snapshot_.publishedAtMs = 0;
+    advanceRevision();
+
+    hasTrackingGeneration_ = true;
+    trackingGeneration_ = trackingGeneration;
+    hasEvaluatedFix_ = false;
+    lastEvaluatedFixAtMs_ = 0;
+    hasPublishedFix_ = false;
+    lastPublishedAtMs_ = 0;
+    lastPublishedLatitude_ = 0.0f;
+    lastPublishedLongitude_ = 0.0f;
+  }
+
+  void markGnssUnavailable() {
+    snapshot_.hasCurrentGnssFix = false;
+    snapshot_.currentGnssFixObservedAtMs = 0;
+  }
+
   void deactivate() {
-    if (snapshot_.active || snapshot_.hasSample) {
+    if (snapshot_.active || snapshot_.hasSample ||
+        snapshot_.hasCurrentGnssFix) {
       snapshot_.active = false;
       snapshot_.hasSample = false;
+      snapshot_.hasCurrentGnssFix = false;
       snapshot_.latitude = 0.0f;
       snapshot_.longitude = 0.0f;
       snapshot_.fixObservedAtMs = 0;
+      snapshot_.currentGnssFixObservedAtMs = 0;
       snapshot_.publishedAtMs = 0;
       advanceRevision();
     }
+    hasTrackingGeneration_ = false;
+    trackingGeneration_ = 0;
     hasEvaluatedFix_ = false;
     lastEvaluatedFixAtMs_ = 0;
     hasPublishedFix_ = false;
@@ -148,10 +220,12 @@ private:
     uint32_t nowMs) {
     snapshot_.active = true;
     snapshot_.hasSample = true;
+    snapshot_.hasCurrentGnssFix = true;
     snapshot_.latitude = location.latitude;
     snapshot_.longitude = location.longitude;
     snapshot_.source = LocationSnapshotStore::Source::Gnss;
     snapshot_.fixObservedAtMs = location.observedAtMs;
+    snapshot_.currentGnssFixObservedAtMs = location.observedAtMs;
     snapshot_.publishedAtMs = nowMs;
     advanceRevision();
 
@@ -170,26 +244,24 @@ private:
     return elapsed != 0 && elapsed < 0x80000000UL;
   }
 
-  static double distanceMeters(
+  static float distanceMeters(
     float latitude1,
     float longitude1,
     float latitude2,
     float longitude2) {
-    const double pi = 3.14159265358979323846;
-    const double earthRadiusMeters = 6371000.0;
-    const double lat1 = static_cast<double>(latitude1) * pi / 180.0;
-    const double lat2 = static_cast<double>(latitude2) * pi / 180.0;
-    const double deltaLat = lat2 - lat1;
-    const double deltaLon =
-      (static_cast<double>(longitude2) -
-       static_cast<double>(longitude1)) * pi / 180.0;
-    const double sinHalfLat = sin(deltaLat * 0.5);
-    const double sinHalfLon = sin(deltaLon * 0.5);
-    double a = sinHalfLat * sinHalfLat +
-      cos(lat1) * cos(lat2) * sinHalfLon * sinHalfLon;
-    if (a < 0.0) a = 0.0;
-    if (a > 1.0) a = 1.0;
-    return 2.0 * earthRadiusMeters *
-      atan2(sqrt(a), sqrt(1.0 - a));
+    const float pi = 3.14159265358979323846f;
+    const float earthRadiusMeters = 6371000.0f;
+    const float lat1 = latitude1 * pi / 180.0f;
+    const float lat2 = latitude2 * pi / 180.0f;
+    const float deltaLat = lat2 - lat1;
+    const float deltaLon = (longitude2 - longitude1) * pi / 180.0f;
+    const float sinHalfLat = sinf(deltaLat * 0.5f);
+    const float sinHalfLon = sinf(deltaLon * 0.5f);
+    float a = sinHalfLat * sinHalfLat +
+      cosf(lat1) * cosf(lat2) * sinHalfLon * sinHalfLon;
+    if (a < 0.0f) a = 0.0f;
+    if (a > 1.0f) a = 1.0f;
+    return 2.0f * earthRadiusMeters *
+      atan2f(sqrtf(a), sqrtf(1.0f - a));
   }
 };
