@@ -37,16 +37,15 @@ public:
   // receiver TXD -> GPIO44 (ESP32 RX), receiver RXD -> GPIO43 (ESP32 TX).
   // HardwareSerial::begin() does not report receiver presence; a valid fix is
   // the evidence that data is actually arriving and parsing successfully.
-  bool begin() {
+  void begin() {
     if (ready_) {
-      return true;
+      return;
     }
 
     streamBuffer_.reset();
     fixAssembler_.reset();
     serial_.begin(BaudRate, SERIAL_8N1, RxPin, TxPin);
     ready_ = true;
-    return true;
   }
 
   // Drain a bounded amount of UART input on each platform-loop pass. This

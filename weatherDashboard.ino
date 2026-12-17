@@ -3964,15 +3964,12 @@ void setup() {
   locationSnapshotStore.initialiseFallback(
     locationLat, locationLon, millis());
 #if !USE_DEMO_WEATHER_DATA
-  if (gnssProvider.begin()) {
-    Serial.printf(
-      "[GNSS] UART configured: Serial1, %u baud, RX GPIO %u, TX GPIO %u.\n",
-      (unsigned)Esp32GnssProvider::BaudRate,
-      (unsigned)Esp32GnssProvider::RxPin,
-      (unsigned)Esp32GnssProvider::TxPin);
-  } else {
-    Serial.println("[GNSS] UART initialisation failed; GNSS provider unavailable.");
-  }
+  gnssProvider.begin();
+  Serial.printf(
+    "[GNSS] UART configured: Serial1, %u baud, RX GPIO %u, TX GPIO %u.\n",
+    (unsigned)Esp32GnssProvider::BaudRate,
+    (unsigned)Esp32GnssProvider::RxPin,
+    (unsigned)Esp32GnssProvider::TxPin);
 #else
   Serial.println("[GNSS] Disabled while deterministic demo mode is active.");
 #endif
