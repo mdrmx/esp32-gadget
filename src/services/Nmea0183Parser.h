@@ -361,7 +361,10 @@ private:
       sawDigit = true;
       const uint8_t digit = static_cast<uint8_t>(character - '0');
       if (!sawDecimalPoint) {
-        if (value > 1000000000.0) return false;
+        if (value >
+            (1000000000.0 - static_cast<double>(digit)) / 10.0) {
+          return false;
+        }
         value = value * 10.0 + digit;
       } else {
         value += static_cast<double>(digit) * place;
