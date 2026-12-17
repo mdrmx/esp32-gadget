@@ -121,8 +121,9 @@ Maps should receive the read-only latest-known location snapshot, the platform-o
 | P2 | Provider demand API and active-tracking session manager | Bounded consumer one-shot requests plus tracking-session tokens, option merging, release semantics and host coverage — merged PR #78 |
 | P3 | GNSS provider integration | Hardware validation, NMEA parser, Serial1 provider and shared-snapshot publication — merged PRs #77–#79 |
 | P4 | GNSS quality and source policy | Typed receiver metadata, source priority, freshness, stale-fix fallback, exact-fix place-name protection and GNSS reacquisition — merged PR #80 |
+| P5 | Tracking-demand integration | Connect P2 tracking sessions to a separate GNSS sample stream with merged interval/movement filtering, while preserving continuous UART draining and shared snapshot freshness |
 
-P1–P4 are merged (PRs #67–#80). P4 host CI passed all 16 strict C++11 stages, and the user-confirmed integrated outdoor test reports 53.528735, -2.267590 within about 2–3 m of ground truth. P5 connects P2 tracking-session capabilities to a demand-filtered GNSS sample stream; the receiver and shared location snapshot remain continuously updated. P5 Arduino Verify/physical session tests and the outstanding P4 fix-loss/stale-fallback/reacquisition checks remain. The Map launcher tile remains a placeholder; Maps follows these provider and data foundations.
+P1–P4 are merged (PRs #67–#80). P4 host CI passed all 16 strict C++11 stages, and the user-confirmed integrated outdoor test reports 53.528735, -2.267590 within about 2–3 m of ground truth. P5 is implemented on `phase7/05-gnss-tracking-demand-integration`; all 17 strict C++11 host workflow stages pass. P5 Arduino Verify/physical session tests and the outstanding P4 fix-loss/stale-fallback/reacquisition checks remain. The receiver remains continuously read because no power-enable line is wired. The Map launcher tile remains a placeholder; Maps follows these provider and data foundations.
 
 ## 8. P1 implementation and acceptance checklist
 
