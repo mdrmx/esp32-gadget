@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.66  
+**Version:** 5.67  
 **Last reviewed:** 2026-12-17  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 remains in progress for broader module-structure and memory-baseline follow-ups. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, global P1 location coordination, Weather/Remote application ownership, input dispatch, lifecycle policies and Remote preset workflow are merged (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75. The current active ESP32 Gadget workstream is GNSS provider integration: WPI430 / NEO-7M hardware bring-up and the platform-neutral NMEA parser (PR #77) are complete, and the P2 demand manager merged in PR #78. The current slice integrates bounded Serial1 acquisition and publishes coherent fixes through the shared snapshot; GNSS quality metadata and complete stale-fix/source arbitration remain follow-up work. The Home Portal / CC1101 boiler gateway remains a separate planned home-domain workstream. NFC hardware has been received, but its exact model/revision must be confirmed before implementation; the integrated IR upgrade remains deferred. Maps follows GNSS integration and map-data/routing decisions; cellular and broad RF/audio exploration remain later work.
+**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 remains in progress for broader module-structure and memory-baseline follow-ups. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, global P1 location coordination, Weather/Remote application ownership, input dispatch, lifecycle policies and Remote preset workflow are merged (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75. GNSS hardware, NMEA parsing, P2 demand management and the P3 Serial1 provider are merged (PRs #77–#79); P3 has passed user-reported Arduino Verify/upload and runtime acquisition-order checks. The active slice adds typed GGA/GSA snapshot metadata, five-second GNSS coordinate freshness and priority-based fallback/reacquisition. Tracking-session lifecycle/power control and Maps remain future work. The Home Portal / CC1101 boiler gateway remains separate; NFC model confirmation, integrated IR upgrade, cellular and broad RF/audio exploration remain later work.
 
 ---
 
@@ -223,7 +223,7 @@ The source semantics are explicit:
 - Configured fallback coordinates are usable defaults, not a measured device position.
 - Google Wi-Fi positioning can provide an accuracy radius when its response includes one.
 - IP geolocation is coarse and may identify an ISP/VPN exit point; it must not claim an accuracy radius.
-- A future GNSS provider may deliver repeated fixes and receiver-provided accuracy/quality.
+- The WPI430 / NEO-7M provider publishes coherent RMC/GGA coordinates and separately timestamped GGA/GSA receiver metadata. GGA reports fix quality, satellites used and optional HDOP; GSA reports fix type, satellites in the solution and optional PDOP/HDOP/VDOP. DOP is not a metre-based accuracy radius.
 
 On boot, the platform initialises the configured fallback, opens the launcher and starts normal connectivity. After a connection is available, a platform-owned background worker performs the existing Google Wi-Fi → IP → fallback one-shot sequence. It must not block touch, launcher, clock or app updates. The first coordinates are published as soon as available; optional reverse geocoding updates only the place name afterwards. If boot begins offline, acquisition starts after connectivity recovers, with bounded retries.
 
@@ -231,7 +231,7 @@ The current `LocationService::resolve()` implementation is synchronous. Calling 
 
 Weather reads the shared snapshot and never resolves location during `WeatherApp::begin()` or `update()`. Maps displays the latest snapshot immediately, then acquires a tracking session only for a mode that needs live movement updates. Applications must not access GNSS UARTs, Wi-Fi scanning APIs or location HTTP endpoints directly.
 
-P1 (global snapshot + background one-shot + Weather snapshot consumer) is complete. P2's bounded consumer one-shot queue and tracking-session manager merged through PR #78. The existing Wi-Fi/IP worker still advertises one-shot capability up to Balanced only after successful initialisation; active tracking remains unavailable until the live GNSS provider is connected to the demand lifecycle. See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
+P1 and P2 are complete; P3 Serial1/provider integration merged through PR #79. P4 adds typed metadata and source/freshness arbitration. The current Wi-Fi/IP worker advertises one-shot capability up to Balanced only after successful initialisation; active tracking remains unavailable until the GNSS provider is connected to demand and lifecycle/power policy. GNSS freshness is five seconds; network-derived coordinates use a one-hour freshness interval. See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
 
 ### 4.4 Other shared services/
 
@@ -743,20 +743,20 @@ This phase establishes the Pi as the **authoritative home control plane and shar
 
 ### Phase 7 — GNSS provider integration
 
-**Status: IN PROGRESS — HARDWARE, NMEA PARSER AND P2 DEMAND CONTRACT COMPLETE; ESP32 UART PROVIDER UNDER REVIEW**
+**Status: P3 PROVIDER MERGED; P4 METADATA AND SOURCE/FRESHNESS POLICY UNDER REVIEW**
 
-The selected receiver is the Whadda WPI430 using a u-blox NEO-7M. Hardware bring-up is complete on the Waveshare ESP32-S3 Touch LCD 2: 3V3 supply, common ground, receiver TXD to GPIO44 (ESP32 RX), receiver RXD to GPIO43 (ESP32 TX), 9600 baud, 8N1. The receiver has no separately wired power-enable pin in the validated setup, so this initial integration leaves it powered and continuously drains its UART stream outside deterministic demo mode. See [GNSS Hardware Validation](docs/GNSS_HARDWARE_VALIDATION.md).
+The selected receiver is the Whadda WPI430 using a u-blox NEO-7M. Hardware bring-up is complete on the Waveshare ESP32-S3 Touch LCD 2: 3V3 supply, common ground, receiver TXD to GPIO44 (ESP32 RX), receiver RXD to GPIO43 (ESP32 TX), 9600 baud, 8N1. The receiver has no separately wired power-enable pin, so the provider remains powered and continuously drains its UART stream outside deterministic demo mode. See [GNSS Hardware Validation](docs/GNSS_HARDWARE_VALIDATION.md).
 
 - [x] Acquire the selected WPI430 / NEO-7M module.
 - [x] Verify supply, UART wiring and NMEA output on the Waveshare ESP32-S3.
 - [x] Obtain and record a sustained outdoor autonomous 3D fix; the final coordinate was user-verified within 2–4 metres of ground truth. This is a point validation, not a claim that every captured epoch had that accuracy.
 - [x] Complete the platform-neutral NMEA parser and strict C++11 host tests (PR #77).
 - [x] Implement the bounded P2 one-shot request and tracking-session contract (PR #78).
-- [ ] Add the bounded Serial1 stream adapter/provider and main-loop publication of coherent RMC/GGA fixes (current branch `phase7/03-esp32-gnss-provider`).
-- [ ] Add typed GNSS snapshot metadata for fix quality/type, satellites used and DOP; do not convert DOP into a metre-based accuracy radius.
-- [ ] Complete source-priority/freshness arbitration, including no-fix, stale-fix, fix-loss and reacquisition behaviour.
+- [x] Add the bounded Serial1 stream adapter/provider and main-loop publication of coherent RMC/GGA fixes (merged PR #79; user-confirmed Verify/upload and both GNSS-first and Wi-Fi-first runtime acquisition orders).
+- [x] Add typed GGA/GSA snapshot metadata for fix quality/type, satellites used and DOP, preserving separate timestamps and never converting DOP to metre accuracy (current P4 branch).
+- [x] Add source-priority and freshness arbitration: GNSS 5 seconds, network sources one hour; stale GNSS permits Wi-Fi/IP fallback and GNSS reacquisition regains priority (current P4 branch).
 - [ ] Connect live provider capabilities and tracking-session demand to an explicit provider lifecycle/power policy; do not claim tracking before this is implemented.
-- [ ] Run the focused location/application host suites, Arduino Verify and physical UI/location regression.
+- [ ] Run P4 host CI, Arduino Verify and physical fix-loss/recovery, 2D/3D and source-transition regression.
 
 ### Phase 8 — NFC reader/writer application
 
@@ -1482,4 +1482,4 @@ The Whadda WPI430 / u-blox NEO-7M has completed physical bring-up on the Wavesha
 This closes hardware bring-up, not software integration. The platform-neutral NMEA parser is merged in PR #77 and P2 demand management is merged in PR #78. The current PR adds the ESP32 UART adapter/provider and snapshot publication. The existing LocationSnapshotStore already has Source::Gnss, but it does not yet carry satellite count, fix type or DOP metadata. NMEA DOP values must not be converted into an accuracy radius; the WPI430 sentences in the supplied capture do not provide a compatible horizontal accuracy-radius estimate. Applications must continue to consume the shared platform snapshot and must not access the receiver directly.
 
 
-- **2026-12-17 — Version 5.66:** Recorded the user-confirmed PR #78 merge and began P3 GNSS provider integration on `phase7/03-esp32-gnss-provider`. Added a fixed-capacity NMEA stream framer with strict C++11 host coverage, a bounded ESP32-S3 Serial1 provider (9600 8N1, GPIO44 RX / GPIO43 TX, 128 bytes per loop pass), and main-loop publication of coherent RMC/GGA fixes through `LocationSnapshotStore::Source::Gnss`. A minimal precedence guard prevents delayed Wi-Fi/IP coordinate and reverse-geocoding messages from replacing a GNSS snapshot; full freshness, fix-loss and reacquisition arbitration remain follow-up work. No GNSS accuracy radius is fabricated from DOP. Device Verify and physical regression remain pending.
+- **2026-12-17 — Version 5.67:** Recorded merged P3 provider integration (PR #79) and user-confirmed Arduino Verify/upload plus GNSS-first and Wi-Fi-first runtime acquisition tests. Began P4 on phase7/04-gnss-metadata-freshness-arbitration: added typed, separately timestamped GGA/GSA metadata; five-second GNSS and one-hour network coordinate freshness; priority arbitration allowing a lower-priority source only after the current fix is stale; GNSS reacquisition precedence; and source-transition-only diagnostics. Added strict C++11 metadata and arbitration tests. Tracking-session provider lifecycle/power policy remains separate because no power-enable line is wired.
