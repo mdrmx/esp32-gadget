@@ -593,8 +593,11 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 - [x] Verify `hasFreshSample(nowMs)` remains true for a stationary session while fresh GNSS input continues, even when the last emitted sample is older than the GNSS freshness window.
 - [x] Verify stale/lost GNSS makes the stream unavailable and a nearby reacquired fix immediately republishes despite interval/movement thresholds.
 - [x] Verify stop/restart resets the publisher both with and without an intervening inactive update, using the demand manager's lifetime generation.
+- [x] Verify a fix rejected by the movement threshold remains eligible when a new tracking session tightens the merged threshold, without requiring another GNSS epoch.
+- [x] Verify short latitude deltas are subtracted before radians conversion and longitude deltas are wrapped correctly across the antimeridian.
 - [x] Add `sh scripts/test-location-tracking-publisher.sh` to the Phase 4 strict C++11 workflow and extend the demand-manager suite for generation transitions.
-- [x] Final review-fix validation: the strict C++11 workflow passed all 17 test stages on the updated branch head, including LocationDemandManager and GNSS tracking publisher (run [50160900813](https://github.com/mdrmx/esp32-gadget/actions/runs/50160900813)).
+- [x] First review-fix validation: the strict C++11 workflow passed all 17 stages (run [50160900813](https://github.com/mdrmx/esp32-gadget/actions/runs/50160900813)).
+- [x] Additional review validation: interval-boundary duplicate suppression, stale-gap detection without intermediate publisher polling, movement-threshold-change reconsideration, short-latitude precision and antimeridian-crossing regressions all pass; the final 17-stage workflow passed on the updated branch head (run [50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268)).
 
 ### Device validation still required
 
