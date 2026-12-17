@@ -196,7 +196,7 @@ The evidence, wiring table, antenna observations and capture caveats are recorde
 2. **Merged in PR #78 — P2 one-shot request and tracking-session contract:** fixed-capacity tokens, merged options, provider-capability rejection and host tests.
 3. **Merged through PR #79 — ESP32 Serial1 adapter/provider:** bounded UART draining, NMEA sentence framing and coherent RMC/GGA fix publication through the main-loop snapshot publisher.
 4. **Implemented on PR #80:** add typed GNSS quality metadata and source-priority/freshness arbitration, including no-fix, stale-candidate and reacquisition policy.
-5. **P5 implemented on `phase7/05-gnss-tracking-demand-integration`:** configure GNSS tracking capability and publish a separate session-scoped sample stream using merged interval/movement demand. Run host CI, then Arduino Verify and physical tracking start/stop/cadence tests. The receiver remains continuously read because no power-enable pin is wired. P4 fix-loss/stale-fallback/reacquisition device regression is still outstanding.
+5. **P5 implemented on `phase7/05-gnss-tracking-demand-integration`:** configure GNSS tracking capability and publish a separate session-scoped sample stream using merged interval/movement demand. All 17 strict C++11 host workflow stages pass. Arduino Verify and physical tracking start/stop/cadence/movement tests remain. The receiver remains continuously read because no power-enable pin is wired. P4 fix-loss/stale-fallback/reacquisition device regression is still outstanding.
 
 Maps remains a separate later application slice and is not part of this GNSS hardware acceptance.
 
@@ -252,7 +252,7 @@ P4 host CI passed all 16 strict C++11 stages and PR #80 is merged. Remaining dev
 ## 12. P5 — tracking-demand integration (implementation branch)
 
 **Branch:** `phase7/05-gnss-tracking-demand-integration`  
-**Status:** Implemented; host CI and device validation pending.
+**Status:** Implemented; all 17 strict C++11 host workflow stages passed. Arduino Verify and device validation remain pending.
 
 - The platform configures network one-shot capability only when the location worker starts, and GNSS tracking capability when the WPI430 Serial1 adapter is configured. Both advertise a maximum accuracy preference of `Balanced`; no metre-based accuracy guarantee is added.
 - `LocationTrackingPublisher` produces a separate, read-only sample snapshot for active tracking consumers. It accepts only fresh GNSS fixes; the network fallback remains useful for ordinary location/weather snapshots but is not treated as a live tracking sample.
