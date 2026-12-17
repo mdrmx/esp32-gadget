@@ -3709,8 +3709,21 @@ void updatePlatformLocation(uint32_t nowMs) {
         case Esp32LocationLookupWorker::MessageType::PlaceNameReady: {
           const LocationSnapshotStore::Snapshot currentSnapshot =
             locationSnapshotStore.snapshot();
-          if (currentSnapshot.source != LocationSnapshotStore::Source::Gnss) {
+          // A reverse-geocoded name is valid only for the exact fix accepted
+          // from this worker. Reject names for discarded IP candidates and
+          // names that arrive after a newer source/fix has taken over.
+          const bool nameMatchesSelectedFix =
+            message.fix.valid &&
+            currentSnapshot.valid &&
+            currentSnapshot.source == message.fix.source &&
+            currentSnapshot.observedAtMs == message.fix.observedAtMs;
+          if (nameMatchesSelectedFix) {
             locationSnapshotStore.publishDisplayName(message.displayName);
+            applyPlatformLocationSnapshot();
+          } else {
+            Serial.printf(
+              "[LOCATION] Ignored place name for no-longer-selected %s fix.\\n",
+              LocationService::sourceName(message.fix.source));
           }
           break;
         }
