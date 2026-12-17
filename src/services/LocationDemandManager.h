@@ -104,6 +104,7 @@ public:
         trackingSessions_(),
         nextRequestId_(1),
         nextSessionId_(1),
+        trackingGeneration_(0),
         oneShotBatchInFlight_(false) {}
 
   // Configure provider support after platform providers have successfully
