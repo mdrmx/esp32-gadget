@@ -261,12 +261,24 @@ void trackingCapacityAndProviderLimitsAreEnforced() {
 }
 
 void trackingAccuracyLimitIsCheckedSeparately() {
-  LocationDemandManager manager(networkProvider());
-  const LocationDemandManager::TrackingSessionResult unavailable =
+  const LocationDemandManager::ProviderCapabilities balancedTracking(
+    true,
+    LocationAccuracyPreference::Balanced,
+    true,
+    LocationAccuracyPreference::Balanced);
+  LocationDemandManager manager(balancedTracking);
+
+  const LocationDemandManager::TrackingSessionResult tooAccurate =
+    manager.startTracking(options(
+      LocationAccuracyPreference::HighAccuracy, 1000UL, 0UL));
+  CHECK(tooAccurate.status ==
+        LocationDemandManager::SessionStatus::UnsupportedAccuracy);
+
+  const LocationDemandManager::TrackingSessionResult accepted =
     manager.startTracking(options(
       LocationAccuracyPreference::Balanced, 1000UL, 0UL));
-  CHECK(unavailable.status ==
-        LocationDemandManager::SessionStatus::ProviderUnavailable);
+  CHECK(accepted.accepted());
+  CHECK(manager.stopTracking(accepted.sessionId));
 }
 
 }  // namespace
