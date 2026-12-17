@@ -91,6 +91,55 @@ private:
   std::string value_;
 };
 
+#ifndef SERIAL_8N1
+#define SERIAL_8N1 0x800001c
+#endif
+
+class HardwareSerial {
+public:
+  HardwareSerial()
+      : baudRate_(0),
+        config_(0),
+        rxPin_(-1),
+        txPin_(-1),
+        readOffset_(0) {}
+
+  void begin(unsigned long baudRate, uint32_t config, int rxPin, int txPin) {
+    baudRate_ = baudRate;
+    config_ = config;
+    rxPin_ = rxPin;
+    txPin_ = txPin;
+  }
+
+  int available() const {
+    return static_cast<int>(input_.size() - readOffset_);
+  }
+
+  int read() {
+    if (readOffset_ >= input_.size()) {
+      return -1;
+    }
+    return static_cast<unsigned char>(input_[readOffset_++]);
+  }
+
+  void feed(const std::string& bytes) {
+    input_.append(bytes);
+  }
+
+  unsigned long baudRate() const { return baudRate_; }
+  uint32_t config() const { return config_; }
+  int rxPin() const { return rxPin_; }
+  int txPin() const { return txPin_; }
+
+private:
+  unsigned long baudRate_;
+  uint32_t config_;
+  int rxPin_;
+  int txPin_;
+  std::string input_;
+  size_t readOffset_;
+};
+
 #ifndef OUTPUT
 #define OUTPUT 1
 #endif
