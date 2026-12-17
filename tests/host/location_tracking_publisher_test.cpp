@@ -241,6 +241,11 @@ void freshInputKeepsAStationarySampleAvailableAndRecoveryPublishesImmediately() 
 
   const LocationSnapshotStore::Snapshot stationaryFresh = makeLocation(
     LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 4000);
+  // The platform loop observes the new GNSS epoch while the original sample
+  // is still fresh; later polls keep its availability current without
+  // publishing a stationary sample before the requested interval.
+  CHECK(!publisher.update(
+    true, trackingOptions, stationaryFresh, 4000));
   CHECK(!publisher.update(
     true, trackingOptions, stationaryFresh, 7000));
   CHECK(publisher.hasFreshSample(7000));
