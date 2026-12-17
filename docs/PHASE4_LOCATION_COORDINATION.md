@@ -1,7 +1,7 @@
 # Phase 4 — Platform location coordination
 
-**Status:** P1 global snapshot and boot-time background one-shot are merged into `main` in PR #67 and fully validated. All 13 reported host suites, Arduino Verify, the physical hardware regression and successful-path runtime memory/stack profiling are user-confirmed. Deliberate provider-failure injection and a pre/post worker-allocation heap comparison remain deferred, non-blocking follow-ups. Remote Control is now merged as the second managed app through PR #68 at `5357f2d9dc4a4dcd8d604d7b4b5c11865644920d`; its final firmware upload, post-review host suite and physical validation are user-confirmed complete. P2 tracking sessions, P3 GNSS and P4 Maps remain paused pending the GNSS module.  
-**Reviewed:** 2026-12-01  
+**Status:** P1 global snapshot and boot-time background one-shot are merged into `main` in PR #67 and fully validated. All 13 reported host suites, Arduino Verify, the physical hardware regression and successful-path runtime memory/stack profiling are user-confirmed. Deliberate provider-failure injection and a pre/post worker-allocation heap comparison remain deferred, non-blocking follow-ups. Remote Control is merged as the second managed app through PR #68; its final firmware upload, post-review host suite and physical validation are complete. The WPI430 / NEO-7M hardware has now completed UART and outdoor positioning validation (2026-12-17); P2 consumer demand/tracking and P3 GNSS software integration remain unimplemented, while P4 Maps remains future work. See [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).  
+**Reviewed:** 2026-12-17  
 **Merged baseline:** `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`  
 **Canonical roadmap:** [`PLATFORM_REFACTOR_ROADMAP.md`](../PLATFORM_REFACTOR_ROADMAP.md)
 
@@ -74,7 +74,7 @@ For Maps, the expected lifecycle is:
 - On each provider update: publish a new snapshot revision; Maps redraws only when its own policy requires it.
 - Leave live-navigation mode or close Maps: release the session. If no consumer needs live updates, the platform may reduce cadence or power down GNSS.
 
-A GNSS provider is not yet integrated in the current hardware baseline. The session contract and provider lifecycle must be implemented against the selected receiver and its actual interface; do not present Wi-Fi/IP lookup as live tracking.
+The WPI430 / NEO-7M hardware is now validated, but its software provider is not yet integrated. The session contract and provider lifecycle must be implemented against the confirmed UART interface; do not present Wi-Fi/IP lookup as live tracking.
 
 ## 5. Concurrency and resource rules
 
@@ -112,10 +112,10 @@ Maps receives the same read-only snapshot reference and requests active tracking
 |---|---|---|
 | P1 | Platform location snapshot and background one-shot acquisition | All apps can read one global fix; lookup starts after connectivity and never blocks touch/launcher/app updates; Weather becomes a snapshot consumer |
 | P2 | Provider demand API and active-tracking session manager | Bounded consumer one-shot requests plus tracking-session tokens, option merging, release semantics and host coverage; no GNSS success reported before a provider exists |
-| P3 | GNSS provider integration | Hardware-backed location updates, source/accuracy/freshness metadata, power/lifecycle and device tests |
+| P3 | GNSS provider integration | Hardware is validated; implement the NMEA parser, UART adapter, GNSS quality metadata, source arbitration, freshness/loss handling and device tests |
 | P4 | Maps application integration | First non-Weather app consumes snapshot and requests tracking; validate app switching and shared services end-to-end |
 
-P1 was the scope of the location-coordination implementation and is now complete and validated on `main` through PR #67. PR #68 subsequently added Remote Control as the second managed application. The existing launcher catalogue is unchanged; the Map tile remains a placeholder until the GNSS and Maps work is resumed.
+P1 was the scope of the location-coordination implementation and is now complete and validated on `main` through PR #67. PR #68 subsequently added Remote Control as the second managed application. The existing launcher catalogue is unchanged; the Map tile remains a placeholder until P4 Maps integration is implemented. P3 GNSS software work is now unblocked by the WPI430 hardware validation.
 
 ## 8. P1 implementation and acceptance checklist
 
@@ -163,7 +163,32 @@ The user reported all 13 P1/adjacent host suites passing on 2026-11-30. The firs
 
 ## 9. Follow-up decisions
 
-- Confirm the GNSS receiver, serial interface, update cadence, antenna placement and power control before implementing P2/P3 provider code.
+- The WPI430 interface is confirmed: 9600-baud UART, GPIO44 RX and GPIO43 TX. Hardware/power bring-up is complete; implement the parser and platform provider without blocking the main loop.
 - Choose stale-fix thresholds per consumer rather than imposing one global expiry that could make offline Weather unusable.
 - Decide whether Wi-Fi positioning should run on every network reconnect or only when the snapshot exceeds its age threshold.
 - Review TLS trust-anchor configuration for Google, IP and reverse-geocoding endpoints.
+
+## 10. GNSS hardware validation and P2/P3 handover (2026-12-17)
+
+The Whadda WPI430 / u-blox NEO-7M is physically validated on the Waveshare ESP32-S3 Touch LCD 2. The temporary serial passthrough confirmed continuous NMEA reception on Serial1 at 9600 baud, using GPIO44 RX and GPIO43 TX. The final outdoor capture ran for 2 minutes 47 seconds and contains 168 RMC, GGA and GSA epochs. All 168 RMC records were active, all 168 GGA records reported autonomous fix quality 1, and all 168 GSA records reported 3D mode. Six to eight satellites were used; HDOP was 0.97–2.46 (median 1.75), PDOP 1.63–3.42 (median 2.65), and VDOP 1.31–2.60 (median 2.00). The user confirmed the final reported coordinate was within 2–4 metres of their actual position.
+
+The evidence, wiring table, antenna observations and capture caveats are recorded in [GNSS_HARDWARE_VALIDATION.md](GNSS_HARDWARE_VALIDATION.md). This closes hardware bring-up only; no firmware or source code has yet been changed for GNSS.
+
+### Current implementation boundary
+
+- P1 remains complete and unchanged. Applications continue to read the shared snapshot only.
+- P2 remains unimplemented: consumer-callable one-shot demand and bounded tracking-session/token management are not yet exposed.
+- P3 is now ready to begin: no NMEA parser, ESP32 UART adapter or GNSS provider exists yet.
+- LocationSnapshotStore::Source::Gnss is already defined, but Snapshot does not contain satellites-used, fix type or DOP fields. Introduce a fixed-size typed GNSS metadata value without treating DOP as metres or populating accuracyRadiusMeters from HDOP.
+- GNSS provider arbitration must protect a fresh GNSS fix from a late lower-priority Google Wi-Fi/IP result. Fix loss, stale GNSS data and reacquisition must preserve the existing last-known-good snapshot policy.
+- The parser should be platform-neutral and strict-C++11-testable. The ESP32 adapter should drain UART data non-blockingly with bounded per-loop work; applications must never access Serial1 or parse NMEA themselves.
+
+### Next development sequence
+
+1. Build and test the platform-neutral NMEA parser for checksum validation, RMC/GGA/GSA/GSV, coordinate conversion, optional fields, malformed input and coherent UTC epochs.
+2. Implement the P2 one-shot request and tracking-session contract with fixed-capacity tokens and host tests.
+3. Add the ESP32 Serial1 adapter and platform GNSS provider; publish only validated/coherent fixes through the main-loop snapshot publisher.
+4. Add GNSS quality metadata and source-priority/freshness arbitration, including no-fix, fix-loss and reacquisition behaviour.
+5. Run the focused location/application host suites, Arduino Verify and physical regression before considering P3 complete.
+
+Maps remains P4 and is not part of this GNSS hardware acceptance.
