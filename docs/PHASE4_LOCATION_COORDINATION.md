@@ -1,6 +1,6 @@
 # Phase 4 — Platform location coordination
 
-**Status:** P1 global snapshot/background one-shot and P2 bounded demand manager are merged into `main` (PRs #67 and #78). PR #77 added the platform-neutral NMEA parser. The WPI430 / NEO-7M hardware has completed UART and outdoor positioning validation. P3 ESP32 Serial1 provider integration is now underway on `phase7/03-esp32-gnss-provider`; GNSS snapshot metadata and full source/freshness arbitration remain follow-up work. P4 Maps remains future work. See [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).  
+**Status:** P1 snapshot/background one-shot, P2 demand manager and P3 GNSS UART provider are merged into `main` (PRs #67–#79). P4 GNSS metadata and time-aware source arbitration are implemented on `phase7/04-gnss-metadata-freshness-arbitration` for review. Maps remains a later application slice. See [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).  
 **Reviewed:** 2026-12-17  
 **Merged baseline:** `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`  
 **Canonical roadmap:** [`PLATFORM_REFACTOR_ROADMAP.md`](../PLATFORM_REFACTOR_ROADMAP.md)
@@ -40,7 +40,7 @@ Required fields:
 - Optional human-readable display name.
 - A monotonically incremented revision so consumers can detect a new fix or place-name update without polling a provider.
 
-Freshness is evaluated by consumers against `observedAtMs` using wrap-safe elapsed-time subtraction. A configured fallback is a valid configured coordinate pair, but it is not a measured device position. IP geolocation is coarse and may identify an ISP/VPN exit; it must not claim an accuracy radius. Google Wi-Fi accuracy is reported only when returned by the API. GNSS reports the receiver's fix quality/accuracy when available.
+Freshness uses wrap-safe elapsed-time subtraction against the monotonic `observedAtMs`. The current source-arbitration policy treats a GNSS coordinate as fresh for 5 seconds and network-derived coordinates for one hour; a stale measured coordinate is retained until a newer acceptable provider result replaces it. A configured fallback is valid but not measured. IP geolocation is coarse and must not claim an accuracy radius. Google Wi-Fi accuracy is reported only when returned by the API. GNSS metadata is typed separately: GGA supplies fix quality, satellites used and optional HDOP; GSA supplies fix type, satellites in the solution and optional PDOP/HDOP/VDOP. GGA and GSA have separate monotonic observation times because GSA has no UTC epoch. DOP is not converted into a metre-based accuracy radius.
 
 When a refresh begins, the current good snapshot is retained. A failed refresh must not erase a previous usable fix. The status indicates that a lookup is in progress or that the latest attempt failed; it does not discard known coordinates.
 
@@ -55,6 +55,7 @@ When a refresh begins, the current good snapshot is retained. A failed refresh m
 5. As soon as a coordinate fix is resolved, the worker posts that fix to the platform loop. The loop publishes it immediately, before optional reverse geocoding.
 6. Reverse geocoding is a separate optional worker stage. A place-name update increments the snapshot revision but does not replace the coordinate fix or its source/accuracy.
 7. The launcher, touch sampling, clock, connectivity and active app continue to update throughout the lookup.
+8. The platform also continuously drains the WPI430 Serial1 UART in bounded main-loop slices. A coherent active RMC / positive-quality GGA pair publishes a GNSS coordinate; GGA/GSA quality records update snapshot metadata independently of whether a coordinate fix is currently available.
 
 If the device boots offline, the fallback is available immediately and the platform begins acquisition after connectivity is restored. Failed attempts use a bounded retry cadence; they must not create a tight retry loop.
 
@@ -118,10 +119,10 @@ Maps receives the same read-only snapshot reference and will receive the demand 
 |---|---|---|
 | P1 | Platform location snapshot and background one-shot acquisition | All apps can read one global fix; lookup starts after connectivity and never blocks touch/launcher/app updates; Weather becomes a snapshot consumer |
 | P2 | Provider demand API and active-tracking session manager | Bounded consumer one-shot requests plus tracking-session tokens, option merging, release semantics and host coverage; no GNSS success reported before a provider exists |
-| P3 | GNSS provider integration | Hardware is validated; implement the NMEA parser, UART adapter, GNSS quality metadata, source arbitration, freshness/loss handling and device tests |
-| P4 | Maps application integration | First non-Weather app consumes snapshot and requests tracking; validate app switching and shared services end-to-end |
+| P3 | GNSS provider integration | Hardware validation, NMEA parser, Serial1 provider and shared-snapshot publication |
+| P4 | GNSS quality and source policy | Typed receiver metadata, source priority, freshness, stale-fix fallback and GNSS reacquisition |
 
-P1 was the scope of the location-coordination implementation and is now complete and validated on `main` through PR #67. PR #68 subsequently added Remote Control as the second managed application. P2's bounded demand manager is now implemented on branch `phase7/02-location-demand-manager` (pending review). The existing launcher catalogue is unchanged; the Map tile remains a placeholder until P4 Maps integration is implemented. P3 GNSS software work is now unblocked by the WPI430 hardware validation.
+P1 and P2 are merged. P3 provider integration is merged through PR #79 and has passed user-reported device runtime checks. P4 quality metadata and source/freshness arbitration are the current implementation slice. The Map launcher tile remains a placeholder; Maps follows completion of the provider lifecycle and a map-data/routing decision.
 
 ## 8. P1 implementation and acceptance checklist
 
