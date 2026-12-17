@@ -310,6 +310,103 @@ void aNewTrackingGenerationResetsThePublisherWithoutAnObservedGap() {
   CHECK(publisher.snapshot().fixObservedAtMs == 4000);
 }
 
+void aFixPublishedAtTheIntervalBoundaryIsNotPublishedTwice() {
+  LocationTrackingPublisher publisher;
+  const LocationOptions trackingOptions = options(1000, 0);
+  const LocationSnapshotStore::Snapshot first = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 1000);
+  CHECK(publisher.update(true, trackingOptions, first, 1000));
+
+  const LocationSnapshotStore::Snapshot early = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 1990);
+  CHECK(!publisher.update(true, trackingOptions, early, 1990));
+  CHECK(publisher.update(true, trackingOptions, early, 2000));
+  CHECK(!publisher.update(true, trackingOptions, early, 2001));
+}
+
+void aFreshFixAfterAnUnobservedStaleGapPublishesImmediately() {
+  LocationTrackingPublisher publisher;
+  const LocationOptions trackingOptions = options(20000, 25);
+  const LocationSnapshotStore::Snapshot first = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 1000);
+  CHECK(publisher.update(true, trackingOptions, first, 1000));
+
+  // No publisher update occurs during the >5 second GNSS gap.
+  const LocationSnapshotStore::Snapshot reacquired = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 7001);
+  CHECK(publisher.update(true, trackingOptions, reacquired, 7001));
+  CHECK(publisher.snapshot().fixObservedAtMs == 7001);
+  CHECK(publisher.snapshot().publishedAtMs == 7001);
+  CHECK(publisher.hasFreshSample(7001));
+}
+
+void aCachedFixIsReconsideredWhenMergedMovementThresholdTightens() {
+  const LocationDemandManager::ProviderCapabilities capabilities(
+    false,
+    LocationAccuracyPreference::LowPower,
+    true,
+    LocationAccuracyPreference::Balanced);
+  LocationDemandManager demand(capabilities);
+  LocationTrackingPublisher publisher;
+
+  const LocationDemandManager::TrackingSessionResult relaxed =
+    demand.startTracking(options(1000, 25));
+  CHECK(relaxed.accepted());
+  LocationOptions effective;
+  CHECK(demand.effectiveTrackingOptions(effective));
+
+  const LocationSnapshotStore::Snapshot first = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 1000);
+  CHECK(publisher.update(
+    demand.hasTrackingDemand(), effective, first, 1000,
+    demand.trackingGeneration()));
+
+  const float fifteenMetresEast = longitudeAfterEastwardMovement(
+    53.0f, -2.0f, 15.0);
+  const LocationSnapshotStore::Snapshot candidate = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, fifteenMetresEast, 2000);
+  CHECK(!publisher.update(
+    demand.hasTrackingDemand(), effective, candidate, 2000,
+    demand.trackingGeneration()));
+
+  const LocationDemandManager::TrackingSessionResult tighter =
+    demand.startTracking(options(1000, 10));
+  CHECK(tighter.accepted());
+  CHECK(demand.effectiveTrackingOptions(effective));
+  CHECK(effective.minimumMovementMeters == 10);
+
+  // No new GNSS epoch is required: the same current fix is re-evaluated
+  // against the newly merged threshold.
+  CHECK(publisher.update(
+    demand.hasTrackingDemand(), effective, candidate, 2001,
+    demand.trackingGeneration()));
+  CHECK(publisher.snapshot().fixObservedAtMs == 2000);
+}
+
+void shortLatitudeMovementPreservesSubDegreePrecision() {
+  LocationTrackingPublisher publisher;
+  const LocationOptions trackingOptions = options(1000, 5);
+  const LocationSnapshotStore::Snapshot first = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 30.0f, 0.0f, 1000);
+  CHECK(publisher.update(true, trackingOptions, first, 1000));
+
+  const LocationSnapshotStore::Snapshot second = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 30.000045776f, 0.0f, 2000);
+  CHECK(publisher.update(true, trackingOptions, second, 2000));
+}
+
+void shortAntimeridianMovementUsesWrappedLongitudeDelta() {
+  LocationTrackingPublisher publisher;
+  const LocationOptions trackingOptions = options(1000, 3);
+  const LocationSnapshotStore::Snapshot first = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 0.0f, 179.99998f, 1000);
+  CHECK(publisher.update(true, trackingOptions, first, 1000));
+
+  const LocationSnapshotStore::Snapshot second = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 0.0f, -179.99998f, 2000);
+  CHECK(publisher.update(true, trackingOptions, second, 2000));
+}
+
 }  // namespace
 
 int main() {
@@ -323,6 +420,11 @@ int main() {
   anEarlyFixCanBeReconsideredWhenTheIntervalExpires();
   freshInputKeepsAStationarySampleAvailableAndRecoveryPublishesImmediately();
   aNewTrackingGenerationResetsThePublisherWithoutAnObservedGap();
+  aFixPublishedAtTheIntervalBoundaryIsNotPublishedTwice();
+  aFreshFixAfterAnUnobservedStaleGapPublishesImmediately();
+  aCachedFixIsReconsideredWhenMergedMovementThresholdTightens();
+  shortLatitudeMovementPreservesSubDegreePrecision();
+  shortAntimeridianMovementUsesWrappedLongitudeDelta();
 
   if (failures != 0) {
     fprintf(stderr, "%d LocationTrackingPublisher test(s) failed.\n", failures);
