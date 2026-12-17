@@ -218,6 +218,99 @@ void trackingSessionsDriveTheMergedProviderOptions() {
   CHECK(!publisher.snapshot().active);
 }
 
+void anEarlyFixCanBeReconsideredWhenTheIntervalExpires() {
+  LocationTrackingPublisher publisher;
+  const LocationOptions trackingOptions = options(1000, 0);
+  const LocationSnapshotStore::Snapshot first = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 1000);
+  CHECK(publisher.update(true, trackingOptions, first, 1000));
+
+  const LocationSnapshotStore::Snapshot early = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 1990);
+  CHECK(!publisher.update(true, trackingOptions, early, 1990));
+  CHECK(!publisher.update(true, trackingOptions, early, 2000));
+  CHECK(publisher.update(true, trackingOptions, early, 2000));
+  CHECK(publisher.snapshot().fixObservedAtMs == 1990);
+}
+
+void freshInputKeepsAStationarySampleAvailableAndRecoveryPublishesImmediately() {
+  LocationTrackingPublisher publisher;
+  const LocationOptions trackingOptions = options(20000, 25);
+  const LocationSnapshotStore::Snapshot first = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 1000);
+  CHECK(publisher.update(true, trackingOptions, first, 1000));
+
+  const LocationSnapshotStore::Snapshot stationaryFresh = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 7000);
+  CHECK(!publisher.update(
+    true, trackingOptions, stationaryFresh, 7000));
+  CHECK(publisher.hasFreshSample(7000));
+  CHECK(publisher.snapshot().fixObservedAtMs == 1000);
+  CHECK(publisher.snapshot().currentGnssFixObservedAtMs == 7000);
+
+  CHECK(!publisher.update(
+    true, trackingOptions, stationaryFresh, 12001));
+  CHECK(!publisher.hasFreshSample(12001));
+
+  const LocationSnapshotStore::Snapshot reacquired = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 13000);
+  CHECK(publisher.update(
+    true, trackingOptions, reacquired, 13000));
+  CHECK(publisher.hasFreshSample(13000));
+  CHECK(publisher.snapshot().fixObservedAtMs == 13000);
+  CHECK(publisher.snapshot().publishedAtMs == 13000);
+  CHECK(!publisher.hasFreshSample(18001));
+}
+
+void aNewTrackingGenerationResetsThePublisherWithoutAnObservedGap() {
+  const LocationDemandManager::ProviderCapabilities capabilities(
+    false,
+    LocationAccuracyPreference::LowPower,
+    true,
+    LocationAccuracyPreference::Balanced);
+  LocationDemandManager demand(capabilities);
+  LocationTrackingPublisher publisher;
+  const LocationOptions trackingOptions = options(20000, 25);
+
+  const LocationDemandManager::TrackingSessionResult firstSession =
+    demand.startTracking(trackingOptions);
+  CHECK(firstSession.accepted());
+  const uint32_t firstGeneration = demand.trackingGeneration();
+  const LocationSnapshotStore::Snapshot firstFix = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 1000);
+  CHECK(publisher.update(
+    demand.hasTrackingDemand(), trackingOptions, firstFix, 1000,
+    firstGeneration));
+
+  CHECK(demand.stopTracking(firstSession.sessionId));
+  const LocationDemandManager::TrackingSessionResult restartedSession =
+    demand.startTracking(trackingOptions);
+  CHECK(restartedSession.accepted());
+  CHECK(demand.trackingGeneration() != firstGeneration);
+
+  const LocationSnapshotStore::Snapshot restartedFix = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 2000);
+  CHECK(publisher.update(
+    demand.hasTrackingDemand(), trackingOptions, restartedFix, 2000,
+    demand.trackingGeneration()));
+  CHECK(publisher.snapshot().fixObservedAtMs == 2000);
+  CHECK(publisher.snapshot().publishedAtMs == 2000);
+
+  CHECK(demand.stopTracking(restartedSession.sessionId));
+  CHECK(!publisher.update(
+    demand.hasTrackingDemand(), trackingOptions, restartedFix, 3000,
+    demand.trackingGeneration()));
+  const LocationDemandManager::TrackingSessionResult afterObservedGap =
+    demand.startTracking(trackingOptions);
+  CHECK(afterObservedGap.accepted());
+  const LocationSnapshotStore::Snapshot afterGapFix = makeLocation(
+    LocationSnapshotStore::Source::Gnss, 53.0f, -2.0f, 4000);
+  CHECK(publisher.update(
+    demand.hasTrackingDemand(), trackingOptions, afterGapFix, 4000,
+    demand.trackingGeneration()));
+  CHECK(publisher.snapshot().fixObservedAtMs == 4000);
+}
+
 }  // namespace
 
 int main() {
@@ -228,6 +321,9 @@ int main() {
   staleAndNetworkFixesAreNotPublishedAsTrackingSamples();
   wrapSafeCadenceAndStoppingDemandAreHandled();
   trackingSessionsDriveTheMergedProviderOptions();
+  anEarlyFixCanBeReconsideredWhenTheIntervalExpires();
+  freshInputKeepsAStationarySampleAvailableAndRecoveryPublishesImmediately();
+  aNewTrackingGenerationResetsThePublisherWithoutAnObservedGap();
 
   if (failures != 0) {
     fprintf(stderr, "%d LocationTrackingPublisher test(s) failed.\n", failures);
