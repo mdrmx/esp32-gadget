@@ -104,6 +104,18 @@ public:
         nextSessionId_(1),
         oneShotBatchInFlight_(false) {}
 
+  // Configure provider support after platform providers have successfully
+  // initialised and before consumers submit demand. Refuse changes while any
+  // request or session is active so accepted demand cannot lose its provider.
+  bool configureProviderCapabilities(
+    const ProviderCapabilities& capabilities) {
+    if (oneShotRequestCount() != 0 || hasTrackingDemand()) {
+      return false;
+    }
+    capabilities_ = capabilities;
+    return true;
+  }
+
   // Accepts immediately or returns an explicit reason for rejection. Accepted
   // requests remain platform-owned until a provider batch completes, even if
   // the requesting application is suspended or closed.
@@ -175,8 +187,8 @@ public:
   }
 
   // Claims all requests currently pending as one provider batch. Concurrent
-  // requests are coalesced by choosing the strongest accuracy, shortest
-  // requested interval and smallest movement threshold. Requests arriving
+  // one-shot requests coalesce to the strongest requested accuracy; cadence
+  // and movement thresholds apply only to ongoing tracking. Requests arriving
   // after this call remain pending for the next batch.
   bool beginOneShotBatch(LocationOptions& mergedOptions) {
     mergedOptions = LocationOptions();
@@ -192,10 +204,11 @@ public:
       }
 
       if (!found) {
-        mergedOptions = slot.options;
+        mergedOptions.preferredAccuracy = slot.options.preferredAccuracy;
         found = true;
-      } else {
-        mergeOptions(mergedOptions, slot.options);
+      } else if (static_cast<uint8_t>(slot.options.preferredAccuracy) >
+                 static_cast<uint8_t>(mergedOptions.preferredAccuracy)) {
+        mergedOptions.preferredAccuracy = slot.options.preferredAccuracy;
       }
       slot.state = OneShotState::InFlight;
     }
