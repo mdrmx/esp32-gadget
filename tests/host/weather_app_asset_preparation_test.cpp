@@ -14,6 +14,12 @@ static bool connected = false;
 static bool connectionPending = true;
 static bool locationAvailable = true;
 static LocationSnapshotStore locationSnapshot;
+static LocationDemandManager locationDemand(
+  LocationDemandManager::ProviderCapabilities(
+    true,
+    LocationAccuracyPreference::Balanced,
+    false,
+    LocationAccuracyPreference::LowPower));
 static int applicationInputCalls = 0;
 static int lastApplicationInputX = 0;
 static int lastApplicationInputY = 0;
@@ -156,6 +162,7 @@ static WeatherApp::Hooks makeHooks(bool includeAssetHook = true) {
   hooks.connectionPending = isConnectionPending;
   hooks.isConnected = isConnected;
   hooks.locationSnapshot = &locationSnapshot;
+  hooks.locationDemand = &locationDemand;
   hooks.locationAcquisitionComplete = locationAcquisitionComplete;
   hooks.fetchCurrentWeather = fetchCurrentWeather;
   hooks.fetchForecast = fetchForecast;
@@ -327,6 +334,10 @@ static bool testWeatherWaitsForPlatformSnapshotWithoutStartingAcquisition() {
   }
   if (!app.sharedLocationSnapshot()->hasFix()) {
     fprintf(stderr, "FAIL: Weather cannot read the configured fallback snapshot\n");
+    return false;
+  }
+  if (app.sharedLocationDemandManager() != &locationDemand) {
+    fprintf(stderr, "FAIL: Weather cannot access the platform location demand API\n");
     return false;
   }
 
