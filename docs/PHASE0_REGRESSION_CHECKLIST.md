@@ -589,7 +589,11 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 - [x] Reject stale GNSS and non-GNSS network candidates as tracking samples.
 - [x] Clear/deactivate the tracking stream when the final session is released.
 - [x] Test session aggregation and relaxation after stopping one of multiple sessions.
-- [x] Add `sh scripts/test-location-tracking-publisher.sh` to the Phase 4 strict C++11 workflow.
+- [x] Verify a fix seen just before the interval expires is reconsidered without waiting for another receiver epoch.
+- [x] Verify `hasFreshSample(nowMs)` remains true for a stationary session while fresh GNSS input continues, even when the last emitted sample is older than the GNSS freshness window.
+- [x] Verify stale/lost GNSS makes the stream unavailable and a nearby reacquired fix immediately republishes despite interval/movement thresholds.
+- [x] Verify stop/restart resets the publisher both with and without an intervening inactive update, using the demand manager's lifetime generation.
+- [x] Add `sh scripts/test-location-tracking-publisher.sh` to the Phase 4 strict C++11 workflow and extend the demand-manager suite for generation transitions.
 - [x] The workflow run triggered by the code/workflow update (run [50156267891](https://github.com/mdrmx/esp32-gadget/actions/runs/50156267891)) passed all 17 test stages, including GNSS tracking publisher.
 
 ### Device validation still required
