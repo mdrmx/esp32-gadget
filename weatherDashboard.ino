@@ -3620,6 +3620,7 @@ void updatePlatformLocation(uint32_t nowMs) {
           applyPlatformLocationSnapshot();
           locationLookupWorker.acknowledgeCoordinates();
           break;
+        }
 
         case Esp32LocationLookupWorker::MessageType::PlaceNameReady: {
           const LocationSnapshotStore::Snapshot currentSnapshot =
