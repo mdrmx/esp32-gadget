@@ -355,6 +355,55 @@ static bool testTimestampFractionAndTalkerVariants() {
   return true;
 }
 
+static bool testFractionalMillisecondsPreserveValuesAndMatchEpochs() {
+  static const char* rmcPayloads[] = {
+    "GPRMC,123519.256,A,4807.038,N,01131.000,E,0.0,,230394",
+    "GPRMC,123519.500,A,4807.038,N,01131.000,E,0.0,,230394",
+    "GPRMC,123519.999,A,4807.038,N,01131.000,E,0.0,,230394"
+  };
+  static const uint16_t expectedMilliseconds[] = {256, 500, 999};
+  static const uint32_t expectedMillisecondsOfDay[] = {
+    45319256UL, 45319500UL, 45319999UL
+  };
+
+  for (size_t i = 0; i < 3; ++i) {
+    gnss::Sentence sentence;
+    if (!expect(parsePayload(rmcPayloads[i], sentence),
+          "fractional RMC timestamp parses") ||
+        !expect(sentence.rmc.time.millisecond == expectedMilliseconds[i],
+          "fractional milliseconds retain values above uint8 range") ||
+        !expect(sentence.rmc.time.millisecondsOfDay ==
+          expectedMillisecondsOfDay[i],
+          "fractional milliseconds contribute correctly to UTC epoch")) {
+      return false;
+    }
+  }
+
+  gnss::Sentence rmc;
+  gnss::Sentence gga;
+  gnss::Fix fix = {};
+  if (!expect(parsePayload(
+        "GPRMC,123519.500,A,4807.038,N,01131.000,E,0.0,,230394", rmc),
+        "RMC with 500 milliseconds parses") ||
+      !expect(parsePayload(
+        "GPGGA,123519.500,4807.038,N,01131.000,E,1,06,1.2,10.0,M,48.5,M,,",
+        gga), "GGA with 500 milliseconds parses")) {
+    return false;
+  }
+
+  gnss::NmeaFixAssembler assembler;
+  if (!expect(!assembler.consume(rmc, fix),
+        "RMC with fractional timestamp waits for matching GGA") ||
+      !expect(assembler.consume(gga, fix),
+        "RMC and GGA with 500 milliseconds correlate") ||
+      !expect(fix.time.millisecond == 500 &&
+        fix.time.millisecondsOfDay == 45319500UL,
+        "assembled fix retains full fractional UTC timestamp")) {
+    return false;
+  }
+  return true;
+}
+
 static bool testGsvSequenceRejectsOutOfOrderFragments() {
   gnss::Sentence first;
   gnss::Sentence third;
@@ -391,6 +440,7 @@ int main() {
   if (!testMalformedFieldsAndCoordinateBounds()) return EXIT_FAILURE;
   if (!testFixAssemblerRequiresMatchingValidEpoch()) return EXIT_FAILURE;
   if (!testTimestampFractionAndTalkerVariants()) return EXIT_FAILURE;
+  if (!testFractionalMillisecondsPreserveValuesAndMatchEpochs()) return EXIT_FAILURE;
   if (!testGsvSequenceRejectsOutOfOrderFragments()) return EXIT_FAILURE;
 
   printf("GNSS NMEA parser tests passed.\n");
