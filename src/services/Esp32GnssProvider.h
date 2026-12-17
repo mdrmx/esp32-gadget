@@ -125,6 +125,11 @@ public:
       return false;
     }
     output = latestReceiverStatus_;
+    // These flags describe records that have arrived since the last take.
+    // Keep the values cached, but do not replay an old GGA record when only a
+    // new GSA arrives (or vice versa).
+    latestReceiverStatus_.hasGga = false;
+    latestReceiverStatus_.hasGsa = false;
     hasPendingReceiverStatus_ = false;
     return true;
   }
