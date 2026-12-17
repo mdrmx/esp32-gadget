@@ -1,6 +1,6 @@
 # GNSS hardware validation — Whadda WPI430 / u-blox NEO-7M
 
-**Status:** Hardware bring-up, NMEA parser, P2 demand manager and P3 ESP32 Serial1 provider are merged (PRs #77–#79); P3 Arduino Verify/upload and two physical runtime acquisition-order tests are user-confirmed. P4 typed GNSS metadata and freshness/source arbitration are under implementation on `phase7/04-gnss-metadata-freshness-arbitration`.  
+**Status:** Hardware bring-up, NMEA parser, P2 demand manager and P3 ESP32 Serial1 provider are merged (PRs #77–#79); P3 Arduino Verify/upload and both physical acquisition-order tests are user-confirmed. P4 metadata and source/freshness arbitration are implemented on PR #80; its 16-stage strict C++11 host workflow passes and all three review threads are resolved. The integrated outdoor P4 runtime test on 2026-12-17 produced a user-verified coordinate within about 2–3 m of ground truth. P4 Arduino Verify and further fix-loss/fallback/reacquisition tests remain outstanding.
 **Validated:** 2026-12-16 to 2026-12-17  
 **Target:** Waveshare ESP32-S3 Touch LCD 2  
 **Canonical architecture:** [Phase 4 — Platform location coordination](PHASE4_LOCATION_COORDINATION.md)
@@ -83,7 +83,7 @@ The implementation milestones are:
 1. **Platform-neutral NMEA parser and host tests — merged PR #77.** Parses and checksum-validates RMC, GGA, GSA and multi-sentence GSV; converts NMEA degrees/minutes to signed decimal degrees; handles optional/empty fields, CRLF, malformed/checksum-invalid sentences and UTC epoch correlation. Only coherent active RMC / positive-quality GGA pairs produce coordinate fixes.
 2. **P2 provider-demand contract — merged PR #78.** Bounded one-shot requests and tracking-session tokens are available as a strict-C++11 policy/service boundary. The live firmware still rejects tracking until the continuous provider lifecycle is connected.
 3. **ESP32 adapter/provider — merged PR #79.** Esp32GnssProvider configures Serial1 at 9600 8N1 with GPIO44 RX / GPIO43 TX and drains at most 128 bytes per main-loop pass. It publishes coherent fixes through the platform snapshot. The user confirmed Arduino Verify/upload and two physical runtime sequences: GNSS acquired before Wi-Fi positioning, and GNSS acquired after Wi-Fi/reverse geocoding. Both ended with GNSS as the selected source.
-4. **Metadata and source/freshness arbitration — current P4 implementation.** Add typed GGA fix-quality/satellites/HDOP and GSA fix-type/satellite-count/PDOP/HDOP/VDOP metadata. GGA and GSA retain independent monotonic observation timestamps because standard GSA has no UTC epoch. Use a 5-second GNSS coordinate freshness window and a one-hour network-coordinate window. GNSS has highest priority, Google Wi-Fi outranks IP geolocation, and a lower-priority source may replace a higher-priority source only after the current coordinate is stale. A reacquired GNSS fix regains priority immediately. DOP is never converted into a metre-based accuracy radius.
+4. **Metadata and source/freshness arbitration — PR #80, under review.** Adds typed GGA fix-quality/satellites/HDOP and GSA fix-type/satellite-count/PDOP/HDOP/VDOP metadata, with independent monotonic observation timestamps. GNSS outranks Google Wi-Fi, which outranks IP geolocation and configured fallback; GNSS coordinates expire after five seconds, network coordinates after one hour, and GNSS reacquisition regains priority. Reverse-geocoded names are accepted only when their originating source and observation timestamp still match the selected fix. All 16 strict C++11 host workflow stages pass; further P4 device regression remains.
 5. **Demand and power lifecycle — remaining.** Connect the merged P2 tracking-session contract to an explicit provider lifecycle/power policy. The validated hardware wiring has no power-enable line, so the current provider remains powered and continuously read; do not claim session-controlled power or advertise active tracking.
 6. **Device regression — remaining for P4.** Run host CI, Arduino Verify and device tests for metadata, no-fix, 2D/3D transitions, loss, source fallback and reacquisition. The P3 runtime logs do not by themselves validate P4 stale-fix behaviour.
 
@@ -95,4 +95,39 @@ PR #79 merged the Nmea0183StreamBuffer and Esp32GnssProvider. The provider uses 
 
 The user's P3 runtime tests confirmed both startup orders. In the GNSS-first run, the GNSS snapshot was retained when Google Wi-Fi positioning later completed. In the Wi-Fi-first run, the Google Wi-Fi snapshot and reverse-geocoded place name were replaced when a valid GNSS fix arrived. Both logs reported an autonomous fix (GGA quality 1) with four satellites at the moment of acquisition. These tests establish source handover in both orders; they are not an accuracy benchmark.
 
-The current P4 branch adds separately timestamped GGA/GSA receiver metadata, source priority and freshness arbitration, and source-transition-only Serial Monitor diagnostics. The policy is host-tested in CI but still needs PR review and device validation. Fix-loss fallback and GNSS reacquisition must be checked on-device after this branch is reviewed. The provider has no hardware power-enable control; tracking-session power/cadence integration remains separate.
+The PR #80 branch adds separately timestamped GGA/GSA receiver metadata, source priority and freshness arbitration, and source-transition-only Serial Monitor diagnostics. All 16 strict C++11 host workflow stages passed and all three review threads are resolved. The supplied integrated-firmware outdoor log also demonstrates GNSS publication and network-candidate rejection on the Waveshare device; the exact outdoor position check is recorded in §8. Arduino Verify for the P4 head, fix-loss/stale fallback, 2D/3D transitions and GNSS reacquisition remain to be validated.
+
+## 8. Integrated firmware outdoor validation — 2026-12-17
+
+This is a separate test from the raw-NMEA capture in §3. It used the integrated GNSS provider and P4 location-source policy on the Waveshare ESP32-S3 Touch LCD 2.
+
+| Measurement | Observed result |
+|---|---:|
+| Selected GNSS coordinate | **53.528735, -2.267590** |
+| Ground-truth comparison | User-confirmed agreement of approximately **2–3 metres** |
+| Initial GGA status | Quality 1 (autonomous fix), 6 satellites |
+| Subsequent GSA status | Fix type 3 (3D), 6 satellites |
+| DOP with 3D status | PDOP 3.30, HDOP 2.00, VDOP 2.62 |
+| Google Wi-Fi candidate | 53.528716, -2.267614 |
+| Google-reported accuracy radius | Approximately 20 m |
+| GNSS / Google coordinate separation | Approximately 2.6 m |
+
+The first receiver-status message reported GGA quality 1 and six satellites while GSA still reported its initial fix type 0 / zero satellites. A later independent GSA observation reported a 3D fix with six satellites. This is consistent with GGA and GSA being separate status observations; they must not be described as one synchronised epoch. The DOP values are dimensionless geometry indicators and are not metre-based accuracy estimates.
+
+GNSS became the selected source before the Google Wi-Fi lookup completed. The Google candidate was correctly rejected because the fresh GNSS snapshot had higher priority. Reverse geocoding returned the place name `Bury` for the Google candidate, but that name was ignored because the candidate was no longer selected. This is useful on-device evidence that the exact-source/timestamp place-name guard prevents a rejected network result from relabelling the selected GNSS position.
+
+The 2–3 m result is one user-verified outdoor position check, not a statistical accuracy specification for all conditions or epochs. The close agreement between GNSS and Google Wi-Fi is an independent consistency check, not proof that either source is accurate to 2.6 m.
+
+### 8.1 Indoor receiver behaviour and place-name observation
+
+Subsequent indoor captures showed intermittent rather than sustained navigation quality: GGA quality alternated between 0 and 1; GSA fix type included 1, 2 and 3; satellite counts were generally 3–4; PDOP ranged approximately 4.45–50.45, HDOP 2.91–50.44 and VDOP 1.00–3.97. The receiver sometimes reported a nominal GGA fix while the independently observed GSA status reported no 3D solution. The restricted indoor sky view is consistent with the unstable satellite geometry. These readings do not support an indoor positional-accuracy claim.
+
+The user reported that the Weather app displayed a more specific place name indoors than it had when using Google positioning alone. Record this as a useful application-level observation, but do not attribute the improvement to a verified GNSS reverse-geocoding result without a log showing that the accepted place-name message originated from the selected GNSS fix.
+
+### 8.2 Worker memory observations from the same integrated run
+
+- Location worker minimum unused stack: **10,180 bytes of 16,384 bytes**.
+- After lookup: internal free heap **185,124 bytes**, largest free block **90,100 bytes**, minimum-ever free **129,124 bytes**.
+- After lookup: PSRAM total **8,388,608 bytes**, free **8,083,424 bytes**, minimum-ever free **8,073,744 bytes**.
+
+These are single-run diagnostic snapshots. The `minimum-ever` values are low-water marks since boot, not per-operation allocation measurements. They do not establish a leak or long-run stability; repeat lookups and longer-duration monitoring remain useful follow-up checks.
