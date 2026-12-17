@@ -57,6 +57,9 @@ jobs:
       - name: GNSS NMEA stream buffer
         run: sh scripts/test-gnss-nmea-stream-buffer.sh
 
+      - name: ESP32 GNSS provider adapter
+        run: sh scripts/test-esp32-gnss-provider.sh
+
       - name: Location snapshot and GNSS metadata
         run: sh scripts/test-location-snapshot.sh
 
