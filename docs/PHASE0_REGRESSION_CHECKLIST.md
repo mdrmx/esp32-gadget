@@ -575,3 +575,33 @@ Runtime internal free-heap/largest-block and PSRAM profiling remains a separate 
 ### Indoor observation
 
 The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, three to four satellites and wide DOP variation (PDOP approximately 4.45–50.45; HDOP 2.91–50.44; VDOP 1.00–3.97). This confirms intermittent acquisition and poor/variable indoor geometry, not reliable indoor positional accuracy. The user's report of a more specific Weather place name is recorded as an application observation; the log does not independently establish the accepted reverse-geocoding source.
+
+## P5 — GNSS tracking-demand integration (implementation branch)
+
+**Branch:** `phase7/05-gnss-tracking-demand-integration`  
+**Scope:** connect P2 tracking-session demand to a separate session-scoped GNSS sample stream. The shared location snapshot and Serial1 UART ingestion remain continuous because the WPI430 has no wired power-enable control.
+
+### Host validation
+
+- [x] Add `LocationTrackingPublisher` as a platform-neutral strict-C++11 service.
+- [x] Publish the first available fresh GNSS fix immediately after tracking demand becomes active.
+- [x] Apply the merged minimum update interval and minimum movement threshold to subsequent samples. Movement is measured from the last emitted sample so small movements accumulate.
+- [x] Reject stale GNSS and non-GNSS network candidates as tracking samples.
+- [x] Clear/deactivate the tracking stream when the final session is released.
+- [x] Test session aggregation and relaxation after stopping one of multiple sessions.
+- [x] Add `sh scripts/test-location-tracking-publisher.sh` to the Phase 4 strict C++11 workflow.
+- [x] The workflow run triggered by the code/workflow update (run [50156267891](https://github.com/mdrmx/esp32-gadget/actions/runs/50156267891)) passed all 17 test stages, including GNSS tracking publisher.
+
+### Device validation still required
+
+- [ ] Arduino Verify/upload the P5 branch.
+- [ ] Configure a tracking session; verify the first fresh GNSS sample is available without waiting for the normal interval.
+- [ ] Verify subsequent samples respect the merged update interval.
+- [ ] Verify minimum movement threshold filters small changes and that movement accumulates from the last published sample.
+- [ ] Add a second session with tighter requirements; verify merged options use the shortest interval and smallest movement threshold.
+- [ ] Release one of two sessions; verify the remaining session's relaxed options take effect.
+- [ ] Release the final session; verify the tracking stream becomes inactive and its sample is cleared, while the ordinary LocationSnapshotStore continues to receive GNSS fixes.
+- [ ] Observe GNSS fix loss and reacquisition; verify the tracking sample is reported as stale/unavailable during loss and resumes on a new fresh GNSS fix.
+- [ ] Confirm no receiver power cycling or UART pauses are expected; the WPI430 has no wired power-enable line.
+
+P4 Arduino Verify and the independent source-arbitration device regression (fix loss, network stale fallback and GNSS reacquisition) remain separate acceptance items.
