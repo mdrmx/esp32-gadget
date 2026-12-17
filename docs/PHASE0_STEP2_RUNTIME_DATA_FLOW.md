@@ -626,3 +626,15 @@ The implementation described above is now present on `phase4/05-platform-locatio
 - A user-facing Wi-Fi scan is not started while location acquisition is active. The location worker itself will not start while the scanner is already scanning.
 
 The focused host commands are `sh scripts/test-location-snapshot.sh` and `sh scripts/test-weather-app-asset-preparation.sh`. Neither has been executed in this environment. The implementation is not considered validated until the focused and existing host suites, Arduino Verify/upload, slow-provider device responsiveness checks and memory measurements are recorded. This note is branch state, not a claim that the feature is merged.
+
+## 2026-12-17 addendum — current GNSS/network location data flow
+
+The earlier §7.2 trace describes the original Google Wi-Fi → IP → configured-coordinate resolver and is retained as a historical implementation snapshot. The current platform flow is different:
+
+1. The platform continuously drains the WPI430 / NEO-7M NMEA stream through `Esp32GnssProvider` on Serial1 (9600 baud, GPIO44 RX / GPIO43 TX) in bounded main-loop slices.
+2. Coherent active RMC / positive-quality GGA pairs are published by the main loop to `LocationSnapshotStore`; GGA/GSA status metadata is updated independently with separate monotonic observation timestamps.
+3. The background network worker can still obtain Google Wi-Fi, IP or configured-fallback candidates. These candidates pass through source/freshness arbitration: fresh GNSS has highest priority, then Google Wi-Fi, IP geolocation and configured fallback.
+4. Reverse-geocoded place names carry the originating fix identity and are applied only while source and observation timestamp still match the selected snapshot.
+5. GNSS coordinates have a five-second freshness window; network-derived coordinates have a one-hour window. Lower-priority candidates may replace a higher-priority coordinate only after the current coordinate is stale and the candidate is newer. GNSS reacquisition immediately regains priority.
+
+PR #80 contains the metadata/arbitration implementation and passed all 16 strict C++11 host workflow stages. The 2026-12-17 outdoor integrated firmware test and remaining device checks are recorded in [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).
