@@ -13,6 +13,7 @@ on:
   push:
     branches:
       - "phase7/04-gnss-metadata-freshness-arbitration"
+      - "phase7/05-gnss-tracking-demand-integration"
       - "phase4/06-active-application-input-dispatch"
       - "phase4/07-weather-input-controller"
       - "phase4/08-app-lifecycle-specialisation"
@@ -68,6 +69,9 @@ jobs:
 
       - name: Location demand manager
         run: sh scripts/test-location-demand-manager.sh
+
+      - name: GNSS tracking publisher
+        run: sh scripts/test-location-tracking-publisher.sh
 
       - name: Remote Control application
         run: sh scripts/test-remote-control-app.sh

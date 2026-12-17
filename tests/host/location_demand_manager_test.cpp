@@ -298,6 +298,31 @@ void trackingAccuracyLimitIsCheckedSeparately() {
   CHECK(manager.stopTracking(accepted.sessionId));
 }
 
+void trackingGenerationMarksOnlyNewDemandLifetimes() {
+  LocationDemandManager manager(trackingProvider());
+  CHECK(manager.trackingGeneration() == 0);
+
+  const LocationDemandManager::TrackingSessionResult first =
+    manager.startTracking(LocationOptions());
+  CHECK(first.accepted());
+  const uint32_t firstGeneration = manager.trackingGeneration();
+  CHECK(firstGeneration != 0);
+
+  const LocationDemandManager::TrackingSessionResult second =
+    manager.startTracking(LocationOptions());
+  CHECK(second.accepted());
+  CHECK(manager.trackingGeneration() == firstGeneration);
+
+  CHECK(manager.stopTracking(first.sessionId));
+  CHECK(manager.trackingGeneration() == firstGeneration);
+  CHECK(manager.stopTracking(second.sessionId));
+
+  const LocationDemandManager::TrackingSessionResult restarted =
+    manager.startTracking(LocationOptions());
+  CHECK(restarted.accepted());
+  CHECK(manager.trackingGeneration() != firstGeneration);
+}
+
 }  // namespace
 
 int main() {
@@ -311,6 +336,7 @@ int main() {
   trackingDemandMergesAndRelaxesWhenSessionsStop();
   trackingCapacityAndProviderLimitsAreEnforced();
   trackingAccuracyLimitIsCheckedSeparately();
+  trackingGenerationMarksOnlyNewDemandLifetimes();
 
   if (failures != 0) {
     fprintf(stderr, "%d LocationDemandManager test(s) failed.\n", failures);

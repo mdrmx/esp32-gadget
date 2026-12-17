@@ -14,6 +14,7 @@ class LocationDemandManager {
 public:
   typedef uint32_t LocationRequestId;
   typedef uint32_t LocationSessionId;
+  typedef uint32_t TrackingGeneration;
 
   enum {
     MaxOneShotRequests = 4,
@@ -93,6 +94,7 @@ public:
         trackingSessions_(),
         nextRequestId_(1),
         nextSessionId_(1),
+        trackingGeneration_(0),
         oneShotBatchInFlight_(false) {}
 
   explicit LocationDemandManager(
@@ -102,6 +104,7 @@ public:
         trackingSessions_(),
         nextRequestId_(1),
         nextSessionId_(1),
+        trackingGeneration_(0),
         oneShotBatchInFlight_(false) {}
 
   // Configure provider support after platform providers have successfully
@@ -275,8 +278,13 @@ public:
       return TrackingSessionResult(SessionStatus::CapacityReached);
     }
 
+    const bool startsNewTrackingLifetime = !hasTrackingDemand();
     slot->id = id;
     slot->options = options;
+    if (startsNewTrackingLifetime) {
+      ++trackingGeneration_;
+      if (trackingGeneration_ == 0) ++trackingGeneration_;
+    }
     return TrackingSessionResult(SessionStatus::Accepted, id);
   }
 
@@ -308,6 +316,10 @@ public:
       }
     }
     return count;
+  }
+
+  TrackingGeneration trackingGeneration() const {
+    return trackingGeneration_;
   }
 
   // Returns the options required to satisfy every active session. The
@@ -361,6 +373,7 @@ private:
   TrackingSlot trackingSessions_[MaxTrackingSessions];
   LocationRequestId nextRequestId_;
   LocationSessionId nextSessionId_;
+  TrackingGeneration trackingGeneration_;
   bool oneShotBatchInFlight_;
 
   static bool supportsAccuracy(
