@@ -46,8 +46,8 @@ public:
       : snapshot_(),
         hasTrackingGeneration_(false),
         trackingGeneration_(0),
-        hasEvaluatedFix_(false),
-        lastEvaluatedFixAtMs_(0),
+        hasPublishedObservation_(false),
+        lastPublishedFixObservedAtMs_(0),
         hasPublishedFix_(false),
         lastPublishedAtMs_(0),
         lastPublishedLatitude_(0.0f),
@@ -96,12 +96,21 @@ public:
       return false;
     }
 
-    const bool recoveredGnss = !snapshot_.hasCurrentGnssFix;
+    // A new update may arrive after a long gap in publisher polling. Check
+    // the previous observation's age before replacing its timestamp, or that
+    // gap would be hidden and a recovered fix could be filtered as ordinary.
+    const bool previousObservationExpired =
+      snapshot_.hasCurrentGnssFix &&
+      static_cast<uint32_t>(
+        nowMs - snapshot_.currentGnssFixObservedAtMs) >
+          LocationSnapshotStore::GnssFreshnessMs;
+    const bool recoveredGnss =
+      !snapshot_.hasCurrentGnssFix || previousObservationExpired;
     snapshot_.hasCurrentGnssFix = true;
     snapshot_.currentGnssFixObservedAtMs = location.observedAtMs;
 
-    if (!recoveredGnss && hasEvaluatedFix_ &&
-        !isNewer(location.observedAtMs, lastEvaluatedFixAtMs_)) {
+    if (!recoveredGnss && hasPublishedObservation_ &&
+        !isNewer(location.observedAtMs, lastPublishedFixObservedAtMs_)) {
       return false;
     }
 
@@ -116,9 +125,6 @@ public:
       }
     }
 
-    hasEvaluatedFix_ = true;
-    lastEvaluatedFixAtMs_ = location.observedAtMs;
-
     if (!hasPublishedFix_ || recoveredGnss) {
       publish(location, nowMs);
       return true;
@@ -131,6 +137,8 @@ public:
       location.longitude);
     if (movedMeters <
         static_cast<float>(effectiveOptions.minimumMovementMeters)) {
+      // Do not consume a fix rejected by the movement filter. A later loop
+      // pass can reconsider it if session aggregation changes the threshold.
       return false;
     }
 
@@ -159,8 +167,8 @@ private:
   Snapshot snapshot_;
   bool hasTrackingGeneration_;
   uint32_t trackingGeneration_;
-  bool hasEvaluatedFix_;
-  uint32_t lastEvaluatedFixAtMs_;
+  bool hasPublishedObservation_;
+  uint32_t lastPublishedFixObservedAtMs_;
   bool hasPublishedFix_;
   uint32_t lastPublishedAtMs_;
   float lastPublishedLatitude_;
@@ -179,8 +187,8 @@ private:
 
     hasTrackingGeneration_ = true;
     trackingGeneration_ = trackingGeneration;
-    hasEvaluatedFix_ = false;
-    lastEvaluatedFixAtMs_ = 0;
+    hasPublishedObservation_ = false;
+    lastPublishedFixObservedAtMs_ = 0;
     hasPublishedFix_ = false;
     lastPublishedAtMs_ = 0;
     lastPublishedLatitude_ = 0.0f;
@@ -207,8 +215,8 @@ private:
     }
     hasTrackingGeneration_ = false;
     trackingGeneration_ = 0;
-    hasEvaluatedFix_ = false;
-    lastEvaluatedFixAtMs_ = 0;
+    hasPublishedObservation_ = false;
+    lastPublishedFixObservedAtMs_ = 0;
     hasPublishedFix_ = false;
     lastPublishedAtMs_ = 0;
     lastPublishedLatitude_ = 0.0f;
@@ -230,6 +238,8 @@ private:
     advanceRevision();
 
     hasPublishedFix_ = true;
+    hasPublishedObservation_ = true;
+    lastPublishedFixObservedAtMs_ = location.observedAtMs;
     lastPublishedAtMs_ = nowMs;
     lastPublishedLatitude_ = location.latitude;
     lastPublishedLongitude_ = location.longitude;
@@ -251,10 +261,23 @@ private:
     float longitude2) {
     const float pi = 3.14159265358979323846f;
     const float earthRadiusMeters = 6371000.0f;
+    // Subtract in coordinate space before converting to radians. This
+    // preserves small deltas that can be rounded away when independently
+    // converting both coordinates first.
+    const float deltaLat =
+      (latitude2 - latitude1) * pi / 180.0f;
+
+    // Use the shortest signed longitude delta so crossing +/-180 degrees
+    // measures the small antimeridian displacement, not almost 360 degrees.
+    float deltaLongitudeDegrees = longitude2 - longitude1;
+    if (deltaLongitudeDegrees > 180.0f) {
+      deltaLongitudeDegrees -= 360.0f;
+    } else if (deltaLongitudeDegrees < -180.0f) {
+      deltaLongitudeDegrees += 360.0f;
+    }
+    const float deltaLon = deltaLongitudeDegrees * pi / 180.0f;
     const float lat1 = latitude1 * pi / 180.0f;
     const float lat2 = latitude2 * pi / 180.0f;
-    const float deltaLat = lat2 - lat1;
-    const float deltaLon = (longitude2 - longitude1) * pi / 180.0f;
     const float sinHalfLat = sinf(deltaLat * 0.5f);
     const float sinHalfLon = sinf(deltaLon * 0.5f);
     float a = sinHalfLat * sinHalfLat +
