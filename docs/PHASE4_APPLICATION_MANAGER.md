@@ -157,9 +157,9 @@ The implemented P1 slice changes ownership and scheduling:
 - The synchronous provider sequence runs in one platform-owned low-priority worker, not on the UI/main-loop task. The worker posts bounded fixed-size messages; only the platform loop publishes them.
 - Coordinate fixes are published before optional reverse geocoding. The worker waits for a main-loop acknowledgement of snapshot publication before it starts the reverse lookup; a later place-name result updates only the display name and snapshot revision.
 - The worker and Wi-Fi settings scanner must not perform Wi-Fi scans concurrently. No worker code may draw, mutate Weather state or call application callbacks.
-- A later Maps consumer will request an explicit active-tracking session. The platform will own provider activation, cadence, arbitration and release. The current baseline has no GNSS provider integrated, so Wi-Fi/IP geolocation is not live tracking.
+- A later Maps consumer will request an explicit active-tracking session. The platform will own provider activation, cadence, arbitration and release. The WPI430 / NEO-7M hardware is now physically validated, but no GNSS provider is integrated yet; Wi-Fi/IP geolocation is still not live tracking.
 
-P1 shared snapshot/background one-shot is implemented and validated on `main` through PR #67. PR #68 then merged Remote Control as the second managed app. P2 tracking-session management, P3 GNSS integration and P4 Maps remain future work and are paused until GNSS hardware is available.
+P1 shared snapshot/background one-shot is implemented and validated on `main` through PR #67. PR #68 merged Remote Control as the second managed app. The WPI430 / NEO-7M hardware is now validated (see [GNSS_HARDWARE_VALIDATION.md](GNSS_HARDWARE_VALIDATION.md)); P2 tracking-session management, P3 GNSS software integration and P4 Maps remain future work. P3 is no longer hardware-blocked.
 
 ## P1 platform location — global boot-time service (merged PR #67)
 
@@ -172,7 +172,7 @@ Merged PR #67 replaces the old Weather-triggered synchronous resolver with a pla
 - All 13 P1/adjacent host suites were user-confirmed passing on 2026-11-30. The ApplicationManager fixture was aligned to the shared-snapshot contract before its passing rerun. Arduino IDE Verify passed, the user confirmed the physical hardware regression, and successful-path internal-heap/PSRAM and worker-stack measurements were captured. Provider-failure injection and pre/post worker-allocation heap-delta profiling were explicitly deferred as non-blocking follow-ups. The global boot-time location service remains enabled and unchanged on `main`, including after PR #68.
 - The worker reserves a 16 KB stack and reports its minimum unused stack via `uxTaskGetStackHighWaterMark()` in the completion message. The measured successful-path stack/heap/PSRAM results are recorded in `docs/PHASE4_LOCATION_COORDINATION.md`; they are not a gate for the completed Remote Control integration.
 
-The P1 implementation and acceptance record are in [PHASE4_LOCATION_COORDINATION.md](PHASE4_LOCATION_COORDINATION.md). P2 request/tracking sessions, P3 GNSS and P4 Maps are not currently being developed; they are paused pending GNSS hardware.
+The P1 implementation and acceptance record are in [PHASE4_LOCATION_COORDINATION.md](PHASE4_LOCATION_COORDINATION.md). The WPI430 hardware acceptance record is in [GNSS_HARDWARE_VALIDATION.md](GNSS_HARDWARE_VALIDATION.md). P2 request/tracking sessions and P3 GNSS software integration are not yet implemented; P4 Maps remains later work. GNSS development is now unblocked by the completed physical validation.
 
 ## Phase 4 completion and Phase 5 acceptance record
 
@@ -181,7 +181,7 @@ The P1 implementation and acceptance record are in [PHASE4_LOCATION_COORDINATION
 - [x] Complete the user-facing preset list/editor in merged PR #74: SETTINGS entry point, label/NEC mapping edits, SAVE, SAVE AS, DISCARD, confirmed DELETE, final-preset protection, active-preset fallback and incremental redraw.
 - [x] Implement bounded, explicitly user-started decoded NEC learning in Phase 5 / PR #75; strict C++11 host CI, Arduino IDE Verify/upload and all nine physical acceptance checks are complete. The user confirmed the Aura A40 U26012 NEC workflow plus DISCARD, timeout, RETRY, CANCEL/RMT release, malformed/unsupported rejection, repeat handling, touch coexistence and all 15 existing transmitter commands.
 - Raw timing learning, additional protocols, combined receive/transmit operation and configurable repeat/hold transmission remain future decisions, outside the current MVP.
-- Location P2 tracking sessions, P3 GNSS and P4 Maps remain paused until the GNSS module is available. The completed P1 boot-time snapshot and lookup service is retained as-is.
+- Location P2 tracking sessions and P3 GNSS provider software remain to be implemented; the WPI430 / NEO-7M hardware has now been physically validated. P4 Maps remains future work. The completed P1 boot-time snapshot and lookup service is retained as-is.
 - The application manager remains synchronous and single-active-app. Shared services remain platform-owned; apps do not create hardware worker tasks or parallelise HTTP requests.
 
 ## Host validation
