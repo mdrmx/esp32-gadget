@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.67  
+**Version:** 5.68  
 **Last reviewed:** 2026-12-17  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 remains in progress for broader module-structure and memory-baseline follow-ups. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, global P1 location coordination, Weather/Remote application ownership, input dispatch, lifecycle policies and Remote preset workflow are merged (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75. GNSS hardware, NMEA parsing, P2 demand management and the P3 Serial1 provider are merged (PRs #77–#79); P3 has passed user-reported Arduino Verify/upload and runtime acquisition-order checks. The active slice adds typed GGA/GSA snapshot metadata, five-second GNSS coordinate freshness and priority-based fallback/reacquisition. Tracking-session lifecycle/power control and Maps remain future work. The Home Portal / CC1101 boiler gateway remains separate; NFC model confirmation, integrated IR upgrade, cellular and broad RF/audio exploration remain later work.
+**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 remains in progress for broader module-structure and memory-baseline follow-ups. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, global P1 location coordination, Weather/Remote ownership, input dispatch, lifecycle policies and Remote preset workflow are merged (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75. GNSS hardware, NMEA parsing, P2 demand management and the P3 Serial1 provider are merged (PRs #77–#79). P4 metadata, source/freshness arbitration and exact-fix place-name protection are implemented on PR #80; all 16 strict C++11 host workflow stages pass. The user-confirmed integrated outdoor runtime test matched the selected GNSS coordinate to approximately 2–3 m of ground truth. P4 Arduino Verify and fix-loss/fallback/reacquisition device tests remain. Tracking-session lifecycle/power control and Maps remain future work. The Home Portal / CC1101 boiler gateway remains separate; NFC model confirmation, integrated IR upgrade, cellular and broad RF/audio exploration remain later work.
 
 ---
 
@@ -225,13 +225,13 @@ The source semantics are explicit:
 - IP geolocation is coarse and may identify an ISP/VPN exit point; it must not claim an accuracy radius.
 - The WPI430 / NEO-7M provider publishes coherent RMC/GGA coordinates and separately timestamped GGA/GSA receiver metadata. GGA reports fix quality, satellites used and optional HDOP; GSA reports fix type, satellites in the solution and optional PDOP/HDOP/VDOP. DOP is not a metre-based accuracy radius.
 
-On boot, the platform initialises the configured fallback, opens the launcher and starts normal connectivity. After a connection is available, a platform-owned background worker performs the existing Google Wi-Fi → IP → fallback one-shot sequence. It must not block touch, launcher, clock or app updates. The first coordinates are published as soon as available; optional reverse geocoding updates only the place name afterwards. If boot begins offline, acquisition starts after connectivity recovers, with bounded retries.
+On boot, the platform initialises the configured fallback, opens the launcher and starts normal connectivity. The platform also continuously drains the WPI430 Serial1 GNSS provider in bounded main-loop slices; a coherent valid GNSS fix is published independently of network lookup and receives highest source priority. After connectivity is available, a platform-owned background worker performs the network candidate sequence Google Wi-Fi → IP → configured fallback. The first acceptable coordinates are published through the main loop; optional reverse geocoding updates only the place name and is accepted only if the originating source/observation timestamp still matches the selected fix. Network work must not block touch, launcher, clock or app updates. If boot begins offline, network acquisition starts after connectivity recovers, with bounded retries.
 
 The current `LocationService::resolve()` implementation is synchronous. Calling it from the main loop is not an asynchronous design. The worker may execute the existing blocking Wi-Fi/HTTP provider sequence on a low-priority task, but it must communicate through a bounded queue of fixed-size value records. The platform loop alone publishes the shared snapshot; the worker does not draw, touch Weather state or invoke app callbacks. Wi-Fi geolocation scans and the user-facing Wi-Fi scanner must be serialised.
 
 Weather reads the shared snapshot and never resolves location during `WeatherApp::begin()` or `update()`. Maps displays the latest snapshot immediately, then acquires a tracking session only for a mode that needs live movement updates. Applications must not access GNSS UARTs, Wi-Fi scanning APIs or location HTTP endpoints directly.
 
-P1 and P2 are complete; P3 Serial1/provider integration merged through PR #79. P4 adds typed metadata and source/freshness arbitration. The current Wi-Fi/IP worker advertises one-shot capability up to Balanced only after successful initialisation; active tracking remains unavailable until the GNSS provider is connected to demand and lifecycle/power policy. GNSS freshness is five seconds; network-derived coordinates use a one-hour freshness interval. See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
+P1 and P2 are complete; P3 Serial1/provider integration merged through PR #79. P4 metadata and source/freshness arbitration are implemented on PR #80, including exact-fix place-name matching. The 16-stage strict C++11 host workflow passes. The integrated outdoor device run selected GNSS coordinate 53.528735, -2.267590, user-verified within about 2–3 m of ground truth; the Google Wi-Fi candidate was approximately 2.6 m away and was rejected by priority arbitration. GNSS freshness is five seconds; network-derived coordinates use a one-hour freshness interval. P2 tracking-session demand remains disconnected from provider lifecycle/cadence; the receiver remains powered and continuously read because no power-enable line is wired. P4 Arduino Verify and fix-loss/stale-fallback/reacquisition device checks remain. See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
 
 ### 4.4 Other shared services/
 
@@ -345,7 +345,7 @@ The final structure may differ. Do not create empty placeholder modules simply t
 
 The numbered workstreams below follow this execution order:
 
-1. **Implement the GNSS platform provider.** The Whadda WPI430 / u-blox NEO-7M is acquired and hardware-validated on the Waveshare ESP32-S3. The immediate software slice is a platform-neutral NMEA parser and host tests, followed by the P2 demand/tracking contract, ESP32 UART adapter, provider integration and source arbitration. See [GNSS Hardware Validation](docs/GNSS_HARDWARE_VALIDATION.md) and [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
+1. **Close out P4 GNSS validation.** The platform-neutral parser, P2 demand manager and ESP32 Serial1 provider are merged through PRs #77–#79. PR #80 implements typed GGA/GSA metadata, GNSS-over-network priority, freshness-based fallback/reacquisition and exact-fix place-name matching; 16 strict C++11 host stages pass and the integrated outdoor test is user-verified to approximately 2–3 m. Complete P4 Arduino Verify and device fix-loss/fallback/reacquisition checks, then connect P2 tracking demand to provider lifecycle/cadence. See [GNSS Hardware Validation](docs/GNSS_HARDWARE_VALIDATION.md) and [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
 2. **Continue the Raspberry Pi Home Portal and CC1101 boiler gateway as a separate home-domain workstream.** Use the already-owned Raspberry Pi 3B+, official touchscreen and CC1101 module. The existing boiler/thermostat radio system remains the first real device integration; this is not a generic RF-scanning phase.
 3. **Confirm the received NFC module's exact model and revision** before selecting its interface/library and beginning the NFC platform capability. The integrated IR upgrade remains a separate deferred hardware decision.
 4. **Resume Maps after GNSS** and after map-data/routing decisions.
@@ -535,7 +535,7 @@ The user confirmed host runner, Arduino Verify, upload/hash verification and ful
 
 ### Phase 4 — Application Manager, launcher and shared platform services
 
-**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Weather and Remote Control ownership, foreground input dispatch, Weather input ownership, explicit Weather/Remote suspend/resume specialisation, persistent Remote presets/runtime and the user-facing Remote preset editor are merged into `main` (PRs #62–#76). PR #74 completed the preset editor; PR #76 completes the remaining Remote application-domain ownership boundary. The user's final physical regression confirms presets are editable and usable and all Remote UI behaviour works as intended. Phase 5 decoded NEC learning is also complete via PR #75. P2 bounded demand management is merged in PR #78. WPI430 hardware and the NMEA parser are validated/merged; P3 Serial1/provider integration is now underway. P4 Maps remains future work pending GNSS metadata/arbitration and map-data decisions.
+**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Weather and Remote Control ownership, foreground input dispatch, Weather input ownership, explicit Weather/Remote suspend/resume specialisation, persistent Remote presets/runtime and the user-facing Remote preset editor are merged into `main` (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75. P2 bounded demand management and P3 GNSS Serial1 provider are merged (PRs #78–#79). P4 GNSS metadata and source/freshness arbitration are implemented on PR #80; the strict C++11 host workflow passes all 16 stages and the integrated outdoor test matched ground truth to approximately 2–3 m. P4 device regression remains partially outstanding. Maps remains future work pending tracking lifecycle/cadence and map-data decisions.
 
 #### Completed platform/application foundations
 
@@ -546,7 +546,7 @@ The user confirmed host runner, Arduino Verify, upload/hash verification and ful
 - [x] Complete the Weather shared-header/Current Conditions identity/layout cleanup.
 - [x] Implement and validate the P1 platform-owned location snapshot/background one-shot service in PR #67; the 13 reported host suites, Arduino IDE Verify, physical regression and successful-path runtime heap/stack measurements are complete.
 
-PR #66 merged the launcher catalogue into `main` at `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. PR #67 then merged the global location service into `main` at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. The shared location service is a completed platform capability and already includes the Gnss source enum. The WPI430 / NEO-7M hardware is now available and physically validated; parser, GNSS provider, quality metadata and source arbitration are the next software work.
+PR #66 merged the launcher catalogue into `main` at `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. PR #67 then merged the global location service into `main` at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. The shared location service is a completed platform capability. The WPI430 / NEO-7M provider is integrated through PRs #77–#79; PR #80 adds typed quality metadata and source/freshness arbitration. The receiver remains continuously powered/read because no power-enable line is wired; P2 tracking-session demand is not yet connected to provider cadence or power lifecycle.
 
 #### Completed second application — Remote Control (merged PR #68)
 
@@ -620,9 +620,9 @@ The PR #73 runtime was an intermediate composition: the subsequent PR #76 moves 
 #### Location work — retained and paused
 
 - [x] P1 global snapshot and background one-shot lookup from boot; Weather is a read-only snapshot consumer.
-- [x] P2 bounded consumer one-shot demand and tracking-session management — merged through PR #78; live tracking remains unadvertised until provider lifecycle integration is complete.
-- [ ] P3 GNSS provider — WPI430 hardware and the platform-neutral parser are validated/merged; bounded Serial1 adapter/provider integration is the current implementation slice.
-- [ ] P4 Maps app integration — paused pending GNSS hardware; Remote Control, not Maps, is the second registered application. The Map launcher tile remains a placeholder.
+- [x] P2 bounded consumer one-shot demand and tracking-session management — merged through PR #78; session tokens exist, but live tracking remains unavailable until provider lifecycle/cadence integration is complete.
+- [x] P3 GNSS provider — WPI430 UART adapter/provider and shared-snapshot publication merged through PR #79; user-confirmed acquisition-order tests passed.
+- [ ] P4 Maps app integration — deferred until GNSS provider lifecycle/tracking-demand integration and map-data/routing decisions are complete. Remote Control, not Maps, is the second registered application; the Map launcher tile remains a placeholder.
 
 See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md) for the completed P1 contract, measurements and explicitly deferred follow-ups.
 
@@ -743,20 +743,22 @@ This phase establishes the Pi as the **authoritative home control plane and shar
 
 ### Phase 7 — GNSS provider integration
 
-**Status: P3 PROVIDER MERGED; P4 METADATA AND SOURCE/FRESHNESS POLICY UNDER REVIEW**
+**Status: P3 PROVIDER MERGED; P4 METADATA AND SOURCE/FRESHNESS POLICY IMPLEMENTED ON PR #80; DEVICE REGRESSION PARTIALLY OUTSTANDING**
 
 The selected receiver is the Whadda WPI430 using a u-blox NEO-7M. Hardware bring-up is complete on the Waveshare ESP32-S3 Touch LCD 2: 3V3 supply, common ground, receiver TXD to GPIO44 (ESP32 RX), receiver RXD to GPIO43 (ESP32 TX), 9600 baud, 8N1. The receiver has no separately wired power-enable pin, so the provider remains powered and continuously drains its UART stream outside deterministic demo mode. See [GNSS Hardware Validation](docs/GNSS_HARDWARE_VALIDATION.md).
 
 - [x] Acquire the selected WPI430 / NEO-7M module.
 - [x] Verify supply, UART wiring and NMEA output on the Waveshare ESP32-S3.
-- [x] Obtain and record a sustained outdoor autonomous 3D fix; the final coordinate was user-verified within 2–4 metres of ground truth. This is a point validation, not a claim that every captured epoch had that accuracy.
+- [x] Obtain and record a sustained outdoor autonomous 3D fix in the raw-NMEA capture; the final coordinate was user-verified within 2–4 metres of ground truth. A separate integrated-firmware outdoor test on 2026-12-17 reported 53.528735, -2.267590 within approximately 2–3 metres.
 - [x] Complete the platform-neutral NMEA parser and strict C++11 host tests (PR #77).
 - [x] Implement the bounded P2 one-shot request and tracking-session contract (PR #78).
 - [x] Add the bounded Serial1 stream adapter/provider and main-loop publication of coherent RMC/GGA fixes (merged PR #79; user-confirmed Verify/upload and both GNSS-first and Wi-Fi-first runtime acquisition orders).
 - [x] Add typed GGA/GSA snapshot metadata for fix quality/type, satellites used and DOP, preserving separate timestamps and never converting DOP to metre accuracy (current P4 branch).
 - [x] Add source-priority and freshness arbitration: GNSS 5 seconds, network sources one hour; stale GNSS permits Wi-Fi/IP fallback and GNSS reacquisition regains priority (current P4 branch).
 - [ ] Connect live provider capabilities and tracking-session demand to an explicit provider lifecycle/power policy; do not claim tracking before this is implemented.
-- [ ] Run P4 host CI, Arduino Verify and physical fix-loss/recovery, 2D/3D and source-transition regression.
+- [x] Run P4 host CI — all 16 strict C++11 workflow stages passed on the latest PR #80 code head.
+- [x] Integrated outdoor P4 runtime check — GNSS selected and user-verified to approximately 2–3 m of ground truth; Google Wi-Fi candidate was rejected while GNSS remained fresh.
+- [ ] Run Arduino Verify for the P4 head and complete physical fix-loss/stale fallback, 2D/3D transition and GNSS reacquisition regression.
 
 ### Phase 8 — NFC reader/writer application
 
@@ -804,9 +806,9 @@ The A7670E Cat-1 / GNSS HAT has been discussed as a candidate, but cellular inte
 
 ### Deferred — Maps / route-planning application
 
-**Status: NOT STARTED — DEPENDS ON A FUTURE GNSS AND MAP-DATA DECISION**
+**Status: NOT STARTED — GNSS PROVIDER INTEGRATED; TRACKING LIFECYCLE AND MAP-DATA DECISIONS REMAIN**
 
-The strategic direction discussed is an OpenStreetMap-based data foundation with a lightweight custom renderer designed for the small ESP32 display. Maps remains paused while GNSS hardware is pending and until map/routing/geocoding provider, licensing, data-cache, renderer and offline decisions are made.
+The strategic direction discussed is an OpenStreetMap-based data foundation with a lightweight custom renderer designed for the small ESP32 display. The GNSS provider is integrated and the shared snapshot can supply coordinates; live tracking remains unavailable until P2 session demand is connected to provider lifecycle/cadence. Maps remains paused until map/routing/geocoding provider, licensing, data-cache, renderer and offline decisions are made.
 
 Tasks to investigate and implement:
 
@@ -944,7 +946,7 @@ Recheck live repository state, current hardware, target thermostat details and u
 
 ### Completed P1 location coordination — historical implementation record
 
-The P1 work was developed on `phase4/05-platform-location-coordinator` and merged to `main` by PR #67 at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. The earlier sketch-owned Weather resolver was replaced by a platform-owned worker; the main loop publishes a shared latest-known snapshot, and Weather consumes it read-only. The source-order remains Google Wi-Fi positioning → IP geolocation → configured fallback; IP positioning remains coarse, not GNSS.
+The P1 work was developed on `phase4/05-platform-location-coordinator` and merged to `main` by PR #67 at `6b3b04dd5a1dbbac8cf9c299a709a7d449a38ccc`. The earlier sketch-owned Weather resolver was replaced by a platform-owned worker; the main loop publishes a shared latest-known snapshot, and Weather consumes it read-only. The network worker retains the Google Wi-Fi → IP → configured-fallback sequence; a separate GNSS provider now has higher overall source priority through PR #80.
 
 - `LocationSnapshotStore` provides a fixed-size snapshot with validity/status, provenance, optional accuracy, monotonic observation time, optional display name and revision. A failed refresh retains the last-known measured fix.
 - `Esp32LocationLookupWorker` runs the sequential provider workflow on a low-priority core-0 FreeRTOS task with bounded queues and fixed-size messages. Only the platform loop publishes returned records.
@@ -999,8 +1001,8 @@ PR #33 merged at the commit recorded above. Its scope remains limited to shared 
 
 - **Merged branch:** `phase1/09-location-service`, merged into `main` at `fbd87e9b73b4a21e4b2579a7e2d0c15708e410cb`.
 - **Module:** `src/services/LocationService.h` owns Google Wi-Fi positioning, IP geolocation fallback and OpenWeather reverse-geocoding coordination.
-- **Result contract:** `LocationFix` carries latitude, longitude, `Source` (`GoogleWifi`, `IpGeolocation`, `ConfiguredFallback`, with `Gnss` reserved for future work), optional accuracy radius, `observedAtMs` from the monotonic `millis()` clock and a coordinate-validity flag. IP geolocation remains coarse and never claims an accuracy radius.
-- **Composition boundary:** Weather supplies network-connected state, API keys and configured fallback coordinates. LocationService reuses the existing Wi-Fi connection and never starts, stops or reconfigures it. Provider priority remains Google Wi-Fi → IP geolocation → configured coordinates.
+- **Result contract:** `LocationFix` carries latitude, longitude, `Source` (`Gnss`, `GoogleWifi`, `IpGeolocation`, `ConfiguredFallback`), optional accuracy radius, `observedAtMs` from the monotonic `millis()` clock and a coordinate-validity flag. IP geolocation remains coarse and never claims an accuracy radius.
+- **Composition boundary:** Weather supplies network-connected state, API keys and configured fallback coordinates. LocationService reuses the existing Wi-Fi connection and never starts, stops or reconfigures it. Its network-provider order remains Google Wi-Fi → IP geolocation → configured coordinates; overall platform arbitration ranks fresh GNSS above these network candidates.
 - **Preserved Weather behaviour:** existing latitude/longitude and resolved-location state, display-name preference, OpenWeather reporting-station fallback and forecast `locationTimezoneOffset` remain separate and unchanged.
 - **Validation:** the user confirmed the physical provider/fallback and Weather regression passed on the Waveshare ESP32-S3 Touch LCD 2 on 2026-11-02. Arduino IDE Verify completed successfully using the exact recorded FQBN: 1,150,279 bytes program storage (36%), 97,228 bytes global dynamic memory (29%) and 230,452 bytes remaining. The log reused cached sketch/library objects and completed link/image generation; it does not establish a forced clean rebuild. See `docs/PHASE0_REGRESSION_CHECKLIST.md` for the recorded test matrix.
 
@@ -1123,7 +1125,7 @@ When resuming work after a context reset:
 | 4 | Application Manager and shared platform services | Core lifecycle, launcher, P1 location service, Weather/Remote ownership, Remote preset workflow and final Remote app-domain boundary merged through PR #76; later tracking and Maps work remain hardware/data dependent |
 | 5 | IR Remote MVP completion | Complete — PR #75 merged at `07a8730`; host CI, Arduino build/upload and all nine physical acceptance checks passed |
 | 6 | Raspberry Pi Home Portal and CC1101 boiler gateway | Next major workstream — Pi 3B+, official touchscreen and CC1101 already owned; confirm OS imaging and first-boot state |
-| 7 | GNSS provider integration | Deferred — Whadda WPI430 integrated-patch module is the current purchase candidate |
+| 7 | GNSS provider integration | P3 provider merged through PR #79; P4 metadata/source arbitration implemented on PR #80, with further device regression outstanding |
 | 8 | NFC reader/writer application | Deferred — Seeed Grove PN532 is the current purchase candidate |
 | 9 | Integrated IR transceiver hardware upgrade | Deferred — Adafruit ADA5990 is the current purchase candidate |
 
@@ -1483,3 +1485,5 @@ This closes hardware bring-up, not software integration. The platform-neutral NM
 
 
 - **2026-12-17 — Version 5.67:** Recorded merged P3 provider integration (PR #79) and user-confirmed Arduino Verify/upload plus GNSS-first and Wi-Fi-first runtime acquisition tests. Began P4 on phase7/04-gnss-metadata-freshness-arbitration: added typed, separately timestamped GGA/GSA metadata; five-second GNSS and one-hour network coordinate freshness; priority arbitration allowing a lower-priority source only after the current fix is stale; GNSS reacquisition precedence; and source-transition-only diagnostics. Added strict C++11 metadata and arbitration tests. Tracking-session provider lifecycle/power policy remains separate because no power-enable line is wired.
+
+- **2026-12-17 — Version 5.68:** Updated GNSS hardware validation and project handover after the integrated outdoor P4 firmware test. Recorded the user-verified 53.528735, -2.267590 position (approximately 2–3 m from ground truth), GGA/GSA/DOP observations, the close Google Wi-Fi candidate and correct rejection of that lower-priority candidate and its reverse-geocoded place name. Recorded indoor quality variability and one-run worker stack/heap/PSRAM diagnostics without making an indoor accuracy or memory-leak claim. Reconciled README, location coordination, application, connectivity and regression docs with PRs #77–#80. P4 Arduino Verify and fix-loss/stale-fallback/reacquisition device checks remain; P2 tracking-session demand is not yet connected to GNSS lifecycle/cadence.
