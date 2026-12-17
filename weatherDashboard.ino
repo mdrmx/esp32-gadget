@@ -3981,6 +3981,7 @@ void setup() {
   weatherHooks.connectionPending = weatherAppConnectionPendingForApp;
   weatherHooks.isConnected = weatherAppIsConnected;
   weatherHooks.locationSnapshot = &locationSnapshotStore;
+  weatherHooks.locationDemand = &locationDemandManager;
   weatherHooks.locationAcquisitionComplete = weatherAppLocationAcquisitionComplete;
   weatherHooks.fetchCurrentWeather = weatherAppFetchCurrentWeather;
   weatherHooks.fetchForecast = weatherAppFetchForecast;
