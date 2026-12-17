@@ -99,15 +99,17 @@ public:
     float fallbackLatitude,
     float fallbackLongitude,
     const char* googleGeolocationApiKey,
-    const char* openWeatherApiKey
+    const char* openWeatherApiKey,
+    const LocationOptions& options = LocationOptions()
   ) {
-    if (!isReady()) {
+    if (!isReady() || !LocationOptions::isValid(options)) {
       return false;
     }
 
     Request requestRecord = {};
     requestRecord.fallbackLatitude = fallbackLatitude;
     requestRecord.fallbackLongitude = fallbackLongitude;
+    requestRecord.preferredAccuracy = options.preferredAccuracy;
     copyText(
       requestRecord.googleGeolocationApiKey,
       sizeof(requestRecord.googleGeolocationApiKey),
@@ -143,6 +145,7 @@ private:
   struct Request {
     float fallbackLatitude;
     float fallbackLongitude;
+    LocationAccuracyPreference preferredAccuracy;
     char googleGeolocationApiKey[ApiKeyCapacity];
     char openWeatherApiKey[ApiKeyCapacity];
   };
@@ -195,7 +198,8 @@ private:
           true,
           googleKey,
           requestRecord.fallbackLatitude,
-          requestRecord.fallbackLongitude);
+          requestRecord.fallbackLongitude,
+          requestRecord.preferredAccuracy);
 
       Message coordinateMessage = {};
       coordinateMessage.type = MessageType::CoordinatesReady;
