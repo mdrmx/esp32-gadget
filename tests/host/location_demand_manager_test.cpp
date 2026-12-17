@@ -41,14 +41,7 @@ LocationOptions options(
 }
 
 void absentProvidersRejectDemandExplicitly() {
-  LocationDemandManager unavailableManager;
-  CHECK(unavailableManager.requestOneShot(LocationOptions()).status ==
-        LocationDemandManager::RequestStatus::ProviderUnavailable);
-  CHECK(unavailableManager.startTracking(LocationOptions()).status ==
-        LocationDemandManager::SessionStatus::ProviderUnavailable);
-
   LocationDemandManager manager;
-  CHECK(manager.configureProviderCapabilities(networkProvider()));
   const LocationDemandManager::OneShotRequestResult oneShot =
     manager.requestOneShot(LocationOptions());
   const LocationDemandManager::TrackingSessionResult tracking =
@@ -62,12 +55,23 @@ void absentProvidersRejectDemandExplicitly() {
   CHECK(tracking.sessionId == 0);
   CHECK(!manager.hasPendingOneShot());
   CHECK(!manager.hasTrackingDemand());
+}
 
+void providerCapabilitiesAreLockedWhileDemandIsActive() {
+  LocationDemandManager manager;
+  CHECK(manager.configureProviderCapabilities(networkProvider()));
+
+  const LocationDemandManager::OneShotRequestResult request =
+    manager.requestOneShot(LocationOptions());
+  CHECK(request.accepted());
   CHECK(!manager.configureProviderCapabilities(
     LocationDemandManager::ProviderCapabilities()));
-  CHECK(manager.requestOneShot(LocationOptions()).accepted());
-  CHECK(!manager.configureProviderCapabilities(
+
+  CHECK(manager.cancelOneShotRequest(request.requestId));
+  CHECK(manager.configureProviderCapabilities(
     LocationDemandManager::ProviderCapabilities()));
+  CHECK(manager.requestOneShot(LocationOptions()).status ==
+        LocationDemandManager::RequestStatus::ProviderUnavailable);
 }
 
 void oneShotRequestsAreBoundedAndReturnDistinctTokens() {
@@ -298,6 +302,7 @@ void trackingAccuracyLimitIsCheckedSeparately() {
 
 int main() {
   absentProvidersRejectDemandExplicitly();
+  providerCapabilitiesAreLockedWhileDemandIsActive();
   oneShotRequestsAreBoundedAndReturnDistinctTokens();
   oneShotRequestsCoalesceAndNewRequestsWaitForNextBatch();
   rejectedWorkerSubmissionCanRequeueTheSameBatch();
