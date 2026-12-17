@@ -3526,6 +3526,8 @@ void applyPlatformLocationSnapshot(bool logUpdate = true) {
     ? String(snapshot.displayName)
     : String("");
 
+  // Keep serial output useful during continuous GNSS operation: report only
+  // source transitions, not every one-second coordinate update.
   const bool sourceChanged =
     !hasLoggedLocationSource ||
     snapshot.source != lastLoggedLocationSource;
@@ -3533,7 +3535,7 @@ void applyPlatformLocationSnapshot(bool logUpdate = true) {
     hasLoggedLocationSource = true;
     lastLoggedLocationSource = snapshot.source;
     Serial.printf(
-      "[LOCATION] Source transition: %s (revision %lu, valid=%d, %.5f, %.5f)\\n",
+      "[LOCATION] Source transition: %s (revision %lu, valid=%d, %.5f, %.5f)\n",
       LocationService::sourceName(snapshot.source),
       (unsigned long)snapshot.revision,
       snapshot.valid,
@@ -3541,7 +3543,16 @@ void applyPlatformLocationSnapshot(bool logUpdate = true) {
       (double)snapshot.longitude);
     if (snapshot.hasAccuracyRadius) {
       Serial.printf(
-        "[LOCATION] Accuracy radius: abvoid updatePlatformGnss(uint32_t nowMs) {
+        "[LOCATION] Accuracy radius: about %.0f m\n",
+        (double)snapshot.accuracyRadiusMeters);
+    }
+  }
+}
+
+
+// Platform-loop GNSS coordinator. UART reads are bounded and non-blocking;
+// only this loop publishes fixes and receiver metadata into the shared store.
+void updatePlatformGnss(uint32_t nowMs) {
 #if !USE_DEMO_WEATHER_DATA
   gnssProvider.update(nowMs);
 
@@ -3587,7 +3598,7 @@ void applyPlatformLocationSnapshot(bool logUpdate = true) {
 
       if (fixQualityChanged || fixTypeChanged) {
         Serial.printf(
-          "[GNSS] Receiver status: GGA quality=%u, satellites=%u; GSA fix type=%u, satellites=%u.\\n",
+          "[GNSS] Receiver status: GGA quality=%u, satellites=%u; GSA fix type=%u, satellites=%u.\n",
           (unsigned)current.gnss.fixQuality,
           (unsigned)current.gnss.satellitesUsed,
           (unsigned)current.gnss.fixType,
@@ -3596,12 +3607,15 @@ void applyPlatformLocationSnapshot(bool logUpdate = true) {
             current.gnss.hasGsaHdop &&
             current.gnss.hasVdop) {
           Serial.printf(
-            "[GNSS] DOP: PDOP %.2f, HDOP %.2f, VDOP %.2f (not metre accuracy).\\n",
+            "[GNSS] DOP: PDOP %.2f, HDOP %.2f, VDOP %.2f (not metre accuracy).\n",
             (double)current.gnss.pdop,
             (double)current.gnss.gsaHdop,
             (double)current.gnss.vdop);
         }
       }
+
+      // Metadata is useful even when the receiver currently has no coordinate
+      // fix. It increments the shared revision but does not alter coordinates.
       applyPlatformLocationSnapshot(false);
     }
   }
@@ -3640,7 +3654,7 @@ void applyPlatformLocationSnapshot(bool logUpdate = true) {
   if (!gnssFirstFixLogged) {
     gnssFirstFixLogged = true;
     Serial.printf(
-      "[GNSS] First coherent fix: %.6f, %.6f (quality %u; %u satellites).\\n",
+      "[GNSS] First coherent fix: %.6f, %.6f (quality %u; %u satellites).\n",
       fix.latitude,
       fix.longitude,
       (unsigned)fix.fixQuality,
