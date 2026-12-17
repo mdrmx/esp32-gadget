@@ -96,12 +96,31 @@ static bool testWrapSafeTimestampOrdering() {
       "same-source newer timestamp is recognised across millis wrap");
 }
 
+static bool testPlaceNameMustMatchSelectedFix() {
+  const LocationSnapshotStore::Snapshot wifi =
+    makeSnapshot(LocationSnapshotStore::Source::GoogleWifi, 4000);
+
+  return expect(LocationSourceArbitration::matchesSelectedFix(
+      wifi, LocationSnapshotStore::Source::GoogleWifi, 4000),
+      "place name for the selected Wi-Fi fix is accepted") &&
+    expect(!LocationSourceArbitration::matchesSelectedFix(
+      wifi, LocationSnapshotStore::Source::IpGeolocation, 4000),
+      "place name from a rejected IP fix is rejected") &&
+    expect(!LocationSourceArbitration::matchesSelectedFix(
+      wifi, LocationSnapshotStore::Source::GoogleWifi, 3999),
+      "place name from an older Wi-Fi fix is rejected") &&
+    expect(!LocationSourceArbitration::matchesSelectedFix(
+      wifi, LocationSnapshotStore::Source::GoogleWifi, 4001),
+      "place name from a not-yet-selected Wi-Fi fix is rejected");
+}
+
 int main() {
   if (!testFreshGnssBlocksLowerPrioritySources()) return EXIT_FAILURE;
   if (!testStaleGnssAllowsNetworkFallback()) return EXIT_FAILURE;
   if (!testGnssReacquisitionOverridesNetworkFix()) return EXIT_FAILURE;
   if (!testNetworkSourcePriorityAndFallbackRetention()) return EXIT_FAILURE;
   if (!testWrapSafeTimestampOrdering()) return EXIT_FAILURE;
+  if (!testPlaceNameMustMatchSelectedFix()) return EXIT_FAILURE;
 
   printf("LocationSourceArbitration tests passed.\n");
   return EXIT_SUCCESS;
