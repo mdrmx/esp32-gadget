@@ -198,7 +198,7 @@ The evidence, wiring table, antenna observations and capture caveats are recorde
 4. **Implemented on PR #80:** add typed GNSS quality metadata and source-priority/freshness arbitration, including no-fix, stale-candidate and reacquisition policy.
 5. **Remaining:** connect tracking demand to a provider lifecycle/power policy, then run P4 Arduino Verify and physical fix-loss/stale fallback/reacquisition regression before considering this location workstream fully validated.
 
-Maps remains P4 and is not part of this GNSS hardware acceptance.
+Maps remains a separate later application slice and is not part of this GNSS hardware acceptance.
 
 ### Step 1 implementation — platform-neutral NMEA parser
 
