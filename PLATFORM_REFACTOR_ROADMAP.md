@@ -231,7 +231,7 @@ The current `LocationService::resolve()` implementation is synchronous. Calling 
 
 Weather reads the shared snapshot and never resolves location during `WeatherApp::begin()` or `update()`. Maps displays the latest snapshot immediately, then acquires a tracking session only for a mode that needs live movement updates. Applications must not access GNSS UARTs, Wi-Fi scanning APIs or location HTTP endpoints directly.
 
-The first implementation slice is P1 (global snapshot + background one-shot + Weather snapshot consumer). Tracking-session management and a real GNSS provider are separate follow-up slices; no app should be told tracking is active until a provider can honour the request. See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
+P1 (global snapshot + background one-shot + Weather snapshot consumer) is complete. P2's bounded consumer one-shot request queue and tracking-session manager are implemented on branch `phase7/02-location-demand-manager` (pending review). The live composition root advertises the existing Wi-Fi/IP one-shot provider up to balanced accuracy and rejects tracking until a real continuous provider is available. See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
 
 ### 4.4 Other shared services/
 
