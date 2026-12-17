@@ -45,6 +45,7 @@
 #include "src/services/LocationSourceArbitration.h"
 #include "src/services/LocationOptions.h"
 #include "src/services/LocationDemandManager.h"
+#include "src/services/LocationTrackingPublisher.h"
 #include "src/services/LocationAcquisitionPolicy.h"
 #include "src/services/Esp32LocationLookupWorker.h"
 #include "src/services/Esp32GnssProvider.h"
@@ -133,6 +134,9 @@ Esp32GnssProvider gnssProvider(Serial1);
 // Provider capabilities are configured only after the worker successfully
 // starts. Demo mode or worker initialisation failure therefore rejects demand.
 LocationDemandManager locationDemandManager;
+// Tracks a separate session-scoped GNSS sample stream. The shared location
+// snapshot continues receiving every valid fix to preserve freshness.
+LocationTrackingPublisher locationTrackingPublisher;
 Esp32LocationLookupWorker locationLookupWorker;
 LocationAcquisitionPolicy locationAcquisitionPolicy;
 IRTransceiverService irTransceiverService;
@@ -3667,6 +3671,24 @@ void updatePlatformGnss(uint32_t nowMs) {
 #endif
 }
 
+// The shared snapshot remains an always-fresh latest-known position. This
+// separate stream is filtered by the merged active-session options for Maps
+// or another live consumer.
+void updatePlatformTracking(uint32_t nowMs) {
+  LocationOptions effectiveOptions;
+  const bool hasTrackingDemand =
+    locationDemandManager.effectiveTrackingOptions(effectiveOptions);
+  locationTrackingPublisher.update(
+    hasTrackingDemand,
+    effectiveOptions,
+    locationSnapshotStore.snapshot(),
+    nowMs);
+}
+
+const LocationTrackingPublisher& platformLocationTrackingPublisher() {
+  return locationTrackingPublisher;
+}
+
 // Platform-loop coordinator: accept worker messages, publish them to the
 // shared snapshot, then start acquisition only when Wi-Fi and the scan resource
 // are available. This runs whether the launcher or an app is visible.
@@ -4201,23 +4223,36 @@ void setup() {
     Serial.println("Application launcher failed to open.");
     while (true) delay(1000);
   }
+bool locationWorkerReady = false;
 #if !USE_DEMO_WEATHER_DATA
-  if (!locationLookupWorker.begin(locationService)) {
+  locationWorkerReady = locationLookupWorker.begin(locationService);
+  if (!locationWorkerReady) {
     Serial.println("[LOCATION] Background worker initialisation failed; using configured fallback.");
   } else {
-    const LocationDemandManager::ProviderCapabilities capabilities(
-      true,
-      LocationAccuracyPreference::Balanced,
-      false,
-      LocationAccuracyPreference::LowPower);
-    if (!locationDemandManager.configureProviderCapabilities(capabilities)) {
-      Serial.println(
-        "[LOCATION] Could not configure provider demand capabilities.");
-    }
     Serial.println("[LOCATION] Background worker ready.");
     reportHeapSummary("after location worker creation");
   }
 #endif
+
+  // The network worker services consumer one-shot requests. The already
+  // configured GNSS UART provider independently supports live tracking
+  // sessions, but it remains powered and continuously read because the
+  // validated WPI430 wiring has no power-enable line.
+  const LocationDemandManager::ProviderCapabilities capabilities(
+    locationWorkerReady,
+    LocationAccuracyPreference::Balanced,
+    gnssProvider.isReady(),
+    LocationAccuracyPreference::Balanced);
+  if (!locationDemandManager.configureProviderCapabilities(capabilities)) {
+    Serial.println(
+      "[LOCATION] Could not configure provider demand capabilities.");
+  } else {
+    Serial.printf(
+      "[LOCATION] Demand providers: one-shot=%d, GNSS tracking=%d.\n",
+      capabilities.oneShotAvailable,
+      capabilities.trackingAvailable);
+  }
+
   startWiFiConnection(millis());
 }
 
@@ -4241,6 +4276,7 @@ void loop() {
   pollTouch();
   updatePlatformGnss(nowMs);
   updatePlatformLocation(nowMs);
+  updatePlatformTracking(nowMs);
 
   // One-shot NEC capture is a platform service. Advance its bounded deadline
   // even while a Wi-Fi overlay owns the display or no app is foregrounded.
