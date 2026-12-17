@@ -3722,7 +3722,7 @@ void updatePlatformLocation(uint32_t nowMs) {
             applyPlatformLocationSnapshot();
           } else {
             Serial.printf(
-              "[LOCATION] Ignored place name for no-longer-selected %s fix.\\n",
+              "[LOCATION] Ignored place name for no-longer-selected %s fix.\n",
               LocationService::sourceName(message.fix.source));
           }
           break;
