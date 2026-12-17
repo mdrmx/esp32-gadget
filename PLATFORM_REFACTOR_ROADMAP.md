@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.68  
+**Version:** 5.69  
 **Last reviewed:** 2026-12-17  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 remains in progress for broader module-structure and memory-baseline follow-ups. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, global P1 location coordination, Weather/Remote ownership, input dispatch, lifecycle policies and Remote preset workflow are merged (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75. GNSS hardware, NMEA parsing, P2 demand management and the P3 Serial1 provider are merged (PRs #77–#79). P4 metadata, source/freshness arbitration and exact-fix place-name protection are implemented on PR #80; all 16 strict C++11 host workflow stages pass. The user-confirmed integrated outdoor runtime test matched the selected GNSS coordinate to approximately 2–3 m of ground truth. P4 Arduino Verify and fix-loss/fallback/reacquisition device tests remain. Tracking-session lifecycle/power control and Maps remain future work. The Home Portal / CC1101 boiler gateway remains separate; NFC model confirmation, integrated IR upgrade, cellular and broad RF/audio exploration remain later work.
+**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 remains in progress for broader module-structure and memory-baseline follow-ups. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, global P1 location coordination, Weather/Remote ownership, input dispatch, lifecycle policies and Remote preset workflow are merged (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75. GNSS hardware, NMEA parsing, P2 demand management, P3 Serial1 provider and P4 metadata/source arbitration are merged (PRs #77–#80). P5 tracking-demand integration is implemented on `phase7/05-gnss-tracking-demand-integration`: P2 sessions now control a separate interval/movement-filtered GNSS sample stream while UART ingestion and the shared latest-known snapshot stay continuous. Host CI and device validation for P5 remain pending. P4 Arduino Verify and fix-loss/fallback/reacquisition device tests also remain. The WPI430 has no wired power-enable line, so tracking sessions do not power-cycle the receiver. Maps remains future work pending tracking-stream validation and map-data decisions. The Home Portal / CC1101 boiler gateway remains separate; NFC model confirmation, integrated IR upgrade, cellular and broad RF/audio exploration remain later work.
 
 ---
 
@@ -231,7 +231,7 @@ The current `LocationService::resolve()` implementation is synchronous. Calling 
 
 Weather reads the shared snapshot and never resolves location during `WeatherApp::begin()` or `update()`. Maps displays the latest snapshot immediately, then acquires a tracking session only for a mode that needs live movement updates. Applications must not access GNSS UARTs, Wi-Fi scanning APIs or location HTTP endpoints directly.
 
-P1 and P2 are complete; P3 Serial1/provider integration merged through PR #79. P4 metadata and source/freshness arbitration are implemented on PR #80, including exact-fix place-name matching. The 16-stage strict C++11 host workflow passes. The integrated outdoor device run selected GNSS coordinate 53.528735, -2.267590, user-verified within about 2–3 m of ground truth; the Google Wi-Fi candidate was approximately 2.6 m away and was rejected by priority arbitration. GNSS freshness is five seconds; network-derived coordinates use a one-hour freshness interval. P2 tracking-session demand remains disconnected from provider lifecycle/cadence; the receiver remains powered and continuously read because no power-enable line is wired. P4 Arduino Verify and fix-loss/stale-fallback/reacquisition device checks remain. See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
+P1 and P2 are complete; P3 Serial1/provider integration merged through PR #79. P4 metadata and source/freshness arbitration are merged through PR #80. P5 connects P2 tracking-session demand to a separate filtered GNSS sample stream; the shared snapshot and Serial1 ingestion remain continuous. The P5 implementation is under review; host CI and device validation are pending. GNSS freshness is five seconds; network-derived coordinates use a one-hour freshness interval. The WPI430 remains continuously powered/read because no power-enable line is wired. P4 Arduino Verify and fix-loss/stale-fallback/reacquisition device checks also remain. See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
 
 ### 4.4 Other shared services/
 
@@ -535,7 +535,7 @@ The user confirmed host runner, Arduino Verify, upload/hash verification and ful
 
 ### Phase 4 — Application Manager, launcher and shared platform services
 
-**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Weather and Remote Control ownership, foreground input dispatch, Weather input ownership, explicit Weather/Remote suspend/resume specialisation, persistent Remote presets/runtime and the user-facing Remote preset editor are merged into `main` (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75. P2 bounded demand management and P3 GNSS Serial1 provider are merged (PRs #78–#79). P4 GNSS metadata and source/freshness arbitration are implemented on PR #80; the strict C++11 host workflow passes all 16 stages and the integrated outdoor test matched ground truth to approximately 2–3 m. P4 device regression remains partially outstanding. Maps remains future work pending tracking lifecycle/cadence and map-data decisions.
+**Status: Phase 4 lifecycle/launcher, P1 global location snapshot/background one-shot, Weather and Remote Control ownership, foreground input dispatch, Weather input ownership, explicit Weather/Remote suspend/resume specialisation, persistent Remote presets/runtime and the user-facing Remote preset editor are merged into `main` (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75. P2 bounded demand management and P3 GNSS Serial1 provider are merged (PRs #78–#79); P4 GNSS metadata/source arbitration is merged in PR #80. P5 tracking-demand integration is implemented on `phase7/05-gnss-tracking-demand-integration`, connecting session options to a separate filtered GNSS sample stream. Host CI and device validation remain pending. Maps follows tracking-stream validation and map-data decisions.
 
 #### Completed platform/application foundations
 
@@ -743,7 +743,7 @@ This phase establishes the Pi as the **authoritative home control plane and shar
 
 ### Phase 7 — GNSS provider integration
 
-**Status: P3 PROVIDER MERGED; P4 METADATA AND SOURCE/FRESHNESS POLICY IMPLEMENTED ON PR #80; DEVICE REGRESSION PARTIALLY OUTSTANDING**
+**Status: P3 PROVIDER, P4 SOURCE/METADATA POLICY MERGED; P5 TRACKING-DEMAND INTEGRATION IMPLEMENTED ON FEATURE BRANCH**
 
 The selected receiver is the Whadda WPI430 using a u-blox NEO-7M. Hardware bring-up is complete on the Waveshare ESP32-S3 Touch LCD 2: 3V3 supply, common ground, receiver TXD to GPIO44 (ESP32 RX), receiver RXD to GPIO43 (ESP32 TX), 9600 baud, 8N1. The receiver has no separately wired power-enable pin, so the provider remains powered and continuously drains its UART stream outside deterministic demo mode. See [GNSS Hardware Validation](docs/GNSS_HARDWARE_VALIDATION.md).
 
@@ -755,10 +755,11 @@ The selected receiver is the Whadda WPI430 using a u-blox NEO-7M. Hardware bring
 - [x] Add the bounded Serial1 stream adapter/provider and main-loop publication of coherent RMC/GGA fixes (merged PR #79; user-confirmed Verify/upload and both GNSS-first and Wi-Fi-first runtime acquisition orders).
 - [x] Add typed GGA/GSA snapshot metadata for fix quality/type, satellites used and DOP, preserving separate timestamps and never converting DOP to metre accuracy (current P4 branch).
 - [x] Add source-priority and freshness arbitration: GNSS 5 seconds, network sources one hour; stale GNSS permits Wi-Fi/IP fallback and GNSS reacquisition regains priority (current P4 branch).
-- [ ] Connect live provider capabilities and tracking-session demand to an explicit provider lifecycle/power policy; do not claim tracking before this is implemented.
+- [x] Connect GNSS tracking capability and P2 session demand to a separate interval/movement-filtered sample stream; keep UART draining and the shared latest-known snapshot continuous (P5 implementation branch).
+- [ ] Run P5 host CI and device session start/stop, cadence, movement-threshold and stale-fix checks.
 - [x] Run P4 host CI — all 16 strict C++11 workflow stages passed on the latest PR #80 code head.
 - [x] Integrated outdoor P4 runtime check — GNSS selected and user-verified to approximately 2–3 m of ground truth; Google Wi-Fi candidate was rejected while GNSS remained fresh.
-- [ ] Run Arduino Verify for the P4 head and complete physical fix-loss/stale fallback, 2D/3D transition and GNSS reacquisition regression.
+- [ ] Run Arduino Verify and complete physical P4 fix-loss/stale fallback, 2D/3D transition and GNSS reacquisition regression.
 
 ### Phase 8 — NFC reader/writer application
 
@@ -806,9 +807,9 @@ The A7670E Cat-1 / GNSS HAT has been discussed as a candidate, but cellular inte
 
 ### Deferred — Maps / route-planning application
 
-**Status: NOT STARTED — GNSS PROVIDER INTEGRATED; TRACKING LIFECYCLE AND MAP-DATA DECISIONS REMAIN**
+**Status: NOT STARTED — GNSS PROVIDER AND TRACKING SAMPLE STREAM IMPLEMENTED; DEVICE VALIDATION AND MAP-DATA DECISIONS REMAIN**
 
-The strategic direction discussed is an OpenStreetMap-based data foundation with a lightweight custom renderer designed for the small ESP32 display. The GNSS provider is integrated and the shared snapshot can supply coordinates; live tracking remains unavailable until P2 session demand is connected to provider lifecycle/cadence. Maps remains paused until map/routing/geocoding provider, licensing, data-cache, renderer and offline decisions are made.
+The strategic direction discussed is an OpenStreetMap-based data foundation with a lightweight custom renderer designed for the small ESP32 display. The GNSS provider and P5 tracking sample stream are implemented; Maps can consume the shared latest-known snapshot and session-scoped GNSS samples. Validate the stream on device and decide map/routing/geocoding provider, licensing, data-cache, renderer and offline behaviour before starting the application.
 
 Tasks to investigate and implement:
 
@@ -1125,7 +1126,7 @@ When resuming work after a context reset:
 | 4 | Application Manager and shared platform services | Core lifecycle, launcher, P1 location service, Weather/Remote ownership, Remote preset workflow and final Remote app-domain boundary merged through PR #76; later tracking and Maps work remain hardware/data dependent |
 | 5 | IR Remote MVP completion | Complete — PR #75 merged at `07a8730`; host CI, Arduino build/upload and all nine physical acceptance checks passed |
 | 6 | Raspberry Pi Home Portal and CC1101 boiler gateway | Next major workstream — Pi 3B+, official touchscreen and CC1101 already owned; confirm OS imaging and first-boot state |
-| 7 | GNSS provider integration | P3 provider merged through PR #79; P4 metadata/source arbitration implemented on PR #80, with further device regression outstanding |
+| 7 | GNSS provider integration | P3 provider and P4 source policy merged through PRs #79–#80; P5 demand-filtered tracking stream implemented on feature branch, with CI/device validation pending |
 | 8 | NFC reader/writer application | Deferred — Seeed Grove PN532 is the current purchase candidate |
 | 9 | Integrated IR transceiver hardware upgrade | Deferred — Adafruit ADA5990 is the current purchase candidate |
 
@@ -1487,3 +1488,5 @@ This closes hardware bring-up, not software integration. The platform-neutral NM
 - **2026-12-17 — Version 5.67:** Recorded merged P3 provider integration (PR #79) and user-confirmed Arduino Verify/upload plus GNSS-first and Wi-Fi-first runtime acquisition tests. Began P4 on phase7/04-gnss-metadata-freshness-arbitration: added typed, separately timestamped GGA/GSA metadata; five-second GNSS and one-hour network coordinate freshness; priority arbitration allowing a lower-priority source only after the current fix is stale; GNSS reacquisition precedence; and source-transition-only diagnostics. Added strict C++11 metadata and arbitration tests. Tracking-session provider lifecycle/power policy remains separate because no power-enable line is wired.
 
 - **2026-12-17 — Version 5.68:** Updated GNSS hardware validation and project handover after the integrated outdoor P4 firmware test. Recorded the user-verified 53.528735, -2.267590 position (approximately 2–3 m from ground truth), GGA/GSA/DOP observations, the close Google Wi-Fi candidate and correct rejection of that lower-priority candidate and its reverse-geocoded place name. Recorded indoor quality variability and one-run worker stack/heap/PSRAM diagnostics without making an indoor accuracy or memory-leak claim. Reconciled README, location coordination, application, connectivity and regression docs with PRs #77–#80. P4 Arduino Verify and fix-loss/stale-fallback/reacquisition device checks remain; P2 tracking-session demand is not yet connected to GNSS lifecycle/cadence.
+
+- **2026-12-17 — Version 5.69:** Implemented the next GNSS platform slice on `phase7/05-gnss-tracking-demand-integration`. The P2 demand manager's tracking capability is now configured from the live Serial1 provider. Added `LocationTrackingPublisher`, a separate GNSS-only sample stream that applies the merged active-session update interval and minimum movement threshold; first fresh fix is emitted immediately, and the final session release clears/deactivates the stream. The global location snapshot continues receiving every valid GNSS fix and the UART is continuously drained because the WPI430 has no wired power-enable line. Added strict C++11 host coverage and a new CI stage; P5 host CI and device validation are pending. Updated README, location architecture, GNSS validation and regression handover. P4 Arduino Verify and physical fix-loss/fallback/reacquisition checks remain outstanding.
