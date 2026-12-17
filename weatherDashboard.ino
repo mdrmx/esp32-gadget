@@ -3682,7 +3682,8 @@ void updatePlatformTracking(uint32_t nowMs) {
     hasTrackingDemand,
     effectiveOptions,
     locationSnapshotStore.snapshot(),
-    nowMs);
+    nowMs,
+    locationDemandManager.trackingGeneration());
 }
 
 const LocationTrackingPublisher& platformLocationTrackingPublisher() {
