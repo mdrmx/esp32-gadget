@@ -4,6 +4,8 @@
 
 // Provider-neutral acquisition preferences shared by the platform demand
 // manager and its provider adapters. All values are bounded and fixed-size.
+// preferredAccuracy applies to one-shot requests; updateIntervalMs and
+// minimumMovementMeters describe the cadence of ongoing tracking sessions.
 enum class LocationAccuracyPreference : uint8_t {
   LowPower = 0,
   Balanced,
