@@ -42,6 +42,7 @@
 #include "src/services/Esp32WiFiGeolocationScanBackend.h"
 #include "src/services/LocationService.h"
 #include "src/services/LocationSnapshot.h"
+#include "src/services/LocationSourceArbitration.h"
 #include "src/services/LocationOptions.h"
 #include "src/services/LocationDemandManager.h"
 #include "src/services/LocationAcquisitionPolicy.h"
@@ -145,6 +146,9 @@ Esp32RemoteControlApp remoteControlApp(
 bool locationLookupInProgress = false;
 uint32_t appliedLocationSnapshotRevision = 0;
 bool gnssFirstFixLogged = false;
+bool hasLoggedLocationSource = false;
+LocationSnapshotStore::Source lastLoggedLocationSource =
+  LocationSnapshotStore::Source::ConfiguredFallback;
 
 // Shared-header redraw cache and cadence are platform presentation state.
 String lastHeaderClock = "";
@@ -3522,11 +3526,18 @@ void applyPlatformLocationSnapshot(bool logUpdate = true) {
     ? String(snapshot.displayName)
     : String("");
 
-  if (logUpdate) {
+  // Keep serial output useful during continuous GNSS operation: report only
+  // source transitions, not every one-second coordinate update.
+  const bool sourceChanged =
+    !hasLoggedLocationSource ||
+    snapshot.source != lastLoggedLocationSource;
+  if (logUpdate && sourceChanged) {
+    hasLoggedLocationSource = true;
+    lastLoggedLocationSource = snapshot.source;
     Serial.printf(
-      "[LOCATION] Snapshot revision %lu: %s (valid=%d, %.5f, %.5f)\n",
-      (unsigned long)snapshot.revision,
+      "[LOCATION] Source transition: %s (revision %lu, valid=%d, %.5f, %.5f)\n",
       LocationService::sourceName(snapshot.source),
+      (unsigned long)snapshot.revision,
       snapshot.valid,
       (double)snapshot.latitude,
       (double)snapshot.longitude);
@@ -3540,14 +3551,88 @@ void applyPlatformLocationSnapshot(bool logUpdate = true) {
 
 
 // Platform-loop GNSS coordinator. UART reads are bounded and non-blocking;
-// only this loop publishes fixes into the shared location snapshot.
+// only this loop publishes fixes and receiver metadata into the shared store.
 void updatePlatformGnss(uint32_t nowMs) {
 #if !USE_DEMO_WEATHER_DATA
   gnssProvider.update(nowMs);
 
+  // GGA and GSA do not share a UTC epoch. Publish their latest receiver-status
+  // records with separate monotonic observation times.
+  Esp32GnssProvider::ReceiverStatus receiverStatus = {};
+  if (gnssProvider.takeReceiverStatus(receiverStatus)) {
+    LocationSnapshotStore::GnssMetadata metadata = {};
+    if (receiverStatus.hasGga) {
+      metadata.hasGgaStatus = true;
+      metadata.fixQuality = receiverStatus.gga.fixQuality;
+      metadata.satellitesUsed = receiverStatus.gga.satellitesUsed;
+      metadata.hasGgaHdop = receiverStatus.gga.hasHdop;
+      metadata.ggaHdop = static_cast<float>(receiverStatus.gga.hdop);
+      metadata.ggaObservedAtMs = receiverStatus.ggaObservedAtMs;
+    }
+    if (receiverStatus.hasGsa) {
+      metadata.hasGsaStatus = true;
+      metadata.fixType = receiverStatus.gsa.fixType;
+      metadata.gsaSatelliteCount = receiverStatus.gsa.satelliteCount;
+      metadata.hasPdop = receiverStatus.gsa.hasPdop;
+      metadata.pdop = static_cast<float>(receiverStatus.gsa.pdop);
+      metadata.hasGsaHdop = receiverStatus.gsa.hasHdop;
+      metadata.gsaHdop = static_cast<float>(receiverStatus.gsa.hdop);
+      metadata.hasVdop = receiverStatus.gsa.hasVdop;
+      metadata.vdop = static_cast<float>(receiverStatus.gsa.vdop);
+      metadata.gsaObservedAtMs = receiverStatus.gsaObservedAtMs;
+    }
+
+    const LocationSnapshotStore::Snapshot previous =
+      locationSnapshotStore.snapshot();
+    if (locationSnapshotStore.publishGnssMetadata(metadata)) {
+      const LocationSnapshotStore::Snapshot current =
+        locationSnapshotStore.snapshot();
+      const bool fixQualityChanged =
+        current.gnss.hasGgaStatus &&
+        (!previous.gnss.hasGgaStatus ||
+         current.gnss.fixQuality != previous.gnss.fixQuality);
+      const bool fixTypeChanged =
+        current.gnss.hasGsaStatus &&
+        (!previous.gnss.hasGsaStatus ||
+         current.gnss.fixType != previous.gnss.fixType);
+
+      if (fixQualityChanged || fixTypeChanged) {
+        Serial.printf(
+          "[GNSS] Receiver status: GGA quality=%u, satellites=%u; GSA fix type=%u, satellites=%u.\n",
+          (unsigned)current.gnss.fixQuality,
+          (unsigned)current.gnss.satellitesUsed,
+          (unsigned)current.gnss.fixType,
+          (unsigned)current.gnss.gsaSatelliteCount);
+        if (current.gnss.hasPdop &&
+            current.gnss.hasGsaHdop &&
+            current.gnss.hasVdop) {
+          Serial.printf(
+            "[GNSS] DOP: PDOP %.2f, HDOP %.2f, VDOP %.2f (not metre accuracy).\n",
+            (double)current.gnss.pdop,
+            (double)current.gnss.gsaHdop,
+            (double)current.gnss.vdop);
+        }
+      }
+
+      // Metadata is useful even when the receiver currently has no coordinate
+      // fix. It increments the shared revision but does not alter coordinates.
+      applyPlatformLocationSnapshot(false);
+    }
+  }
+
   gnss::Fix fix = {};
   uint32_t observedAtMs = 0;
   if (!gnssProvider.takeFix(fix, observedAtMs)) {
+    return;
+  }
+
+  const LocationSnapshotStore::Snapshot current =
+    locationSnapshotStore.snapshot();
+  if (!LocationSourceArbitration::shouldAccept(
+        current,
+        LocationSnapshotStore::Source::Gnss,
+        observedAtMs,
+        nowMs)) {
     return;
   }
 
@@ -3564,7 +3649,7 @@ void updatePlatformGnss(uint32_t nowMs) {
   // A place name belongs to a particular coordinate source/fix. Do not retain
   // a reverse-geocoded city from a previous Wi-Fi/IP snapshot after GNSS wins.
   locationSnapshotStore.publishDisplayName("");
-  applyPlatformLocationSnapshot(false);
+  applyPlatformLocationSnapshot();
 
   if (!gnssFirstFixLogged) {
     gnssFirstFixLogged = true;
@@ -3593,17 +3678,11 @@ void updatePlatformLocation(uint32_t nowMs) {
         case Esp32LocationLookupWorker::MessageType::CoordinatesReady: {
           const LocationSnapshotStore::Snapshot currentSnapshot =
             locationSnapshotStore.snapshot();
-          const bool gnssAlreadyPreferred =
-            currentSnapshot.valid &&
-            currentSnapshot.source == LocationSnapshotStore::Source::Gnss;
-
-          // GNSS is the higher-priority measured source. A delayed Wi-Fi/IP
-          // completion must not replace a fix that the UART provider has
-          // already published. Full stale-fix arbitration is a later slice.
-          if (!gnssAlreadyPreferred &&
-              (message.fix.source !=
-                 LocationSnapshotStore::Source::ConfiguredFallback ||
-               !locationSnapshotStore.hasMeasuredFix())) {
+          if (LocationSourceArbitration::shouldAccept(
+                currentSnapshot,
+                message.fix.source,
+                message.fix.observedAtMs,
+                nowMs)) {
             locationSnapshotStore.publishFix(
               message.fix.latitude,
               message.fix.longitude,
@@ -3614,6 +3693,11 @@ void updatePlatformLocation(uint32_t nowMs) {
             // An IP-provider city is immediately useful. An empty value clears
             // a name belonging to the replaced coordinate fix.
             locationSnapshotStore.publishDisplayName(message.displayName);
+          } else {
+            Serial.printf(
+              "[LOCATION] Rejected %s candidate; %s snapshot remains preferred (priority/freshness).\n",
+              LocationService::sourceName(message.fix.source),
+              LocationService::sourceName(currentSnapshot.source));
           }
           // Publish the copyable snapshot before releasing the worker to do
           // optional reverse geocoding. Other apps can read the fix this loop.
@@ -3625,8 +3709,22 @@ void updatePlatformLocation(uint32_t nowMs) {
         case Esp32LocationLookupWorker::MessageType::PlaceNameReady: {
           const LocationSnapshotStore::Snapshot currentSnapshot =
             locationSnapshotStore.snapshot();
-          if (currentSnapshot.source != LocationSnapshotStore::Source::Gnss) {
+          // A reverse-geocoded name is valid only for the exact fix accepted
+          // from this worker. Reject names for discarded IP candidates and
+          // names that arrive after a newer source/fix has taken over.
+          const bool nameMatchesSelectedFix =
+            message.fix.valid &&
+            LocationSourceArbitration::matchesSelectedFix(
+              currentSnapshot,
+              message.fix.source,
+              message.fix.observedAtMs);
+          if (nameMatchesSelectedFix) {
             locationSnapshotStore.publishDisplayName(message.displayName);
+            applyPlatformLocationSnapshot();
+          } else {
+            Serial.printf(
+              "[LOCATION] Ignored place name for no-longer-selected %s fix.\n",
+              LocationService::sourceName(message.fix.source));
           }
           break;
         }
@@ -3663,10 +3761,11 @@ void updatePlatformLocation(uint32_t nowMs) {
     applicationManager.activeApplication() != nullptr;
   policyInput.lastAttemptFailed = locationSnapshotStore.lastAttemptFailed();
   policyInput.hasMeasuredFix = locationSnapshotStore.hasMeasuredFix();
+  const LocationSnapshotStore::Snapshot currentSnapshot =
+    locationSnapshotStore.snapshot();
   policyInput.measuredFixStale =
     policyInput.hasMeasuredFix &&
-    locationSnapshotStore.isStale(
-      nowMs, LocationAcquisitionPolicy::RefreshIntervalMs);
+    LocationSourceArbitration::isStale(currentSnapshot, nowMs);
 
   const LocationAcquisitionPolicy::Decision decision =
     locationAcquisitionPolicy.evaluate(policyInput);

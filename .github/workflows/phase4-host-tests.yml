@@ -12,6 +12,7 @@ on:
       - ".github/workflows/phase4-host-tests.yml"
   push:
     branches:
+      - "phase7/04-gnss-metadata-freshness-arbitration"
       - "phase4/06-active-application-input-dispatch"
       - "phase4/07-weather-input-controller"
       - "phase4/08-app-lifecycle-specialisation"
@@ -55,6 +56,15 @@ jobs:
 
       - name: GNSS NMEA stream buffer
         run: sh scripts/test-gnss-nmea-stream-buffer.sh
+
+      - name: ESP32 GNSS provider adapter
+        run: sh scripts/test-esp32-gnss-provider.sh
+
+      - name: Location snapshot and GNSS metadata
+        run: sh scripts/test-location-snapshot.sh
+
+      - name: Location source arbitration
+        run: sh scripts/test-location-source-arbitration.sh
 
       - name: Location demand manager
         run: sh scripts/test-location-demand-manager.sh

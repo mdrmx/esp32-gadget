@@ -11,6 +11,17 @@
 // LocationSnapshotStore published by the platform composition root.
 class Esp32GnssProvider {
 public:
+  // GGA and GSA do not share a UTC epoch. Keep their latest receiver-status
+  // records and monotonic observation times separate from the coordinate fix.
+  struct ReceiverStatus {
+    bool hasGga;
+    gnss::GgaData gga;
+    uint32_t ggaObservedAtMs;
+    bool hasGsa;
+    gnss::GsaData gsa;
+    uint32_t gsaObservedAtMs;
+  };
+
   enum {
     BaudRate = 9600,
     RxPin = 44,
@@ -26,6 +37,8 @@ public:
         hasPendingFix_(false),
         pendingFix_{},
         pendingObservedAtMs_(0),
+        latestReceiverStatus_{},
+        hasPendingReceiverStatus_(false),
         sentencesParsed_(0),
         unsupportedSentences_(0),
         invalidSentences_(0),
@@ -44,6 +57,8 @@ public:
 
     streamBuffer_.reset();
     fixAssembler_.reset();
+    latestReceiverStatus_ = ReceiverStatus{};
+    hasPendingReceiverStatus_ = false;
     serial_.begin(BaudRate, SERIAL_8N1, RxPin, TxPin);
     ready_ = true;
   }
@@ -102,6 +117,23 @@ public:
     return true;
   }
 
+  // Return the newest receiver-status records once. GGA/GSA updates that
+  // arrive within one bounded UART drain are coalesced; each record retains
+  // its own observation time because GSA has no UTC timestamp.
+  bool takeReceiverStatus(ReceiverStatus& output) {
+    if (!hasPendingReceiverStatus_) {
+      return false;
+    }
+    output = latestReceiverStatus_;
+    // These flags describe records that have arrived since the last take.
+    // Keep the values cached, but do not replay an old GGA record when only a
+    // new GSA arrives (or vice versa).
+    latestReceiverStatus_.hasGga = false;
+    latestReceiverStatus_.hasGsa = false;
+    hasPendingReceiverStatus_ = false;
+    return true;
+  }
+
   bool isReady() const {
     return ready_;
   }
@@ -138,6 +170,8 @@ private:
   bool hasPendingFix_;
   gnss::Fix pendingFix_;
   uint32_t pendingObservedAtMs_;
+  ReceiverStatus latestReceiverStatus_;
+  bool hasPendingReceiverStatus_;
   uint32_t sentencesParsed_;
   uint32_t unsupportedSentences_;
   uint32_t invalidSentences_;
@@ -162,6 +196,19 @@ private:
     }
 
     ++sentencesParsed_;
+
+    if (sentence.type == gnss::SentenceType::Gga) {
+      latestReceiverStatus_.hasGga = true;
+      latestReceiverStatus_.gga = sentence.gga;
+      latestReceiverStatus_.ggaObservedAtMs = nowMs;
+      hasPendingReceiverStatus_ = true;
+    } else if (sentence.type == gnss::SentenceType::Gsa) {
+      latestReceiverStatus_.hasGsa = true;
+      latestReceiverStatus_.gsa = sentence.gsa;
+      latestReceiverStatus_.gsaObservedAtMs = nowMs;
+      hasPendingReceiverStatus_ = true;
+    }
+
     gnss::Fix fix = {};
     if (!fixAssembler_.consume(sentence, fix)) {
       return;

@@ -228,6 +228,9 @@ private:
             resolvedName.length() > 0) {
           Message nameMessage = {};
           nameMessage.type = MessageType::PlaceNameReady;
+          // Keep reverse-geocoded text tied to the exact coordinate result
+          // that produced it; the platform may reject that result meanwhile.
+          nameMessage.fix = result.fix;
           copyText(
             nameMessage.displayName,
             sizeof(nameMessage.displayName),

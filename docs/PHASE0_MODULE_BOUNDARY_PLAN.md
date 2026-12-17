@@ -112,17 +112,17 @@ Certificate validation is a separate security decision. Do not carry `setInsecur
 A future location-fix value should contain at least:
 
 - Latitude and longitude.
-- Provider/source (Google Wi-Fi, IP geolocation, configured fallback, future GNSS).
+- Provider/source (GNSS, Google Wi-Fi, IP geolocation, configured fallback).
 - Accuracy radius when the provider supplies one.
 - Observation/update timestamp.
 - A validity indicator.
 
-IP geolocation must remain marked as coarse; it must not be represented as equivalent to a Wi-Fi or future GNSS fix. Weather and Maps consume the same location value and do not call provider endpoints directly.
+IP geolocation must remain marked as coarse; it must not be represented as equivalent to Google Wi-Fi or GNSS. Weather and Maps consume the same location value and do not call provider endpoints directly.
 
 **PR #35 — LocationService first slice (merged after physical regression):** `src/services/LocationService.h` owns the existing Google Wi-Fi request, public-IP fallback and OpenWeather reverse-geocoding coordination. It returns a `LocationFix` containing latitude, longitude, source (`GoogleWifi`, `IpGeolocation`, `ConfiguredFallback`; `Gnss` is reserved), optional accuracy radius, monotonic observation time in milliseconds since boot and a coordinate-validity flag. Only Google's supplied radius is reported as accuracy; IP geolocation remains coarse and has no claimed radius. The existing provider order remains Google Wi-Fi → IP → configured coordinates.
 
 Weather supplies the current Wi-Fi-connected state, API keys and configured fallback coordinates. The service reuses the existing Wi-Fi connection and does not manage association. Weather copies the returned fix into the existing coordinate/display state so weather requests, header naming, the OpenWeather reporting-station fallback and forecast timezone handling retain their existing behaviour.
-**PR #57 — Google Wi-Fi scan capability (open):** the feature branch adds `WiFiGeolocationScanner.h` and `Esp32WiFiGeolocationScanBackend.h`. The neutral scanner owns globally administered unicast BSSID eligibility, reserved/zero-address filtering, RSSI bounds, BSSID deduplication, descending signal-strength ordering and the strongest-15 cap. The ESP32 backend owns the existing passive synchronous scan, BSSID/RSSI/channel reads and driver scan-buffer cleanup. The sketch injects the scanner into `LocationService`; the service no longer includes `WiFi.h` or calls Wi-Fi status/scan APIs. Google request construction and Google → IP → configured-coordinate priority are unchanged. The user reran the strict C++11 host suite after the final in-place workspace-buffer refinement; it passed. Arduino Verify/upload and general physical regression passed on 2026-11-26. Google/IP API-failure fault injection is deliberately deferred by user decision and is non-blocking; those fallback branches remain unverified.
+**PR #57 — Google Wi-Fi scan capability (merged):**
 
 
 ### 3.6 Time service
@@ -363,3 +363,15 @@ The first Phase 4 slice on `phase4/01-application-manager-lifecycle` adds `src/a
 `WeatherApp` implements the shared `Application` contract. The sketch configures its existing platform hooks, registers it, starts it by the stable `weather` id, and calls `ApplicationManager::update()` from the normal loop. The manager updates only the active app. Switching first validates the target, ends the old app, then starts the target; if startup fails it attempts to restore the previous app. `WeatherApp::end()` stops app-owned update work while retaining its injected callbacks for a subsequent `begin()`; shared Weather data, view state and cache objects are not destroyed by the manager. Re-entry starts the Weather startup path again.
 
 The strict C++11 runner is `sh scripts/test-application-manager.sh`. It covers bounded registration, duplicate/invalid ids, start/idempotency, active-only update, switch/stop, failed-start restoration, and Weather manager integration. Launcher UI, a second application, remaining sketch-state migration and physical app-switch validation are intentionally deferred to later Phase 4 slices.
+
+## 2026-12-17 update — current platform location implementation
+
+The provider/source descriptions above originated in the Phase 0 boundary plan and describe the earlier Google/IP implementation. The current implementation has since advanced:
+
+- PR #77 merged the platform-neutral NMEA parser; PR #78 merged bounded one-shot/tracking demand contracts; PR #79 merged the WPI430 Serial1 adapter/provider.
+- PR #80 implements typed GGA/GSA metadata and time-aware arbitration. Current overall priority is fresh GNSS, then Google Wi-Fi, then IP geolocation, then configured fallback. The network worker's internal Google Wi-Fi → IP → configured-fallback sequence remains unchanged.
+- GGA and GSA metadata have separate monotonic observation timestamps. DOP is geometry information, not a metre-based accuracy radius.
+- Reverse-geocoded place names are tied to the exact originating fix; a place name is ignored when its source/timestamp no longer matches the selected snapshot.
+- The integrated outdoor runtime test on 2026-12-17 produced 53.528735, -2.267590, user-verified to approximately 2–3 m of ground truth. PR #80's host CI passed all 16 strict C++11 stages. Arduino Verify and further fix-loss/fallback/reacquisition device validation remain outstanding.
+
+See [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md) and [Phase 4 Location Coordination](PHASE4_LOCATION_COORDINATION.md) for the current acceptance evidence and implementation contract.

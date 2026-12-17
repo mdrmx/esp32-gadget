@@ -547,3 +547,31 @@ Runtime internal free-heap/largest-block and PSRAM profiling remains a separate 
 **Validation boundary:** scanner unit tests, firmware Verify/upload and general physical regression passed. Google/IP API-failure fault injection is deliberately deferred by user decision, remains unverified and is non-blocking for PR #57. The existing Google → IP → configured-coordinate order remains in the code. A deterministic provider-result test seam may be added later if useful, but is not required for this change.
 
 **Known constraint:** this extraction preserves the current synchronous passive scan and synchronous HTTP/TLS requests. It does not yet make LocationService non-blocking or replace the Wi-Fi-specific HTTP transport.
+
+## PR #80 — GNSS metadata, source arbitration and integrated outdoor check (2026-12-17)
+
+**Branch:** `phase7/04-gnss-metadata-freshness-arbitration`  
+**PR:** [#80 — Add GNSS metadata and stale-source arbitration](https://github.com/mdrmx/esp32-gadget/pull/80)  
+**Status:** All 16 strict C++11 host workflow stages passed on the latest code head; all three inline review threads are resolved. The branch remains open and unmerged.
+
+### User-confirmed integrated outdoor result
+
+- [x] GNSS selected coordinate: `53.528735, -2.267590`; user independently checked it against actual position and reported approximately 2–3 m agreement.
+- [x] GGA quality 1 with six satellites; a subsequent GSA observation reported fix type 3 (3D) with six satellites.
+- [x] DOP with the 3D status: PDOP 3.30, HDOP 2.00, VDOP 2.62. These are not metre-based accuracy values.
+- [x] Google Wi-Fi returned candidate `53.528716, -2.267614`, with an API-reported accuracy radius of approximately 20 m; the candidate was rejected while fresh GNSS remained preferred.
+- [x] Google candidate reverse geocode returned `Bury`; exact-fix identity guard ignored that name because the candidate was no longer selected.
+- [x] Coordinate separation between GNSS and Google Wi-Fi results was approximately 2.6 m. This is a consistency check, not a claim that either solution has 2.6 m absolute accuracy.
+
+### Remaining P4 device validation
+
+- [ ] Arduino Verify for the P4 PR head and confirm successful upload/boot.
+- [ ] Force or observe GNSS fix loss; verify the last good coordinate is retained and the GNSS source becomes stale after the configured five-second window.
+- [ ] Verify a newer acceptable Google Wi-Fi/IP candidate can replace the stale GNSS coordinate.
+- [ ] Verify GNSS reacquisition immediately regains priority and older/lower-priority results cannot overwrite it.
+- [ ] Exercise 2D / 3D and GGA/GSA status transitions, including no-fix status while the last good coordinate is retained.
+- [ ] Run a sustained session/repeated lookup and compare worker stack, internal free heap, largest block and PSRAM to the single-run observations in [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).
+
+### Indoor observation
+
+The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, three to four satellites and wide DOP variation (PDOP approximately 4.45–50.45; HDOP 2.91–50.44; VDOP 1.00–3.97). This confirms intermittent acquisition and poor/variable indoor geometry, not reliable indoor positional accuracy. The user's report of a more specific Weather place name is recorded as an application observation; the log does not independently establish the accepted reverse-geocoding source.
