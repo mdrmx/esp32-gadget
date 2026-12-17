@@ -57,6 +57,8 @@ public:
 
     streamBuffer_.reset();
     fixAssembler_.reset();
+    latestReceiverStatus_ = ReceiverStatus{};
+    hasPendingReceiverStatus_ = false;
     serial_.begin(BaudRate, SERIAL_8N1, RxPin, TxPin);
     ready_ = true;
   }
