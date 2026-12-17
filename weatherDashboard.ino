@@ -125,14 +125,9 @@ Esp32WiFiGeolocationScanBackend wifiGeolocationScanBackend;
 WiFiGeolocationScanner wifiGeolocationScanner(wifiGeolocationScanBackend);
 LocationService locationService(wifiGeolocationScanner);
 LocationSnapshotStore locationSnapshotStore;
-// P1's Wi-Fi/IP lookup supports a one-shot request up to balanced accuracy.
-// No live tracking provider is exposed until the GNSS provider is implemented.
-LocationDemandManager locationDemandManager(
-    LocationDemandManager::ProviderCapabilities(
-      true,
-      LocationAccuracyPreference::Balanced,
-      false,
-      LocationAccuracyPreference::LowPower));
+// Provider capabilities are configured only after the worker successfully
+// starts. Demo mode or worker initialisation failure therefore rejects demand.
+LocationDemandManager locationDemandManager;
 Esp32LocationLookupWorker locationLookupWorker;
 LocationAcquisitionPolicy locationAcquisitionPolicy;
 IRTransceiverService irTransceiverService;
@@ -4036,6 +4031,15 @@ void setup() {
   if (!locationLookupWorker.begin(locationService)) {
     Serial.println("[LOCATION] Background worker initialisation failed; using configured fallback.");
   } else {
+    const LocationDemandManager::ProviderCapabilities capabilities(
+      true,
+      LocationAccuracyPreference::Balanced,
+      false,
+      LocationAccuracyPreference::LowPower);
+    if (!locationDemandManager.configureProviderCapabilities(capabilities)) {
+      Serial.println(
+        "[LOCATION] Could not configure provider demand capabilities.");
+    }
     Serial.println("[LOCATION] Background worker ready.");
     reportHeapSummary("after location worker creation");
   }
