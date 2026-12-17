@@ -44,6 +44,19 @@ public:
     return false;
   }
 
+  // A place name is metadata for one exact coordinate result. Match
+  // both source and monotonic observation time so a rejected or superseded
+  // provider result cannot rename the currently selected location.
+  static bool matchesSelectedFix(
+    const LocationSnapshotStore::Snapshot& current,
+    LocationSnapshotStore::Source source,
+    uint32_t observedAtMs
+  ) {
+    return current.valid &&
+      current.source == source &&
+      current.observedAtMs == observedAtMs;
+  }
+
   static uint32_t freshnessLimitMs(
     LocationSnapshotStore::Source source
   ) {
