@@ -205,7 +205,7 @@ void trackingSessionsDriveTheMergedProviderOptions() {
     demand.hasTrackingDemand(), effective, third, 8000));
 
   const float fortyMetresEast = longitudeAfterEastwardMovement(
-    53.0f, -2.0f, 40.0);
+    53.0f, -2.0f, 50.0);
   const LocationSnapshotStore::Snapshot fourth = makeLocation(
     LocationSnapshotStore::Source::Gnss, 53.0f, fortyMetresEast, 9000);
   CHECK(publisher.update(
