@@ -485,6 +485,11 @@ private:
       return false;
     }
 
+    for (uint8_t i = 0; i < 2; ++i) {
+      const char character = valueField.data[degreeDigits + i];
+      if (character < '0' || character > '9') return false;
+    }
+
     uint32_t degrees = 0;
     for (uint8_t i = 0; i < degreeDigits; ++i) {
       const char character = valueField.data[i];
@@ -626,14 +631,28 @@ private:
         (output.hasHdop && output.hdop < 0.0)) {
       return false;
     }
-    if (count > 9 && !parseOptionalDecimal(
-          fields[9], true, output.hasAltitude, output.altitudeMeters)) {
-      return false;
+    if (count > 9) {
+      if (!parseOptionalDecimal(
+            fields[9], true, output.hasAltitude, output.altitudeMeters)) {
+        return false;
+      }
+      if (output.hasAltitude &&
+          (count <= 10 ||
+           !fieldEquals(fields[10].data, fields[10].length, "M"))) {
+        return false;
+      }
     }
-    if (count > 11 && !parseOptionalDecimal(
-          fields[11], true,
-          output.hasGeoidSeparation, output.geoidSeparationMeters)) {
-      return false;
+    if (count > 11) {
+      if (!parseOptionalDecimal(
+            fields[11], true,
+            output.hasGeoidSeparation, output.geoidSeparationMeters)) {
+        return false;
+      }
+      if (output.hasGeoidSeparation &&
+          (count <= 12 ||
+           !fieldEquals(fields[12].data, fields[12].length, "M"))) {
+        return false;
+      }
     }
     return true;
   }
@@ -743,9 +762,10 @@ private:
 };
 
 // Correlates RMC and GGA coordinate records. RMC provides date and validity;
-// GGA provides fix quality, satellites-used count and the position/HDOP. The
-// two UTC time-of-day values must match exactly. GSA/GSV are intentionally not
-// treated as timestamped because their standard sentence formats carry no UTC.
+// GGA provides fix quality, satellites-used count and the position/HDOP. Both
+// sentences must have the same talker ID and UTC time-of-day. GSA/GSV are
+// intentionally not treated as timestamped because their standard formats
+// carry no UTC.
 class NmeaFixAssembler {
 public:
   NmeaFixAssembler() { reset(); }
@@ -757,11 +777,9 @@ public:
     haveGga_ = false;
     haveEmitted_ = false;
     lastEmittedTimeMs_ = 0;
-    lastEmittedDate_.year = 0;
-    lastEmittedDate_.month = 0;
-    lastEmittedDate_.day = 0;
-    lastEmittedDate_.valid = false;
-    lastEmittedHasDate_ = false;
+    memset(&lastEmittedDate_, 0, sizeof(lastEmittedDate_));
+    memset(rmcTalkerId_, 0, sizeof(rmcTalkerId_));
+    memset(ggaTalkerId_, 0, sizeof(ggaTalkerId_));
   }
 
   // Returns true once for each new coherent, valid RMC/GGA epoch. A no-fix or
@@ -770,15 +788,21 @@ public:
   bool consume(const Sentence& sentence, Fix& output) {
     if (sentence.type == SentenceType::Rmc) {
       rmc_ = sentence.rmc;
+      rmcTalkerId_[0] = sentence.talkerId[0];
+      rmcTalkerId_[1] = sentence.talkerId[1];
       haveRmc_ = true;
     } else if (sentence.type == SentenceType::Gga) {
       gga_ = sentence.gga;
+      ggaTalkerId_[0] = sentence.talkerId[0];
+      ggaTalkerId_[1] = sentence.talkerId[1];
       haveGga_ = true;
     } else {
       return false;
     }
 
     if (!haveRmc_ || !haveGga_ ||
+        rmcTalkerId_[0] != ggaTalkerId_[0] ||
+        rmcTalkerId_[1] != ggaTalkerId_[1] ||
         !rmc_.time.valid || !gga_.time.valid ||
         rmc_.time.millisecondsOfDay != gga_.time.millisecondsOfDay ||
         !rmc_.active || !rmc_.hasPosition ||
@@ -793,7 +817,6 @@ public:
         rmc_.date.month == lastEmittedDate_.month &&
         rmc_.date.day == lastEmittedDate_.day));
     if (haveEmitted_ && sameDate &&
-        lastEmittedHasDate_ == rmc_.date.valid &&
         lastEmittedTimeMs_ == rmc_.time.millisecondsOfDay) {
       return false;
     }
@@ -820,7 +843,6 @@ public:
     haveEmitted_ = true;
     lastEmittedTimeMs_ = rmc_.time.millisecondsOfDay;
     lastEmittedDate_ = rmc_.date;
-    lastEmittedHasDate_ = rmc_.date.valid;
     return true;
   }
 
@@ -832,7 +854,8 @@ private:
   bool haveEmitted_;
   uint32_t lastEmittedTimeMs_;
   UtcDate lastEmittedDate_;
-  bool lastEmittedHasDate_;
+  char rmcTalkerId_[3];
+  char ggaTalkerId_[3];
 };
 
 class NmeaGsvAccumulator {
