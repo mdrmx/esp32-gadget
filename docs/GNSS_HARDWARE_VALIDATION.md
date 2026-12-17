@@ -72,7 +72,7 @@ The following are validated:
 - Valid autonomous 3D fixes were acquired and sustained in the outdoor capture.
 - The final outdoor coordinate was user-verified to be within 2–4 metres of the actual position.
 
-**Hardware bring-up is complete.** The receiver is ready for platform-service integration.
+**Hardware bring-up and platform-provider integration are complete.** P4's metadata/source policy is host-tested and has passed an integrated outdoor runtime check; the remaining P4 device acceptance checks are listed above.
 
 ## 6. Software boundary and implementation work remaining
 
@@ -83,9 +83,9 @@ The implementation milestones are:
 1. **Platform-neutral NMEA parser and host tests — merged PR #77.** Parses and checksum-validates RMC, GGA, GSA and multi-sentence GSV; converts NMEA degrees/minutes to signed decimal degrees; handles optional/empty fields, CRLF, malformed/checksum-invalid sentences and UTC epoch correlation. Only coherent active RMC / positive-quality GGA pairs produce coordinate fixes.
 2. **P2 provider-demand contract — merged PR #78.** Bounded one-shot requests and tracking-session tokens are available as a strict-C++11 policy/service boundary. The live firmware still rejects tracking until the continuous provider lifecycle is connected.
 3. **ESP32 adapter/provider — merged PR #79.** Esp32GnssProvider configures Serial1 at 9600 8N1 with GPIO44 RX / GPIO43 TX and drains at most 128 bytes per main-loop pass. It publishes coherent fixes through the platform snapshot. The user confirmed Arduino Verify/upload and two physical runtime sequences: GNSS acquired before Wi-Fi positioning, and GNSS acquired after Wi-Fi/reverse geocoding. Both ended with GNSS as the selected source.
-4. **Metadata and source/freshness arbitration — PR #80, under review.** Adds typed GGA fix-quality/satellites/HDOP and GSA fix-type/satellite-count/PDOP/HDOP/VDOP metadata, with independent monotonic observation timestamps. GNSS outranks Google Wi-Fi, which outranks IP geolocation and configured fallback; GNSS coordinates expire after five seconds, network coordinates after one hour, and GNSS reacquisition regains priority. Reverse-geocoded names are accepted only when their originating source and observation timestamp still match the selected fix. All 16 strict C++11 host workflow stages pass; further P4 device regression remains.
+4. **Metadata and source/freshness arbitration — PR #80, implemented and under review.** Adds typed GGA fix-quality/satellites/HDOP and GSA fix-type/satellite-count/PDOP/HDOP/VDOP metadata, with independent monotonic observation timestamps. GNSS outranks Google Wi-Fi, which outranks IP geolocation and configured fallback; GNSS coordinates expire after five seconds, network coordinates after one hour, and GNSS reacquisition regains priority. Reverse-geocoded names are accepted only when their originating source and observation timestamp still match the selected fix. All 16 strict C++11 host workflow stages pass; further P4 device regression remains.
 5. **Demand and power lifecycle — remaining.** Connect the merged P2 tracking-session contract to an explicit provider lifecycle/power policy. The validated hardware wiring has no power-enable line, so the current provider remains powered and continuously read; do not claim session-controlled power or advertise active tracking.
-6. **Device regression — remaining for P4.** Run host CI, Arduino Verify and device tests for metadata, no-fix, 2D/3D transitions, loss, source fallback and reacquisition. The P3 runtime logs do not by themselves validate P4 stale-fix behaviour.
+6. **Device regression — partially remaining for P4.** All 16 strict C++11 host workflow stages pass, and the integrated outdoor GNSS-priority/coordinate test is user-confirmed. Still required: P4-head Arduino Verify/upload, no-fix and 2D/3D transitions, fix loss/stale fallback and GNSS reacquisition.
 
 Maps remains a separate later slice, dependent on provider lifecycle and a map-data/routing decision.
 
