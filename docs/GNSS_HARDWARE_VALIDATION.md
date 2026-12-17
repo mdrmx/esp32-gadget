@@ -1,6 +1,6 @@
 # GNSS hardware validation — Whadda WPI430 / u-blox NEO-7M
 
-**Status:** Hardware bring-up complete; platform software integration not started.  
+**Status:** Hardware bring-up complete; NMEA parser and P2 demand manager merged; ESP32 Serial1 provider integration is in progress on `phase7/03-esp32-gnss-provider`.  
 **Validated:** 2026-12-16 to 2026-12-17  
 **Target:** Waveshare ESP32-S3 Touch LCD 2  
 **Canonical architecture:** [Phase 4 — Platform location coordination](PHASE4_LOCATION_COORDINATION.md)
@@ -84,9 +84,16 @@ Recommended implementation order:
 
 1. **Platform-neutral NMEA parser and host tests.** Parse and checksum-validate RMC, GGA, GSA and multi-sentence GSV; convert NMEA degrees/minutes to signed decimal degrees; handle optional/empty fields, CRLF, malformed/checksum-invalid sentences and UTC epoch correlation. Require coherent active RMC and positive GGA fix quality before publishing coordinates; preserve 2D/3D mode and receiver metadata.
 2. **P2 provider-demand contract.** Implement the planned consumer one-shot request and bounded tracking-session/token manager as a strict-C++11 policy/service boundary. Snapshot reads remain passive. A request must be rejected explicitly when no provider can honour it.
-3. **ESP32 GNSS adapter and provider.** Add the UART-specific adapter for Serial1 (9600 baud, RX44/TX43) behind the platform interface. Keep serial draining and sentence parsing non-blocking and bounded so the UI/input loop is never held waiting for a complete sentence or fix.
-4. **Location-service integration and arbitration.** Publish validated GNSS fixes through the existing platform snapshot. Define source priority and freshness so a late Wi-Fi/IP result cannot overwrite a fresh GNSS fix. Preserve last-known-good coordinates through fix loss and resume publishing after reacquisition.
-5. **GNSS quality metadata.** Add a typed, fixed-size metadata record for fix type, fix quality, satellites used and HDOP/PDOP/VDOP. Do not convert DOP values into accuracyRadiusMeters: the captured NMEA stream does not provide a compatible horizontal accuracy-radius estimate. Leave that field absent for these NEO-7M fixes.
-6. **Regression and device validation.** Add tests for no-fix startup, 2D/3D transitions, invalid RMC, zero GGA quality, stale/mismatched epochs, checksum failure, satellite metadata, fix loss/recovery and source arbitration. Run the existing location/application host suites, Arduino Verify and physical UI/location regression.
+3. **ESP32 GNSS adapter and provider (current PR):** add bounded Serial1 sentence framing and parsing, then publish coherent RMC/GGA fixes through the main-loop snapshot publisher. This is being implemented on `phase7/03-esp32-gnss-provider`.
+4. **Location metadata and arbitration (next slice):** add typed GNSS quality metadata; define source priority/freshness, stale-fix, fix-loss and reacquisition behaviour. A minimal GNSS-over-Wi-Fi/IP guard is included in the provider-integration slice.
+5. **Demand and power lifecycle:** connect the merged P2 tracking-session contract to a real provider lifecycle/power policy. Until then, do not advertise tracking as active or claim that the session manager controls GNSS power/cadence.
+6. **Regression and device validation:** add tests for no-fix startup, 2D/3D transitions, invalid RMC, zero GGA quality, stale/mismatched epochs, checksum failure, satellite metadata, fix loss/recovery and source arbitration. Run the existing location/application host suites, Arduino Verify and physical UI/location regression.
 
 Maps remains a separate later slice, dependent on the integrated provider and a map-data/routing decision. This document records hardware validation only; it does not claim any of the software steps above are complete.
+
+
+## 7. Software provider integration status
+
+The current provider-integration branch adds `Nmea0183StreamBuffer` and `Esp32GnssProvider`. The latter configures Serial1 at 9600 8N1 with GPIO44 RX / GPIO43 TX and drains a maximum of 128 bytes per platform-loop pass. The platform-neutral framer and its strict C++11 tests are included in the Phase 4 host workflow. The main loop publishes only coherent active RMC / positive-quality GGA pairs through `LocationSnapshotStore::Source::Gnss`, with no fabricated metre-based accuracy radius.
+
+The integration deliberately does not yet publish fix type, satellite/DOP metadata or define complete source/freshness arbitration. A narrow guard prevents a delayed lower-priority Wi-Fi/IP result from replacing an already-published GNSS snapshot. Full stale-fix, signal-loss and reacquisition rules, and connecting tracking sessions to provider power/cadence, remain separate work. Arduino Verify and physical firmware regression are pending.

@@ -46,6 +46,7 @@
 #include "src/services/LocationDemandManager.h"
 #include "src/services/LocationAcquisitionPolicy.h"
 #include "src/services/Esp32LocationLookupWorker.h"
+#include "src/services/Esp32GnssProvider.h"
 #include "src/services/IrTransceiverService.h"
 #include "src/services/IRNecCaptureService.h"
 #include "src/hardware/IRHardwareConfig.h"
@@ -125,6 +126,9 @@ Esp32WiFiGeolocationScanBackend wifiGeolocationScanBackend;
 WiFiGeolocationScanner wifiGeolocationScanner(wifiGeolocationScanBackend);
 LocationService locationService(wifiGeolocationScanner);
 LocationSnapshotStore locationSnapshotStore;
+// The platform owns the WPI430 UART and continuously drains it in bounded
+// main-loop slices. Applications consume only LocationSnapshotStore.
+Esp32GnssProvider gnssProvider(Serial1);
 // Provider capabilities are configured only after the worker successfully
 // starts. Demo mode or worker initialisation failure therefore rejects demand.
 LocationDemandManager locationDemandManager;
@@ -140,6 +144,7 @@ Esp32RemoteControlApp remoteControlApp(
     remotePresetStorage, irNecCaptureService);
 bool locationLookupInProgress = false;
 uint32_t appliedLocationSnapshotRevision = 0;
+bool gnssFirstFixLogged = false;
 
 // Shared-header redraw cache and cadence are platform presentation state.
 String lastHeaderClock = "";
@@ -3501,7 +3506,7 @@ const char* platformGoogleGeolocationApiKey() {
 // Apply platform-published values to the existing Weather-facing compatibility
 // variables. This is performed only on the main loop when the snapshot revision
 // changes; the worker never touches Weather state or Arduino String objects.
-void applyPlatformLocationSnapshot() {
+void applyPlatformLocationSnapshot(bool logUpdate = true) {
   const LocationSnapshotStore::Snapshot snapshot =
     locationSnapshotStore.snapshot();
   if (snapshot.revision == appliedLocationSnapshotRevision) {
@@ -3517,18 +3522,64 @@ void applyPlatformLocationSnapshot() {
     ? String(snapshot.displayName)
     : String("");
 
-  Serial.printf(
-    "[LOCATION] Snapshot revision %lu: %s (valid=%d, %.5f, %.5f)\n",
-    (unsigned long)snapshot.revision,
-    LocationService::sourceName(snapshot.source),
-    snapshot.valid,
-    (double)snapshot.latitude,
-    (double)snapshot.longitude);
-  if (snapshot.hasAccuracyRadius) {
+  if (logUpdate) {
     Serial.printf(
-      "[LOCATION] Accuracy radius: about %.0f m\n",
-      (double)snapshot.accuracyRadiusMeters);
+      "[LOCATION] Snapshot revision %lu: %s (valid=%d, %.5f, %.5f)\n",
+      (unsigned long)snapshot.revision,
+      LocationService::sourceName(snapshot.source),
+      snapshot.valid,
+      (double)snapshot.latitude,
+      (double)snapshot.longitude);
+    if (snapshot.hasAccuracyRadius) {
+      Serial.printf(
+        "[LOCATION] Accuracy radius: about %.0f m\n",
+        (double)snapshot.accuracyRadiusMeters);
+    }
   }
+}
+
+
+// Platform-loop GNSS coordinator. UART reads are bounded and non-blocking;
+// only this loop publishes fixes into the shared location snapshot.
+void updatePlatformGnss(uint32_t nowMs) {
+#if !USE_DEMO_WEATHER_DATA
+  gnssProvider.update(nowMs);
+
+  gnss::Fix fix = {};
+  uint32_t observedAtMs = 0;
+  if (!gnssProvider.takeFix(fix, observedAtMs)) {
+    return;
+  }
+
+  if (!locationSnapshotStore.publishFix(
+        static_cast<float>(fix.latitude),
+        static_cast<float>(fix.longitude),
+        LocationSnapshotStore::Source::Gnss,
+        0.0f,
+        false,
+        observedAtMs)) {
+    return;
+  }
+
+  // A place name belongs to a particular coordinate source/fix. Do not retain
+  // a reverse-geocoded city from a previous Wi-Fi/IP snapshot after GNSS wins.
+  locationSnapshotStore.publishDisplayName("");
+  applyPlatformLocationSnapshot(false);
+
+  if (!gnssFirstFixLogged) {
+    gnssFirstFixLogged = true;
+    Serial.printf(
+      "[GNSS] First coherent fix: %.6f, %.6f (quality %u; %u satellites).\n",
+      fix.latitude,
+      fix.longitude,
+      (unsigned)fix.fixQuality,
+      (unsigned)fix.satellitesUsed);
+    Serial.println(
+      "[GNSS] No metre-based accuracy radius is supplied by the NEO-7M NMEA fix.");
+  }
+#else
+  (void)nowMs;
+#endif
 }
 
 // Platform-loop coordinator: accept worker messages, publish them to the
@@ -3539,12 +3590,20 @@ void updatePlatformLocation(uint32_t nowMs) {
     Esp32LocationLookupWorker::Message message = {};
     while (locationLookupWorker.receive(message)) {
       switch (message.type) {
-        case Esp32LocationLookupWorker::MessageType::CoordinatesReady:
-          // A failed refresh returns configured fallback coordinates. Do not
-          // let that erase a previously measured position or its place name.
-          if (message.fix.source !=
-                LocationSnapshotStore::Source::ConfiguredFallback ||
-              !locationSnapshotStore.hasMeasuredFix()) {
+        case Esp32LocationLookupWorker::MessageType::CoordinatesReady: {
+          const LocationSnapshotStore::Snapshot currentSnapshot =
+            locationSnapshotStore.snapshot();
+          const bool gnssAlreadyPreferred =
+            currentSnapshot.valid &&
+            currentSnapshot.source == LocationSnapshotStore::Source::Gnss;
+
+          // GNSS is the higher-priority measured source. A delayed Wi-Fi/IP
+          // completion must not replace a fix that the UART provider has
+          // already published. Full stale-fix arbitration is a later slice.
+          if (!gnssAlreadyPreferred &&
+              (message.fix.source !=
+                 LocationSnapshotStore::Source::ConfiguredFallback ||
+               !locationSnapshotStore.hasMeasuredFix())) {
             locationSnapshotStore.publishFix(
               message.fix.latitude,
               message.fix.longitude,
@@ -3561,10 +3620,16 @@ void updatePlatformLocation(uint32_t nowMs) {
           applyPlatformLocationSnapshot();
           locationLookupWorker.acknowledgeCoordinates();
           break;
+        }
 
-        case Esp32LocationLookupWorker::MessageType::PlaceNameReady:
-          locationSnapshotStore.publishDisplayName(message.displayName);
+        case Esp32LocationLookupWorker::MessageType::PlaceNameReady: {
+          const LocationSnapshotStore::Snapshot currentSnapshot =
+            locationSnapshotStore.snapshot();
+          if (currentSnapshot.source != LocationSnapshotStore::Source::Gnss) {
+            locationSnapshotStore.publishDisplayName(message.displayName);
+          }
           break;
+        }
 
         case Esp32LocationLookupWorker::MessageType::Finished:
           locationSnapshotStore.finishAttempt(message.succeeded);
@@ -3899,6 +3964,16 @@ void setup() {
   timeService.begin();
   locationSnapshotStore.initialiseFallback(
     locationLat, locationLon, millis());
+#if !USE_DEMO_WEATHER_DATA
+  gnssProvider.begin();
+  Serial.printf(
+    "[GNSS] UART configured: Serial1, %u baud, RX GPIO %u, TX GPIO %u.\n",
+    (unsigned)Esp32GnssProvider::BaudRate,
+    (unsigned)Esp32GnssProvider::RxPin,
+    (unsigned)Esp32GnssProvider::TxPin);
+#else
+  Serial.println("[GNSS] Disabled while deterministic demo mode is active.");
+#endif
   applyPlatformLocationSnapshot();
 
 #if USE_DEMO_WEATHER_DATA
@@ -4065,6 +4140,7 @@ void loop() {
   updateWiFiSignalIndicator();
   updateWiFiSettings();
   pollTouch();
+  updatePlatformGnss(nowMs);
   updatePlatformLocation(nowMs);
 
   // One-shot NEC capture is a platform service. Advance its bounded deadline
