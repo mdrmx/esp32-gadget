@@ -594,7 +594,7 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 - [x] Verify stale/lost GNSS makes the stream unavailable and a nearby reacquired fix immediately republishes despite interval/movement thresholds.
 - [x] Verify stop/restart resets the publisher both with and without an intervening inactive update, using the demand manager's lifetime generation.
 - [x] Add `sh scripts/test-location-tracking-publisher.sh` to the Phase 4 strict C++11 workflow and extend the demand-manager suite for generation transitions.
-- [x] The workflow run triggered by the code/workflow update (run [50156267891](https://github.com/mdrmx/esp32-gadget/actions/runs/50156267891)) passed all 17 test stages, including GNSS tracking publisher.
+- [x] Final review-fix validation: the strict C++11 workflow passed all 17 test stages on the updated branch head, including LocationDemandManager and GNSS tracking publisher (run [50160900813](https://github.com/mdrmx/esp32-gadget/actions/runs/50160900813)).
 
 ### Device validation still required
 
