@@ -56,6 +56,12 @@ jobs:
       - name: GNSS NMEA stream buffer
         run: sh scripts/test-gnss-nmea-stream-buffer.sh
 
+      - name: Location snapshot and GNSS metadata
+        run: sh scripts/test-location-snapshot.sh
+
+      - name: Location source arbitration
+        run: sh scripts/test-location-source-arbitration.sh
+
       - name: Location demand manager
         run: sh scripts/test-location-demand-manager.sh
 
