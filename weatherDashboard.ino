@@ -42,6 +42,8 @@
 #include "src/services/Esp32WiFiGeolocationScanBackend.h"
 #include "src/services/LocationService.h"
 #include "src/services/LocationSnapshot.h"
+#include "src/services/LocationOptions.h"
+#include "src/services/LocationDemandManager.h"
 #include "src/services/LocationAcquisitionPolicy.h"
 #include "src/services/Esp32LocationLookupWorker.h"
 #include "src/services/IrTransceiverService.h"
@@ -123,6 +125,14 @@ Esp32WiFiGeolocationScanBackend wifiGeolocationScanBackend;
 WiFiGeolocationScanner wifiGeolocationScanner(wifiGeolocationScanBackend);
 LocationService locationService(wifiGeolocationScanner);
 LocationSnapshotStore locationSnapshotStore;
+// P1's Wi-Fi/IP lookup supports a one-shot request up to balanced accuracy.
+// No live tracking provider is exposed until the GNSS provider is implemented.
+LocationDemandManager locationDemandManager(
+    LocationDemandManager::ProviderCapabilities(
+      true,
+      LocationAccuracyPreference::Balanced,
+      false,
+      LocationAccuracyPreference::LowPower));
 Esp32LocationLookupWorker locationLookupWorker;
 LocationAcquisitionPolicy locationAcquisitionPolicy;
 IRTransceiverService irTransceiverService;
@@ -3564,6 +3574,7 @@ void updatePlatformLocation(uint32_t nowMs) {
         case Esp32LocationLookupWorker::MessageType::Finished:
           locationSnapshotStore.finishAttempt(message.succeeded);
           locationLookupInProgress = false;
+          locationDemandManager.completeOneShotBatch();
           locationAcquisitionPolicy.noteAttempt(nowMs);
           Serial.printf(
             "[LOCATION] Background lookup finished (success=%d).\n",
@@ -3599,9 +3610,33 @@ void updatePlatformLocation(uint32_t nowMs) {
 
   const LocationAcquisitionPolicy::Decision decision =
     locationAcquisitionPolicy.evaluate(policyInput);
-  if (!LocationAcquisitionPolicy::isStartDecision(decision)) {
+  const bool automaticRequest =
+    LocationAcquisitionPolicy::isStartDecision(decision);
+  const uint32_t elapsedSinceAttempt = static_cast<uint32_t>(
+    nowMs - locationAcquisitionPolicy.lastAttemptAtMs());
+  const bool consumerRequestBackoffReady =
+    !policyInput.lastAttemptFailed ||
+    elapsedSinceAttempt >= LocationAcquisitionPolicy::RetryIntervalMs;
+  const bool consumerRequestCanStart =
+    locationDemandManager.hasPendingOneShot() &&
+    policyInput.workerReady &&
+    policyInput.connected &&
+    !policyInput.lookupInProgress &&
+    !policyInput.wifiScanInProgress &&
+    !policyInput.applicationActive &&
+    consumerRequestBackoffReady;
+
+  // A consumer request is durable while an app is active or the network is
+  // unavailable. Run it from the launcher when the shared Wi-Fi resources are
+  // free; an eligible automatic startup/refresh can satisfy it in the same
+  // provider operation and coalesce the pending request batch.
+  if (!automaticRequest && !consumerRequestCanStart) {
     return;
   }
+
+  LocationOptions requestOptions;
+  const bool hasOneShotBatch =
+    locationDemandManager.beginOneShotBatch(requestOptions);
 
   // Record accepted and rejected submissions. The Finished message moves the
   // backoff origin to completion time for provider failures/timeouts.
@@ -3610,14 +3645,18 @@ void updatePlatformLocation(uint32_t nowMs) {
         locationLat,
         locationLon,
         platformGoogleGeolocationApiKey(),
-        apiKey)) {
+        apiKey,
+        requestOptions)) {
     locationLookupInProgress = true;
     locationSnapshotStore.markResolving();
     applyPlatformLocationSnapshot();
     Serial.println("[LOCATION] Background lookup started.");
   } else {
-    // Do not spin on a queue/task rejection. The next bounded retry cadence
-    // will give the platform a chance to submit again.
+    // Keep accepted consumer demand pending, but apply the same bounded retry
+    // cadence as automatic lookups if the worker rejects a submission.
+    if (hasOneShotBatch) {
+      locationDemandManager.requeueOneShotBatch();
+    }
     locationSnapshotStore.finishAttempt(false);
     applyPlatformLocationSnapshot();
     Serial.println("[LOCATION] Background lookup request was not accepted.");
