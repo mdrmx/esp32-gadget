@@ -149,6 +149,18 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   CHECK(app.isTracking());
   CHECK(demand.hasTrackingDemand());
   CHECK(demand.trackingSessionCount() == 1);
+
+  // Verify Maps requests the exact live-tracking policy, not merely that a
+  // session token was accepted by the demand manager.
+  LocationOptions mapsTrackingOptions;
+  CHECK(demand.effectiveTrackingOptions(mapsTrackingOptions));
+  CHECK(mapsTrackingOptions.preferredAccuracy ==
+        LocationAccuracyPreference::Balanced);
+  CHECK(mapsTrackingOptions.updateIntervalMs ==
+        MapsApp::DefaultTrackingIntervalMs);
+  CHECK(mapsTrackingOptions.minimumMovementMeters ==
+        MapsApp::DefaultMinimumMovementMeters);
+
   CHECK(view.lastView.trackingSessionActive);
   CHECK(view.lastView.trackingStatus == MapsApp::TrackingStatus::Active);
   CHECK(!view.lastView.trackingSampleFresh);
@@ -189,8 +201,7 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   view.nowMs = 260;
   app.update();
   CHECK(view.fullDrawCalls == 1);
-  CHECK((view.lastDirtyRegions & MapsApp::DirtyLocation) != 0);
-  CHECK((view.lastDirtyRegions & MapsApp::DirtyTrackingControl) == 0);
+  CHECK(view.lastDirtyRegions == MapsApp::DirtyLocation);
 
   // Stop clears demand; the platform loop then deactivates the publisher.
   tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
@@ -363,7 +374,7 @@ static bool testGnssPollingDoesNotCauseFullScreenRedraw() {
   view.nowMs = 200;
   app.update();
   CHECK(view.fullDrawCalls == 1);
-  CHECK((view.lastDirtyRegions & MapsApp::DirtyGnssStatus) != 0);
+  CHECK(view.lastDirtyRegions == MapsApp::DirtyGnssStatus);
 
   const int partialBefore = view.incrementalDrawCalls;
   metadata.ggaObservedAtMs = 300;
