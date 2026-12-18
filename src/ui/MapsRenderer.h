@@ -269,6 +269,24 @@ class MapsRenderer {
     return true;
   }
 
+  // Centre status labels within the map viewport rather than the full
+  // display. Measuring with the active renderer avoids hard-coded character
+  // width assumptions if the display font or text size changes.
+  void drawMapCenteredText(
+      const String& text,
+      int y,
+      uint8_t size,
+      uint16_t colour) const {
+    const int textWidth = textRenderer_.measureTextWidth(text, size);
+    const int horizontalInset = 4;
+    if (textWidth <= 0 || textWidth > MapSize - 2 * horizontalInset) {
+      return;
+    }
+
+    const int x = MapLeft + (MapSize - textWidth) / 2;
+    textRenderer_.drawText(text, x, y, size, colour);
+  }
+
   void drawBasemap(
       const MapsApp::ViewState& view,
       Arduino_GFX* target) const {
@@ -280,17 +298,17 @@ class MapsRenderer {
       MapTileCoordinates::fromLocation(
           view.location.latitude, view.location.longitude, 16, tile);
     if (!hasLocationTile) {
-      textRenderer_.drawCenteredText(
+      drawMapCenteredText(
           "WAITING FOR LOCATION", MapTop + 58, 1, colours_.ink);
     } else if (!drawCachedTile(target, tile)) {
-      textRenderer_.drawCenteredText(
+      drawMapCenteredText(
           !tileProviderConfigured_
             ? "ADD MAPTILER KEY"
             : (tileCache_.hasTile()
                 ? "WAITING FOR TILE"
                 : "MAP NOT LOADED"),
           MapTop + 52, 1, colours_.ink);
-      textRenderer_.drawCenteredText(
+      drawMapCenteredText(
           "MAPTILER / ZOOM 16", MapTop + 68, 1, colours_.muted);
     }
     // Keep the tile imagery inside a visible frame.
