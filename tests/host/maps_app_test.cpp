@@ -382,12 +382,56 @@ static bool testGnssPollingDoesNotCauseFullScreenRedraw() {
   return true;
 }
 
+
+static bool testDisplayedCoordinatePrecisionMatchesRendererFormatting() {
+  LocationSnapshotStore location;
+  location.initialiseFallback(53.48f, -2.24f, 1);
+  LocationDemandManager demand(capabilities(true));
+  LocationTrackingPublisher publisher;
+  MapsApp app(location, demand, publisher);
+  FakeView view;
+  view.nowMs = 200;
+  gView = &view;
+
+  MapsApp::Hooks hooks;
+  hooks.millisNow = fakeMillis;
+  hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
+  CHECK(app.configure(hooks));
+  CHECK(app.begin());
+
+  // These coordinates render as 53.52871 and 53.52872 respectively. Their
+  // float-scaled 100000 keys can collide, so the view must compare using
+  // enough precision to match the five-decimal text renderer.
+  CHECK(location.publishFix(
+      53.52871322631836f, -2.267600f,
+      LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 200));
+  app.update();
+  CHECK(view.lastDirtyRegions & MapsApp::DirtyLocation);
+  const int drawsAfterFirstCoordinate = view.incrementalDrawCalls;
+
+  CHECK(location.publishFix(
+      53.528717041015625f, -2.267600f,
+      LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 200));
+  app.update();
+  CHECK(view.incrementalDrawCalls == drawsAfterFirstCoordinate + 1);
+  CHECK(view.lastDirtyRegions & MapsApp::DirtyLocation);
+  CHECK(view.fullDrawCalls == 1);
+
+  app.suspend();
+  gView = nullptr;
+  return true;
+}
+
 int main() {
   CHECK(testMapsRegistrationAndExplicitTrackingLifecycle());
   CHECK(testReleaseOnlyDragExceedingTapSlop());
   CHECK(testProviderUnavailableIsReportedAndDoesNotStartSession());
   CHECK(testFreshnessExpiresWithoutNewPublisherRevision());
   CHECK(testGnssPollingDoesNotCauseFullScreenRedraw());
+  CHECK(testDisplayedCoordinatePrecisionMatchesRendererFormatting());
   printf("Maps app tests passed.\n");
   return EXIT_SUCCESS;
 }
