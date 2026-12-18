@@ -196,7 +196,7 @@ class MapsApp : public Application {
           renderIncremental();
         }
       } else if (!touchMoved_ && event.hasPosition) {
-        handleTap(event.x, event.y);
+        handleTap(touchStartX_, touchStartY_, event.x, event.y);
       }
       resetTouch();
     }
@@ -222,6 +222,12 @@ class MapsApp : public Application {
     if (active_) {
       renderFull();
     }
+  }
+
+  void refreshMap() {
+    if (!active_ || hooks_.drawIncremental == nullptr) return;
+    viewState_ = buildViewState();
+    hooks_.drawIncremental(viewState_, DirtyMap);
   }
 
   bool isActive() const {
@@ -518,8 +524,8 @@ class MapsApp : public Application {
     }
   }
 
-  void handleTap(int x, int y) {
-    if (isMapRecenter(x, y)) {
+  void handleTap(int startX, int startY, int x, int y) {
+    if (isMapRecenter(startX, startY) && isMapRecenter(x, y)) {
       if (viewState_.location.valid &&
           viewState_.location.source !=
             LocationSnapshotStore::Source::ConfiguredFallback) {
@@ -530,15 +536,16 @@ class MapsApp : public Application {
       }
       return;
     }
-    if (isMapZoomIn(x, y)) {
+    if (isMapZoomIn(startX, startY) && isMapZoomIn(x, y)) {
       if (mapViewport_.zoomIn()) renderIncremental();
       return;
     }
-    if (isMapZoomOut(x, y)) {
+    if (isMapZoomOut(startX, startY) && isMapZoomOut(x, y)) {
       if (mapViewport_.zoomOut()) renderIncremental();
       return;
     }
-    if (isTrackingControl(x, y)) {
+    if (isTrackingControl(startX, startY) &&
+        isTrackingControl(x, y)) {
       toggleTracking();
     }
   }
