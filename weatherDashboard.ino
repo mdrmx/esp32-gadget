@@ -4033,18 +4033,15 @@ bool drawMapsHeaderRegion(bool clockChanged, bool wifiChanged) {
   }
   displayManager.endTabTransitionRender();
 
-  const uint16_t* pixels = static_cast<const uint16_t*>(
-      canvas->getFramebuffer());
+  // Arduino_GFX's bulk RAM-bitmap overload takes a mutable framebuffer
+  // pointer and expects tightly packed rows. The staging canvas is 320 pixels
+  // wide, so copy its complete 320x36 header band rather than a narrow crop
+  // whose source rows would retain the wider canvas stride.
+  uint16_t* pixels = static_cast<uint16_t*>(canvas->getFramebuffer());
   if (pixels == nullptr) return false;
 
-  const int left = clockChanged
-      ? displayManager.width() - 78
-      : HeaderRenderer::WiFiIndicatorLeft;
-  const int right = wifiChanged
-      ? HeaderRenderer::WiFiIndicatorRight
-      : displayManager.width();
   physical->draw16bitRGBBitmap(
-      left, 0, pixels + left, right - left, 36);
+      0, 0, pixels, displayManager.width(), 36);
   return true;
 }
 
@@ -4097,13 +4094,15 @@ void drawMapsFrame(
   }
 
   Arduino_GFX* physicalDisplay = displayManager.physicalDisplay();
-  const uint16_t* framebuffer = static_cast<const uint16_t*>(
+  // Keep the framebuffer mutable to select Arduino_GFX's bulk RAM-bitmap
+  // overload rather than its slower per-pixel const-pointer implementation.
+  uint16_t* framebuffer = static_cast<uint16_t*>(
       frameCanvas->getFramebuffer());
   if (physicalDisplay == nullptr || framebuffer == nullptr) {
     return;
   }
 
-  const uint16_t* dirtyPixels = framebuffer +
+  uint16_t* dirtyPixels = framebuffer +
       (static_cast<size_t>(dirtyTop) * displayManager.width()) + dirtyLeft;
   physicalDisplay->draw16bitRGBBitmap(
       dirtyLeft, dirtyTop, dirtyPixels, dirtyWidth, dirtyHeight);
