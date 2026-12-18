@@ -16,6 +16,7 @@ on:
       - "phase7/05-gnss-tracking-demand-integration"
       - "phase7/06-maps-application-foundation"
       - "phase7/07-raster-map-tile-foundation"
+      - "phase7/08-maps-tiled-viewport"
       - "phase4/06-active-application-input-dispatch"
       - "phase4/07-weather-input-controller"
       - "phase4/08-app-lifecycle-specialisation"
@@ -47,6 +48,9 @@ jobs:
 
       - name: Maps raster tile coordinates and cache
         run: sh scripts/test-maps-raster-tile.sh
+
+      - name: Maps viewport pan, zoom and tile coverage
+        run: sh scripts/test-map-viewport.sh
 
       - name: Application launcher renderer
         run: sh scripts/test-application-launcher-renderer.sh
