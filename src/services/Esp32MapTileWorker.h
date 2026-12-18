@@ -6,6 +6,7 @@
 #include <freertos/queue.h>
 #include <freertos/task.h>
 #include <stdint.h>
+#include <string.h>
 #include <stdlib.h>
 
 #include "../../services/HttpRequestClient.h"

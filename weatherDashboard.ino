@@ -4513,10 +4513,12 @@ bool locationWorkerReady = false;
       capabilities.trackingAvailable);
   }
 
-  if (!mapsTileWorker.begin()) {
+  if (MAPTILER_API_KEY[0] == '\0') {
+    Serial.println("[MAPS] MapTiler key not configured; basemap disabled.");
+  } else if (!mapsTileWorker.begin()) {
     Serial.println("[MAPS] Tile worker unavailable; basemap disabled.");
   } else {
-    Serial.println("[MAPS] Raster tile worker ready.");
+    Serial.println("[MAPS] MapTiler raster tile worker ready.");
   }
 
   startWiFiConnection(millis());
