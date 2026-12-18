@@ -4,6 +4,7 @@
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "../apps/maps/MapsApp.h"
 #include "../hardware/DisplayManager.h"
@@ -69,8 +70,13 @@ class MapsRenderer {
 
     const char* source = sourceName(view.location.source);
     const char* freshness =
-      view.locationFresh ? "CURRENT" : "STALE / DEFAULT";
-    snprintf(line, sizeof(line), "LOCATION  %s  %s", source, freshness);
+      view.location.source == LocationSnapshotStore::Source::ConfiguredFallback
+        ? "DEFAULT"
+        : (view.locationFresh ? "FRESH" : "STALE");
+    snprintf(
+        line, sizeof(line), "LOCATION  %s  %s  %lus",
+        source, freshness,
+        static_cast<unsigned long>(view.locationAgeMs / 1000UL));
     textRenderer_.drawText(line, 12, 98, 1, colours_.ink);
 
     if (view.location.valid) {
@@ -104,23 +110,27 @@ class MapsRenderer {
       char* line,
       size_t capacity) const {
     const LocationSnapshotStore::GnssMetadata& gnss = view.location.gnss;
-    if (!gnss.hasGgaStatus && !gnss.hasGsaStatus) {
-      snprintf(line, capacity, "GNSS receiver status unavailable");
+    const bool ggaFresh = gnss.hasGgaStatus &&
+      static_cast<uint32_t>(view.nowMs - gnss.ggaObservedAtMs) <=
+        LocationSnapshotStore::GnssFreshnessMs;
+    const bool gsaFresh = gnss.hasGsaStatus &&
+      static_cast<uint32_t>(view.nowMs - gnss.gsaObservedAtMs) <=
+        LocationSnapshotStore::GnssFreshnessMs;
+    if (!ggaFresh && !gsaFresh) {
+      snprintf(line, capacity, "GNSS receiver status stale / unavailable");
     } else {
-      const char* gga = gnss.hasGgaStatus
+      const char* gga = ggaFresh
         ? (gnss.fixQuality > 0 ? "FIX" : "NO FIX")
         : "GGA --";
-      const char* gsa = gnss.hasGsaStatus
+      const char* gsa = gsaFresh
         ? fixTypeName(gnss.fixType)
         : "GSA --";
       snprintf(
           line, capacity, "GNSS %s / %s  SV %u",
           gga, gsa,
           static_cast<unsigned>(
-            gnss.hasGsaStatus
-              ? gnss.gsaSatelliteCount
-              : gnss.satellitesUsed));
-      if (gnss.hasPdop) {
+            gsaFresh ? gnss.gsaSatelliteCount : gnss.satellitesUsed));
+      if (gsaFresh && gnss.hasPdop) {
         const size_t used = strlen(line);
         if (used < capacity) {
           snprintf(
@@ -147,8 +157,10 @@ class MapsRenderer {
 
     if (!view.trackingSampleFresh) {
       textRenderer_.drawText(
-          "TRACKING ON - WAITING FOR FRESH GNSS", 12, 166, 1,
-          colours_.ink);
+          view.tracking.hasSample
+            ? "TRACKING ON - LAST SAMPLE STALE"
+            : "TRACKING ON - WAITING FOR FRESH GNSS",
+          12, 166, 1, colours_.ink);
       return;
     }
 
