@@ -302,9 +302,18 @@ class MapsApp : public Application {
     ViewState next;
     const uint32_t nowMs = hooks_.millisNow();
     next.location = location_.snapshot();
+    const MapViewport::State& currentMapViewport = mapViewport_.state();
+    const bool locationCoordinatesChanged =
+      !viewState_.location.valid ||
+      next.location.latitude != viewState_.location.latitude ||
+      next.location.longitude != viewState_.location.longitude;
     if (next.location.valid &&
         next.location.source !=
-          LocationSnapshotStore::Source::ConfiguredFallback) {
+          LocationSnapshotStore::Source::ConfiguredFallback &&
+        (!currentMapViewport.valid || locationCoordinatesChanged)) {
+      // Projection uses several software-emulated double-precision
+      // transcendental operations on ESP32-S3. Recompute only for a new
+      // measured position, or when the first measured fix initialises the map.
       mapViewport_.followLocation(
           next.location.latitude, next.location.longitude);
     }
