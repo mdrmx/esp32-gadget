@@ -1,5 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "../../src/apps/maps/MapsApp.h"
 
@@ -90,7 +91,7 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   CHECK(app.id() != nullptr);
   CHECK(strcmp(app.id(), "map") == 0);
   CHECK(app.configure(hooks));
-  CHECK(!app.configure(hooks) == false); // Reconfiguration is allowed before begin.
+  CHECK(app.configure(hooks)); // Hooks may be replaced before first activation.
   CHECK(app.begin());
   CHECK(view.drawCalls == 1);
   CHECK(!app.isTracking());
