@@ -491,6 +491,10 @@ void drawHeaderClockOnly(const String& clockText) {
   lastHeaderClock = clockText;
 }
 
+// Declared here because the platform header refresh callbacks precede the
+// Maps-specific staged-render implementation below.
+bool drawMapsHeaderRegion(bool clockChanged, bool wifiChanged);
+
 void updateWiFiSignalIndicator() {
   const uint32_t nowMs = millis();
   const bool connected = connectivityManager.isConnected();
@@ -4169,15 +4173,17 @@ void setup() {
       WEATHER_METRIC_PANEL_HEIGHT);
   }
 
-  // Full-screen RGB565 buffer used only when changing tabs. This is the
-  // largest canvas, so allocate it last and keep instant-switch fallback.
+  // Full-screen RGB565 buffer used for atomic Maps and Wi-Fi screen
+  // composition. Report its availability in live builds because Maps falls
+  // back to direct widget drawing when this allocation is unavailable.
   if (!displayManager.createTabTransitionCanvas(
         displayManager.width(),
         displayManager.height())) {
-    DEBUG_PRINTLN("Tab-transition canvas unavailable; tab changes will be instant.");
+    Serial.println(
+        "[DISPLAY] Tab-transition canvas unavailable; Maps uses direct-render fallback.");
   } else {
-    DEBUG_PRINTF(
-      "Tab-transition canvas ready: %d x %d\n",
+    Serial.printf(
+      "[DISPLAY] Tab-transition canvas ready: %d x %d.\\n",
       displayManager.width(),
       displayManager.height());
   }
