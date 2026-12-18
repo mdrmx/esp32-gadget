@@ -644,3 +644,17 @@ P4 Arduino Verify and the independent source-arbitration device regression (fix 
 - [ ] Lose GNSS for more than five seconds and reacquire; confirm stale/unavailable indication and immediate sample recovery.
 
 The PR does not add basemap tiles, address search, routing, geocoding or offline caching. Those remain separate data-provider and rendering decisions.
+
+
+### Maps rendering and input review fixes
+
+- [x] Initial Maps entry/resume uses the existing full-screen tab-transition staging canvas and one full-frame flush.
+- [x] Location/GNSS/tracking changes compare displayed values rather than snapshot revisions; unchanged NMEA metadata timestamps cause no redraw.
+- [x] Changed location, GNSS status, tracking and control rows are repainted independently; incremental output is composed in the staging canvas and transferred as one dirty bounding rectangle.
+- [x] Preserve a direct-render fallback when the tab-transition canvas/framebuffer is unavailable.
+- [x] Recompose the platform-owned clock/Wi-Fi header in the staging canvas before incremental frame transfers so its backing frame remains coherent.
+- [x] Move the Start/Stop control fully above the y=216 bottom-edge gesture band (hitbox y=178–211).
+- [x] Include final UP coordinates in the 12 px tap-slop check; DOWN at (160,210) followed directly by UP at (180,210) does not toggle tracking.
+- [x] Verify a visible coordinate/GNSS status change repaints only its dirty area, while a revision/timestamp change with identical displayed values causes no draw callback.
+- [x] Full 18-stage strict C++11 workflow passes on the review-fixed head: [run 50243477264](https://github.com/mdrmx/esp32-gadget/actions/runs/50243477264).
+- [ ] Arduino Verify/upload and physical Maps flicker/gesture regression on the Waveshare ESP32-S3.
