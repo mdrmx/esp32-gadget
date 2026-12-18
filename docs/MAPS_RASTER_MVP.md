@@ -17,7 +17,7 @@ The prototype uses the MapTiler Cloud raster XYZ endpoint:
 
 MapTiler Cloud Free is suitable for testing, proof-of-concept, personal or non-commercial use. Its terms restrict Free-plan usage to non-commercial use and research/development for commercial-product applications. It requires an API key and includes MapTiler branding. It also permits a temporary personal cache for a single end-user device; bulk downloading and proxying are restricted.
 
-Create an API key in the user's own MapTiler account, add it to the ignored local `secrets.h` file as `MAPTILER_API_KEY`, and never commit the key. The repository's `secrets.example.h` shows the optional definition. No key is included in this branch.
+Create an API key in the user's own MapTiler account, add it to the ignored local `secrets.h` file as `MAPTILER_API_KEY`, and never commit the key. Restrict the key to the `ESP32-Gadget/1.0 (+https://github.com/mdrmx/esp32-gadget)` User-Agent where the MapTiler key settings permit it. The repository's `secrets.example.h` shows the optional definition. No key is included in this branch.
 
 This provider is a prototype choice, not a decision for commercial deployment. Revisit provider licensing, pricing, attribution and key restrictions before production use.
 
@@ -35,7 +35,7 @@ This provider is a prototype choice, not a decision for commercial deployment. R
 
 The strict C++11 GitHub Actions host workflow covers tile coordinate conversion, edge/polar handling, tile identity, PNG header validation, cache replacement/ownership, and Maps dirty-region behaviour.
 
-The first strict host run passed all 18 stages in [run 50290730402](https://github.com/mdrmx/esp32-gadget/actions/runs/50290730402).
+The latest strict host run passed all 18 stages on the current branch head in [run 50291591922](https://github.com/mdrmx/esp32-gadget/actions/runs/50291591922).
 
 Still required on the Waveshare device:
 1. Add a personal MapTiler API key to local `secrets.h`.
