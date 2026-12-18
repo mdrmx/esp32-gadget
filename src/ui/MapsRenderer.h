@@ -225,10 +225,14 @@ class MapsRenderer {
 
     const int opened = pngDecoder_.openRAM(
         imageData, static_cast<int>(imageLength), drawTilePngLine);
-    if (opened != PNG_SUCCESS) return false;
+    if (opened != PNG_SUCCESS) {
+      tileCache_.clear();
+      return false;
+    }
     if (pngDecoder_.getWidth() != MapTileCoordinates::TileSize ||
         pngDecoder_.getHeight() != MapTileCoordinates::TileSize) {
       pngDecoder_.close();
+      tileCache_.clear();
       return false;
     }
 
@@ -240,14 +244,23 @@ class MapsRenderer {
     const int decoded =
       pngDecoder_.decode(&context, PNG_FAST_PALETTE);
     pngDecoder_.close();
-    if (decoded != PNG_SUCCESS) return false;
+    if (decoded != PNG_SUCCESS) {
+      tileCache_.clear();
+      return false;
+    }
 
     int markerX = MapLeft +
       static_cast<int>(locationTile.pixelX / 2.0 + 0.5);
     int markerY = MapTop +
       static_cast<int>(locationTile.pixelY / 2.0 + 0.5);
-    if (markerX >= MapLeft + MapSize) markerX = MapLeft + MapSize - 1;
-    if (markerY >= MapTop + MapSize) markerY = MapTop + MapSize - 1;
+    if (markerX < MapLeft + 5) markerX = MapLeft + 5;
+    if (markerY < MapTop + 5) markerY = MapTop + 5;
+    if (markerX >= MapLeft + MapSize - 5) {
+      markerX = MapLeft + MapSize - 6;
+    }
+    if (markerY >= MapTop + MapSize - 5) {
+      markerY = MapTop + MapSize - 6;
+    }
     target->fillCircle(markerX, markerY, 5, 0xFFFF);
     target->fillCircle(markerX, markerY, 3, 0xE800);
     return true;
@@ -266,9 +279,7 @@ class MapsRenderer {
     if (!hasLocationTile) {
       textRenderer_.drawCenteredText(
           "WAITING FOR LOCATION", MapTop + 58, 1, colours_.ink);
-      return;
-    }
-    if (!drawCachedTile(target, tile)) {
+    } else if (!drawCachedTile(target, tile)) {
       textRenderer_.drawCenteredText(
           tileCache_.hasTile()
             ? "WAITING FOR TILE"

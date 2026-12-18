@@ -153,7 +153,9 @@ private:
     }
 
     uint8_t* data = static_cast<uint8_t*>(
-        ps_malloc(static_cast<size_t>(responseLength)));
+        heap_caps_malloc(
+            static_cast<size_t>(responseLength),
+            MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
     if (data == nullptr) {
       message.result = Result::AllocationFailed;
       http.end();

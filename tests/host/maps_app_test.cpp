@@ -202,7 +202,8 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   view.nowMs = 260;
   app.update();
   CHECK(view.fullDrawCalls == 1);
-  CHECK(view.lastDirtyRegions == MapsApp::DirtyLocation);
+  CHECK(view.lastDirtyRegions ==
+        (MapsApp::DirtyLocation | MapsApp::DirtyMap));
 
   // Stop clears demand; the platform loop then deactivates the publisher.
   tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
