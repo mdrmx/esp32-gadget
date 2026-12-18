@@ -2,6 +2,8 @@
 #define ESP32_GADGET_MAPS_APP_H
 
 #include <stdint.h>
+#include <stdio.h>
+#include <string.h>
 
 #include "../Application.h"
 #include "../../services/LocationSnapshot.h"
@@ -334,14 +336,29 @@ class MapsApp : public Application {
     return dirty;
   }
 
-  static int32_t displayKey(float value, float scale) {
-    // Match the decimal rounding used by MapsRenderer's printf formats.
-    // Multiplying by 100000 in float can collapse adjacent coordinates that
-    // still render as different five-decimal strings.
-    const double scaled =
-      static_cast<double>(value) * static_cast<double>(scale);
-    return static_cast<int32_t>(
-      scaled >= 0.0 ? scaled + 0.5 : scaled - 0.5);
+  // Compare the exact text produced by the same printf conversion used by
+  // MapsRenderer. Integer scaling does not preserve printf's signed-zero and
+  // halfway-rounding behaviour, even when the source floats are promoted.
+  static bool displayedNumberChanged(
+      float previous,
+      float next,
+      const char* format) {
+    char previousText[32];
+    char nextText[32];
+    const int previousLength = snprintf(
+        previousText, sizeof(previousText), format,
+        static_cast<double>(previous));
+    const int nextLength = snprintf(
+        nextText, sizeof(nextText), format,
+        static_cast<double>(next));
+
+    if (previousLength < 0 || nextLength < 0 ||
+        previousLength >= static_cast<int>(sizeof(previousText)) ||
+        nextLength >= static_cast<int>(sizeof(nextText))) {
+      return previous != next;
+    }
+    return previousLength != nextLength ||
+      strcmp(previousText, nextText) != 0;
   }
 
   static bool locationDisplayChanged(
@@ -357,15 +374,16 @@ class MapsApp : public Application {
     if (!next.location.valid) {
       return false;
     }
-    if (displayKey(previous.location.latitude, 100000.0f) !=
-          displayKey(next.location.latitude, 100000.0f) ||
-        displayKey(previous.location.longitude, 100000.0f) !=
-          displayKey(next.location.longitude, 100000.0f)) {
+    if (displayedNumberChanged(
+            previous.location.latitude, next.location.latitude, "%.5f") ||
+        displayedNumberChanged(
+            previous.location.longitude, next.location.longitude, "%.5f")) {
       return true;
     }
     return next.location.hasAccuracyRadius &&
-      displayKey(previous.location.accuracyRadiusMeters, 1.0f) !=
-        displayKey(next.location.accuracyRadiusMeters, 1.0f);
+      displayedNumberChanged(
+          previous.location.accuracyRadiusMeters,
+          next.location.accuracyRadiusMeters, "%.0f");
   }
 
   static bool ggaFresh(const ViewState& view) {
@@ -401,10 +419,19 @@ class MapsApp : public Application {
     return -1;
   }
 
-  static int pdopDisplayKey(const ViewState& view) {
-    return gsaFresh(view) && view.location.gnss.hasPdop
-      ? displayKey(view.location.gnss.pdop, 10.0f)
-      : -1;
+  static bool hasDisplayedPdop(const ViewState& view) {
+    return gsaFresh(view) && view.location.gnss.hasPdop;
+  }
+
+  static bool pdopDisplayChanged(
+      const ViewState& previous,
+      const ViewState& next) {
+    const bool previousHasPdop = hasDisplayedPdop(previous);
+    const bool nextHasPdop = hasDisplayedPdop(next);
+    return previousHasPdop != nextHasPdop ||
+      (nextHasPdop && displayedNumberChanged(
+          previous.location.gnss.pdop,
+          next.location.gnss.pdop, "%.1f"));
   }
 
   static bool gnssDisplayChanged(
@@ -413,7 +440,7 @@ class MapsApp : public Application {
     return ggaDisplayState(previous) != ggaDisplayState(next) ||
       gsaDisplayState(previous) != gsaDisplayState(next) ||
       satelliteDisplayCount(previous) != satelliteDisplayCount(next) ||
-      pdopDisplayKey(previous) != pdopDisplayKey(next);
+      pdopDisplayChanged(previous, next);
   }
 
   static bool trackingDisplayChanged(
@@ -429,10 +456,10 @@ class MapsApp : public Application {
         !next.trackingSampleFresh &&
         previous.tracking.hasSample != next.tracking.hasSample;
     }
-    return displayKey(previous.tracking.latitude, 100000.0f) !=
-          displayKey(next.tracking.latitude, 100000.0f) ||
-      displayKey(previous.tracking.longitude, 100000.0f) !=
-          displayKey(next.tracking.longitude, 100000.0f);
+    return displayedNumberChanged(
+            previous.tracking.latitude, next.tracking.latitude, "%.5f") ||
+      displayedNumberChanged(
+          previous.tracking.longitude, next.tracking.longitude, "%.5f");
   }
 
   static TrackingStatus mapSessionStatus(
