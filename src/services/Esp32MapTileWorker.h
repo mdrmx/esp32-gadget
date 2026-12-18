@@ -147,7 +147,7 @@ private:
 
     http.addHeader(
         "User-Agent",
-        "ESP32-Gadget/1.0 gadgetMDRMX (+https://github.com/mdrmx/esp32-gadget)");
+        "gadgetMDRMX");
     http.addHeader("Accept", "image/png");
     http.addHeader("Accept-Encoding", "identity");
 
