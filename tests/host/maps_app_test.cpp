@@ -374,6 +374,13 @@ static bool testGnssPollingDoesNotCauseFullScreenRedraw() {
   CHECK(view.fullDrawCalls == 1);
   CHECK(view.incrementalDrawCalls == partialBefore);
 
+  // Time passing alone does not redraw a stationary, non-tracking Maps view.
+  // The screen shows FRESH/STALE, not a continuously incrementing age counter.
+  view.nowMs = 1300;
+  app.update();
+  CHECK(view.fullDrawCalls == 1);
+  CHECK(view.incrementalDrawCalls == partialBefore);
+
   // GNSS freshness expiry updates only the relevant labels, never the frame.
   view.nowMs = 5301;
   app.update();
