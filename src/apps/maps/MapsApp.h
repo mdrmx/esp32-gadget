@@ -31,7 +31,8 @@ class MapsApp : public Application {
     DirtyLocation = 1 << 0,
     DirtyGnssStatus = 1 << 1,
     DirtyTracking = 1 << 2,
-    DirtyTrackingControl = 1 << 3
+    DirtyTrackingControl = 1 << 3,
+    DirtyMap = 1 << 4
   };
 
   enum {
@@ -39,7 +40,7 @@ class MapsApp : public Application {
     DefaultMinimumMovementMeters = 5UL,
     TapSlopPx = 12,
     TrackingControlLeft = 8,
-    TrackingControlTop = 178,
+    TrackingControlTop = 182,
     TrackingControlRight = 312,
     TrackingControlBottom = 212
   };
@@ -322,6 +323,7 @@ class MapsApp : public Application {
     uint8_t dirty = DirtyNone;
     if (locationDisplayChanged(previous, next)) {
       dirty |= DirtyLocation;
+      dirty |= DirtyMap;
     }
     if (gnssDisplayChanged(previous, next)) {
       dirty |= DirtyGnssStatus;

@@ -179,6 +179,7 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   CHECK(view.lastView.tracking.latitude == 53.528700f);
   CHECK(view.fullDrawCalls == 1);
   CHECK((view.lastDirtyRegions & MapsApp::DirtyLocation) != 0);
+  CHECK((view.lastDirtyRegions & MapsApp::DirtyMap) != 0);
   CHECK((view.lastDirtyRegions & MapsApp::DirtyTracking) != 0);
 
   // A later sensor poll can advance revisions and timestamps without changing
@@ -201,7 +202,8 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   view.nowMs = 260;
   app.update();
   CHECK(view.fullDrawCalls == 1);
-  CHECK(view.lastDirtyRegions == MapsApp::DirtyLocation);
+  CHECK(view.lastDirtyRegions ==
+        (MapsApp::DirtyLocation | MapsApp::DirtyMap));
 
   // Stop clears demand; the platform loop then deactivates the publisher.
   tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
