@@ -139,7 +139,8 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   tapTrackingButton(app, 220);
   CHECK(!app.isTracking());
 
-  // Both the top and bottom visible rows of the control accept taps.
+  // The upper and lower rows both toggle the same session without bypassing
+  // MapsApp's token ownership.
   tapTrackingButton(app, MapsApp::TrackingControlTop);
   CHECK(app.isTracking());
   tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
