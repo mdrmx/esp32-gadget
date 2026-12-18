@@ -145,9 +145,6 @@ private:
       return;
     }
 
-    http.addHeader(
-        "User-Agent",
-        "gadgetMDRMX");
     http.addHeader("Accept", "image/png");
     http.addHeader("Accept-Encoding", "identity");
 
