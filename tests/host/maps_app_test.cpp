@@ -14,8 +14,17 @@ static void check(bool condition, const char* expression, int line) {
 
 struct FakeView {
   uint32_t nowMs;
-  int drawCalls;
+  int fullDrawCalls;
+  int incrementalDrawCalls;
+  uint8_t lastDirtyRegions;
   MapsApp::ViewState lastView;
+
+  FakeView()
+      : nowMs(0),
+        fullDrawCalls(0),
+        incrementalDrawCalls(0),
+        lastDirtyRegions(MapsApp::DirtyNone),
+        lastView() {}
 };
 
 static FakeView* gView = nullptr;
@@ -26,7 +35,16 @@ static uint32_t fakeMillis() {
 
 static void fakeDraw(const MapsApp::ViewState& view) {
   if (gView == nullptr) return;
-  ++gView->drawCalls;
+  ++gView->fullDrawCalls;
+  gView->lastView = view;
+}
+
+static void fakeDrawIncremental(
+    const MapsApp::ViewState& view,
+    uint8_t dirtyRegions) {
+  if (gView == nullptr) return;
+  ++gView->incrementalDrawCalls;
+  gView->lastDirtyRegions = dirtyRegions;
   gView->lastView = view;
 }
 
@@ -45,9 +63,9 @@ static ApplicationInputEvent tapEvent(
   return event;
 }
 
-static void tapTrackingButton(MapsApp& app) {
-  app.handleInput(tapEvent(true, false, 160, 210));
-  app.handleInput(tapEvent(false, true, 160, 210));
+static void tapTrackingButton(MapsApp& app, int y = 210) {
+  app.handleInput(tapEvent(true, false, 160, y));
+  app.handleInput(tapEvent(false, true, 160, y));
 }
 
 static LocationDemandManager::ProviderCapabilities capabilities(bool tracking) {
@@ -81,43 +99,57 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   LocationDemandManager demand(capabilities(true));
   LocationTrackingPublisher publisher;
   MapsApp app(location, demand, publisher);
-  FakeView view = {100, 0, MapsApp::ViewState()};
+  FakeView view;
+  view.nowMs = 100;
   gView = &view;
 
   MapsApp::Hooks hooks;
   hooks.millisNow = fakeMillis;
   hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
 
   CHECK(app.id() != nullptr);
   CHECK(strcmp(app.id(), "map") == 0);
   CHECK(app.configure(hooks));
   CHECK(app.configure(hooks)); // Hooks may be replaced before first activation.
   CHECK(app.begin());
-  CHECK(view.drawCalls == 1);
+  CHECK(view.fullDrawCalls == 1);
+  CHECK(view.incrementalDrawCalls == 0);
   CHECK(!app.isTracking());
   CHECK(!demand.hasTrackingDemand());
   CHECK(view.lastView.location.valid);
   CHECK(view.lastView.location.source ==
         LocationSnapshotStore::Source::ConfiguredFallback);
 
-  // A drag and a tap outside the control must not start a session.
+  // A DOWN/UP-only drag must use the release coordinates when applying tap
+  // slop, even though the release sample has touchPresent=false.
   app.handleInput(tapEvent(true, false, 160, 210));
-  ApplicationInputEvent moved = tapEvent(false, false, 180, 210);
-  app.handleInput(moved);
   app.handleInput(tapEvent(false, true, 180, 210));
   CHECK(!app.isTracking());
-  app.handleInput(tapEvent(true, false, 160, 180));
-  app.handleInput(tapEvent(false, true, 160, 180));
+
+  // A drag with an intermediate move also cannot start a tracking session.
+  app.handleInput(tapEvent(true, false, 160, 210));
+  app.handleInput(tapEvent(false, false, 180, 210));
+  app.handleInput(tapEvent(false, true, 180, 210));
   CHECK(!app.isTracking());
 
-  // The user explicitly starts tracking from the button.
-  tapTrackingButton(app);
+  // The reserved bottom-edge gesture band is not part of the button hitbox.
+  tapTrackingButton(app, 220);
+  CHECK(!app.isTracking());
+  tapTrackingButton(app, 175);
+  CHECK(!app.isTracking());
+
+  // The last visible row of the relocated button remains tappable.
+  tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
   CHECK(app.isTracking());
   CHECK(demand.hasTrackingDemand());
   CHECK(demand.trackingSessionCount() == 1);
   CHECK(view.lastView.trackingSessionActive);
   CHECK(view.lastView.trackingStatus == MapsApp::TrackingStatus::Active);
   CHECK(!view.lastView.trackingSampleFresh);
+  CHECK(view.fullDrawCalls == 1);
+  CHECK(view.incrementalDrawCalls > 0);
+  CHECK((view.lastDirtyRegions & MapsApp::DirtyTrackingControl) != 0);
 
   // First GNSS fix is immediately visible through the platform publisher.
   publishGnss(
@@ -128,26 +160,54 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   CHECK(view.lastView.tracking.hasSample);
   CHECK(view.lastView.trackingSampleFresh);
   CHECK(view.lastView.tracking.latitude == 53.528700f);
+  CHECK(view.fullDrawCalls == 1);
+  CHECK((view.lastDirtyRegions & MapsApp::DirtyLocation) != 0);
+  CHECK((view.lastDirtyRegions & MapsApp::DirtyTracking) != 0);
+
+  // A later sensor poll can advance revisions and timestamps without changing
+  // any displayed text. It must not invoke either drawing path.
+  const int incrementalBeforeQuietPoll = view.incrementalDrawCalls;
+  CHECK(location.publishFix(
+      53.528700f, -2.267600f,
+      LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 250));
+  view.nowMs = 250;
+  app.update();
+  CHECK(view.fullDrawCalls == 1);
+  CHECK(view.incrementalDrawCalls == incrementalBeforeQuietPoll);
+
+  // A displayed coordinate change repaints only the location region.
+  CHECK(location.publishFix(
+      53.528710f, -2.267600f,
+      LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 260));
+  view.nowMs = 260;
+  app.update();
+  CHECK(view.fullDrawCalls == 1);
+  CHECK((view.lastDirtyRegions & MapsApp::DirtyLocation) != 0);
+  CHECK((view.lastDirtyRegions & MapsApp::DirtyTrackingControl) == 0);
 
   // Stop clears demand; the platform loop then deactivates the publisher.
-  tapTrackingButton(app);
+  tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
   CHECK(!app.isTracking());
   CHECK(!demand.hasTrackingDemand());
   CHECK(view.lastView.trackingStatus == MapsApp::TrackingStatus::Stopped);
   CHECK(!view.lastView.trackingSessionActive);
+  CHECK(view.fullDrawCalls == 1);
+  CHECK((view.lastDirtyRegions & MapsApp::DirtyTrackingControl) != 0);
 
   LocationOptions noOptions;
   CHECK(!demand.effectiveTrackingOptions(noOptions));
   CHECK(!publisher.update(
-      false, noOptions, location.snapshot(), 230,
+      false, noOptions, location.snapshot(), 300,
       demand.trackingGeneration()));
-  view.nowMs = 230;
+  view.nowMs = 300;
   app.update();
   CHECK(!view.lastView.tracking.active);
   CHECK(!view.lastView.tracking.hasSample);
 
   // A suspended Maps app releases the token, and resume starts stopped.
-  tapTrackingButton(app);
+  tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
   CHECK(app.isTracking());
   const LocationDemandManager::LocationSessionId oldSession =
     app.trackingSessionId();
@@ -160,6 +220,7 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   CHECK(app.isActive());
   CHECK(!app.isTracking());
   CHECK(view.lastView.trackingStatus == MapsApp::TrackingStatus::Stopped);
+  CHECK(view.fullDrawCalls == 3);
   app.suspend();
   gView = nullptr;
   return true;
@@ -171,20 +232,24 @@ static bool testProviderUnavailableIsReportedAndDoesNotStartSession() {
   LocationDemandManager demand(capabilities(false));
   LocationTrackingPublisher publisher;
   MapsApp app(location, demand, publisher);
-  FakeView view = {100, 0, MapsApp::ViewState()};
+  FakeView view;
+  view.nowMs = 100;
   gView = &view;
 
   MapsApp::Hooks hooks;
   hooks.millisNow = fakeMillis;
   hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
   CHECK(app.configure(hooks));
   CHECK(app.begin());
 
-  tapTrackingButton(app);
+  tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
   CHECK(!app.isTracking());
   CHECK(!demand.hasTrackingDemand());
   CHECK(view.lastView.trackingStatus ==
         MapsApp::TrackingStatus::ProviderUnavailable);
+  CHECK(view.fullDrawCalls == 1);
+  CHECK(view.incrementalDrawCalls > 0);
 
   app.suspend();
   gView = nullptr;
@@ -197,25 +262,88 @@ static bool testFreshnessExpiresWithoutNewPublisherRevision() {
   LocationDemandManager demand(capabilities(true));
   LocationTrackingPublisher publisher;
   MapsApp app(location, demand, publisher);
-  FakeView view = {100, 0, MapsApp::ViewState()};
+  FakeView view;
+  view.nowMs = 100;
   gView = &view;
 
   MapsApp::Hooks hooks;
   hooks.millisNow = fakeMillis;
   hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
   CHECK(app.configure(hooks));
   CHECK(app.begin());
-  tapTrackingButton(app);
+  tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
   publishGnss(location, publisher, demand, 200, 53.5287f, -2.2676f);
   view.nowMs = 200;
   app.update();
   CHECK(view.lastView.trackingSampleFresh);
+  const int fullDrawsAfterFix = view.fullDrawCalls;
 
   // Current input goes stale after the five-second GNSS freshness window.
   view.nowMs = 5201;
   app.update();
   CHECK(!view.lastView.trackingSampleFresh);
   CHECK(view.lastView.trackingSessionActive);
+  CHECK(view.fullDrawCalls == fullDrawsAfterFix);
+  CHECK((view.lastDirtyRegions & MapsApp::DirtyTracking) != 0);
+  app.suspend();
+  gView = nullptr;
+  return true;
+}
+
+static bool testGnssPollingDoesNotCauseFullScreenRedraw() {
+  LocationSnapshotStore location;
+  location.initialiseFallback(53.48f, -2.24f, 1);
+  LocationDemandManager demand(capabilities(true));
+  LocationTrackingPublisher publisher;
+  MapsApp app(location, demand, publisher);
+  FakeView view;
+  view.nowMs = 100;
+  gView = &view;
+
+  MapsApp::Hooks hooks;
+  hooks.millisNow = fakeMillis;
+  hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
+  CHECK(app.configure(hooks));
+  CHECK(app.begin());
+  CHECK(view.fullDrawCalls == 1);
+
+  // A stream of receiver metadata/location revisions updates only the GNSS
+  // and location rows; the static frame is never cleared again.
+  LocationSnapshotStore::GnssMetadata metadata = {};
+  metadata.hasGgaStatus = true;
+  metadata.fixQuality = 1;
+  metadata.satellitesUsed = 4;
+  metadata.hasGgaHdop = true;
+  metadata.ggaHdop = 2.3f;
+  metadata.ggaObservedAtMs = 200;
+  metadata.hasGsaStatus = true;
+  metadata.fixType = 3;
+  metadata.gsaSatelliteCount = 4;
+  metadata.hasPdop = true;
+  metadata.pdop = 3.4f;
+  metadata.gsaObservedAtMs = 200;
+  CHECK(location.publishGnssMetadata(metadata));
+  view.nowMs = 200;
+  app.update();
+  CHECK(view.fullDrawCalls == 1);
+  CHECK((view.lastDirtyRegions & MapsApp::DirtyGnssStatus) != 0);
+
+  const int partialBefore = view.incrementalDrawCalls;
+  metadata.ggaObservedAtMs = 300;
+  metadata.gsaObservedAtMs = 300;
+  CHECK(location.publishGnssMetadata(metadata));
+  view.nowMs = 300;
+  app.update();
+  CHECK(view.fullDrawCalls == 1);
+  CHECK(view.incrementalDrawCalls == partialBefore);
+
+  // GNSS freshness expiry updates only the relevant labels, never the frame.
+  view.nowMs = 5201;
+  app.update();
+  CHECK(view.fullDrawCalls == 1);
+  CHECK((view.lastDirtyRegions & MapsApp::DirtyGnssStatus) != 0);
   app.suspend();
   gView = nullptr;
   return true;
@@ -225,6 +353,7 @@ int main() {
   CHECK(testMapsRegistrationAndExplicitTrackingLifecycle());
   CHECK(testProviderUnavailableIsReportedAndDoesNotStartSession());
   CHECK(testFreshnessExpiresWithoutNewPublisherRevision());
+  CHECK(testGnssPollingDoesNotCauseFullScreenRedraw());
   printf("Maps app tests passed.\n");
   return EXIT_SUCCESS;
 }
