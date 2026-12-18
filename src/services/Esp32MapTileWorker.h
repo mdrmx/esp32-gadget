@@ -44,6 +44,7 @@ public:
     TileKey tile;
     uint8_t* pngData;
     size_t length;
+    size_t expectedLength;
     int httpStatus;
   };
 
@@ -178,12 +179,42 @@ private:
     }
 
     NetworkClient* stream = http.getStreamPtr();
-    const size_t received = stream != nullptr
-      ? stream->readBytes(data, static_cast<size_t>(responseLength))
-      : 0;
+    const size_t expectedLength = static_cast<size_t>(responseLength);
+    size_t received = 0;
+    uint32_t lastDataAt = millis();
+
+    // NetworkClient::readBytes() can return early when a TLS stream pauses
+    // between packets. Read only the bytes currently available, then continue
+    // until Content-Length has arrived or the body makes no progress.
+    while (stream != nullptr && received < expectedLength) {
+      const int available = stream->available();
+      if (available > 0) {
+        const size_t remaining = expectedLength - received;
+        const size_t requested =
+          static_cast<size_t>(available) < remaining
+            ? static_cast<size_t>(available)
+            : remaining;
+        const int count = stream->read(data + received, requested);
+        if (count > 0) {
+          received += static_cast<size_t>(count);
+          lastDataAt = millis();
+          continue;
+        }
+      }
+
+      if (!http.connected() && stream->available() <= 0) {
+        break;
+      }
+      if (static_cast<uint32_t>(millis() - lastDataAt) >= 15000UL) {
+        break;
+      }
+      vTaskDelay(pdMS_TO_TICKS(1));
+    }
     http.end();
 
-    if (received != static_cast<size_t>(responseLength)) {
+    message.length = received;
+    message.expectedLength = expectedLength;
+    if (received != expectedLength) {
       free(data);
       message.result = Result::ReadFailed;
       post(message);
@@ -192,7 +223,6 @@ private:
 
     message.result = Result::Success;
     message.pngData = data;
-    message.length = received;
     post(message);
   }
 
