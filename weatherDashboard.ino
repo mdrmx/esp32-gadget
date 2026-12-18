@@ -2200,7 +2200,10 @@ void restoreActiveApplicationScreenAfterWiFiSettings() {
     return;
   }
   if (activeId != nullptr && strcmp(activeId, "map") == 0) {
-    mapsApp.refreshMap();
+    // Wi-Fi settings draw into the shared full-screen staging canvas. Restore
+    // every Maps region, including the footer tracking control, rather than
+    // copying only the map viewport back over the modal.
+    mapsApp.refreshDisplay();
     return;
   }
 
@@ -4156,7 +4159,9 @@ void updateMapsTileWorker() {
           static_cast<unsigned long>(message.tile.x),
           static_cast<unsigned long>(message.tile.y),
           static_cast<unsigned>(message.length));
-        mapsApp.refreshDisplay();
+        // The map tile arrived after the screen was restored; only the
+        // viewport needs repainting, not the status/footer controls.
+        mapsApp.refreshMap();
       } else {
         free(message.pngData);
         Serial.println("[MAPS] MapTiler tile response failed validation.");
