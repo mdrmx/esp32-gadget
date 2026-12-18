@@ -461,6 +461,9 @@ String getHeaderTitleText() {
   if (activeId != nullptr && strcmp(activeId, "remote") == 0) {
     return "Remote";
   }
+  if (activeId != nullptr && strcmp(activeId, "map") == 0) {
+    return "Maps";
+  }
   return "Weather";
 }
 
@@ -3989,16 +3992,49 @@ void drawRemoteControlScreen(
       remoteControlCommandLabel);
 }
 
-void drawMapsScreen(const MapsApp::ViewState& view) {
+void drawMapsScreenContents(const MapsApp::ViewState& view) {
   const String clockText = timeService.headerClockText();
   mapsRenderer.draw(view, clockText);
   lastHeaderClock = clockText;
 }
 
+// Use the same full-screen staging canvas as the Wi-Fi settings modal. The
+// frame is composed in RAM and flushed once, avoiding a visible blank frame
+// while the display is being repainted. If the canvas could not be allocated,
+// keep Maps functional with its direct full/region rendering fallback.
+void drawMapsFrame(
+    const MapsApp::ViewState& view,
+    uint8_t dirtyRegions,
+    bool fullFrame) {
+  Arduino_Canvas* frameCanvas = displayManager.tabTransitionCanvas();
+  if (frameCanvas == nullptr || frameCanvas->getFramebuffer() == nullptr) {
+    if (fullFrame) {
+      drawMapsScreenContents(view);
+    } else {
+      mapsRenderer.drawIncremental(view, dirtyRegions);
+    }
+    return;
+  }
+
+  displayManager.beginTabTransitionRender();
+  if (fullFrame) {
+    drawMapsScreenContents(view);
+  } else {
+    mapsRenderer.drawIncremental(view, dirtyRegions);
+  }
+  displayManager.endTabTransitionRender();
+
+  frameCanvas->flush();
+}
+
+void drawMapsScreen(const MapsApp::ViewState& view) {
+  drawMapsFrame(view, MapsApp::DirtyNone, true);
+}
+
 void drawMapsIncremental(
     const MapsApp::ViewState& view,
     uint8_t dirtyRegions) {
-  mapsRenderer.drawIncremental(view, dirtyRegions);
+  drawMapsFrame(view, dirtyRegions, false);
 }
 
 uint32_t mapsAppMillisNow() {
