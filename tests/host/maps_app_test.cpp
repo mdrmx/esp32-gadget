@@ -490,13 +490,13 @@ static bool testAccuracyAndPdopCompareRendererFormatting() {
   // The renderer uses %.0f for provider radius. These values display as
   // 12 m and 13 m, although the previous integer key rounded both to 13.
   CHECK(location.publishFix(
-      53.48f, -2.24f, LocationSnapshotStore::Source::GoogleWiFi,
+      53.48f, -2.24f, LocationSnapshotStore::Source::GoogleWifi,
       12.5f, true, 200));
   view.nowMs = 200;
   app.update();
   const int afterFirstRadius = view.incrementalDrawCalls;
   CHECK(location.publishFix(
-      53.48f, -2.24f, LocationSnapshotStore::Source::GoogleWiFi,
+      53.48f, -2.24f, LocationSnapshotStore::Source::GoogleWifi,
       12.500001f, true, 210));
   view.nowMs = 210;
   app.update();
