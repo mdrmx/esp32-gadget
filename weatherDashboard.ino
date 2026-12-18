@@ -4039,46 +4039,28 @@ void drawMapsFrame(
     return;
   }
 
-  // All Maps dirty regions share the same horizontal bounds. Transfer one
-  // bounding rectangle from the staged framebuffer, not the whole screen:
-  // a GNSS metadata poll therefore updates only its changed row.
-  int dirtyTop = displayManager.height();
-  int dirtyBottom = 0;
-  if ((dirtyRegions & MapsApp::DirtyLocation) != 0) {
-    if (94 < dirtyTop) dirtyTop = 94;
-    if (144 > dirtyBottom) dirtyBottom = 144;
-  }
-  if ((dirtyRegions & MapsApp::DirtyGnssStatus) != 0) {
-    if (144 < dirtyTop) dirtyTop = 144;
-    if (160 > dirtyBottom) dirtyBottom = 160;
-  }
-  if ((dirtyRegions & MapsApp::DirtyTracking) != 0) {
-    if (162 < dirtyTop) dirtyTop = 162;
-    if (176 > dirtyBottom) dirtyBottom = 176;
-  }
-  if ((dirtyRegions & MapsApp::DirtyTrackingControl) != 0) {
-    if (MapsApp::TrackingControlTop < dirtyTop) {
-      dirtyTop = MapsApp::TrackingControlTop;
-    }
-    if (MapsApp::TrackingControlBottom > dirtyBottom) {
-      dirtyBottom = MapsApp::TrackingControlBottom;
-    }
+  // Transfer one bounding rectangle from the staged framebuffer, not
+  // the whole screen: a GNSS metadata poll therefore updates only its row.
+  int dirtyLeft = 0;
+  int dirtyTop = 0;
+  int dirtyWidth = 0;
+  int dirtyHeight = 0;
+  if (!MapsRenderer::dirtyBounds(
+          dirtyRegions, dirtyLeft, dirtyTop, dirtyWidth, dirtyHeight)) {
+    return;
   }
 
   Arduino_GFX* physicalDisplay = displayManager.physicalDisplay();
   const uint16_t* framebuffer = static_cast<const uint16_t*>(
       frameCanvas->getFramebuffer());
-  if (physicalDisplay == nullptr || framebuffer == nullptr ||
-      dirtyBottom <= dirtyTop) {
+  if (physicalDisplay == nullptr || framebuffer == nullptr) {
     return;
   }
 
-  const int dirtyLeft = 8;
-  const int dirtyWidth = displayManager.width() - 16;
   const uint16_t* dirtyPixels = framebuffer +
       (static_cast<size_t>(dirtyTop) * displayManager.width()) + dirtyLeft;
   physicalDisplay->draw16bitRGBBitmap(
-      dirtyLeft, dirtyTop, dirtyPixels, dirtyWidth, dirtyBottom - dirtyTop);
+      dirtyLeft, dirtyTop, dirtyPixels, dirtyWidth, dirtyHeight);
 }
 
 void drawMapsScreen(const MapsApp::ViewState& view) {
