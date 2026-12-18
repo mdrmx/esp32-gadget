@@ -601,7 +601,7 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 
 ### Device validation still required
 
-**Dependency:** the Map launcher tile is not yet a registered application. The sketch currently has no `startTracking()` / `stopTracking()` call and no consumer of `platformLocationTrackingPublisher()`. Build Maps as the first consumer before attempting the session tests below.
+**Dependency status:** the first Maps consumer is implemented on open PR #82. It registers ID `map`, calls `startTracking()` / `stopTracking()` through its own session token and reads `platformLocationTrackingPublisher()`. The user has confirmed the current physical Maps smoke validation passes: the Start control responds, and the in-car test showed live coordinates following vehicle movement. The remaining items below are an extended P5 device regression, not blockers for the current PR.
 
 - [ ] Run a clean Arduino Verify/upload after the Maps consumer is integrated.
 - [ ] Configure a tracking session; verify the first fresh GNSS sample is available without waiting for the normal interval.
@@ -614,3 +614,56 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 - [ ] Confirm no receiver power cycling or UART pauses are expected; the WPI430 has no wired power-enable line.
 
 P4 Arduino Verify and the independent source-arbitration device regression (fix loss, network stale fallback and GNSS reacquisition) remain separate acceptance items.
+
+
+## PR #82 — Maps application as the first GNSS tracking consumer (2026-12-18)
+
+**Branch:** `phase7/06-maps-application-foundation`  
+**PR:** [#82 — Add Maps app as the GNSS tracking consumer](https://github.com/mdrmx/esp32-gadget/pull/82)  
+**Status:** Open for user merge; all 18 strict C++11 host workflow stages passed on the current PR head in [run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601). All 11 inline review threads are resolved.
+
+### Host validation
+
+- [x] Register Maps under the existing launcher ID `map`.
+- [x] Consume `LocationSnapshotStore` and `LocationTrackingPublisher` through platform-owned references; no app-level UART/NMEA or HTTP access.
+- [x] Start a Balanced tracking session only on explicit Start tap, with 1,000 ms update interval and 5 m minimum movement.
+- [x] Stop the session on explicit Stop and release it when Maps is suspended; resume starts with tracking stopped.
+- [x] Test provider-unavailable reporting, tap-versus-drag handling, first-sample visibility and tracking freshness expiry.
+- [x] Run the 18-stage strict C++11 workflow, including the new Maps app suite.
+- [x] Make the lack of a basemap explicit; tile/routing/geocoding provider choice is not silently assumed.
+
+### Physical Maps smoke validation
+
+- [x] User confirms the Maps Start Tracking control responds on the Waveshare device.
+- [x] In-car smoke test: live coordinates updated in real time and followed vehicle movement.
+- [ ] Extended regression (optional follow-up): measure the configured 1 s interval and 5 m movement threshold with diagnostic capture.
+- [ ] Extended regression (optional follow-up): exercise stationary behaviour, explicit Stop/final-session release, suspend/resume and GNSS loss/reacquisition.
+
+No Serial Monitor line is expected when Start is pressed: the Maps button handler currently starts the tracking session and updates the UI without emitting diagnostic Serial output. The drive test was not logged, so it does not establish measured interval/threshold compliance.
+
+The PR does not add basemap tiles, address search, routing, geocoding or offline caching. Those remain separate data-provider and rendering decisions.
+
+
+### Maps rendering and input review fixes
+
+- [x] Initial Maps entry/resume uses the existing full-screen tab-transition staging canvas and one full-frame flush.
+- [x] Location/GNSS/tracking changes compare displayed values rather than snapshot revisions; unchanged NMEA metadata timestamps cause no redraw.
+- [x] Changed location, GNSS status, tracking and control rows are repainted independently; incremental output is composed in the staging canvas and transferred as one dirty bounding rectangle.
+- [x] Preserve a direct-render fallback when the tab-transition canvas/framebuffer is unavailable.
+- [x] Recompose the platform-owned clock/Wi-Fi header in the staging canvas before incremental frame transfers so its backing frame remains coherent.
+- [x] Move the Start/Stop control fully above the y=216 bottom-edge gesture band (hitbox y=178–211).
+- [x] Include final UP coordinates in the 12 px tap-slop check; DOWN at (160,210) followed directly by UP at (180,210) does not toggle tracking.
+- [x] Verify a visible coordinate/GNSS status change repaints only its dirty area, while a revision/timestamp change with identical displayed values causes no draw callback.
+- [x] Full 18-stage strict C++11 workflow passes on the review-fixed head: [run 50243477264](https://github.com/mdrmx/esp32-gadget/actions/runs/50243477264).
+- [x] User-confirmed physical Maps Start control and in-car live-coordinate smoke test pass. The in-car observation was not logged; additional incremental-rendering/flicker inspection is an optional extended regression.
+
+
+### Final PR #82 Maps redraw regression
+
+- [x] Maps displays FRESH/STALE rather than a ticking location-age counter; advancing time without a visible state change does not trigger an app draw.
+- [x] A GNSS metadata revision with identical displayed values does not call either full or incremental drawing.
+- [x] Coordinates that format differently at five decimals generate a dirty location-region update.
+- [x] Display comparison uses the renderer's exact `snprintf` formats for coordinates (`%.5f`), provider radius (`%.0f`) and PDOP (`%.1f`).
+- [x] Regressions cover signed-zero coordinate changes and halfway-rounding cases for coordinates, provider radius and PDOP.
+- [x] The current PR head passed all 18 strict C++11 workflow stages in [run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601).
+- [ ] Optional extended regression: visually inspect the Waveshare display during GNSS polling for flicker or incremental-render artefacts.

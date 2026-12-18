@@ -58,7 +58,9 @@
 #include "src/apps/weather/Esp32WeatherApp.h"
 #include "src/apps/weather/WeatherMetricCatalog.h"
 #include "src/apps/remote/RemoteControlApp.h"
+#include "src/apps/maps/MapsApp.h"
 #include "src/ui/RemoteControlRenderer.h"
+#include "src/ui/MapsRenderer.h"
 #include "src/ui/RemotePresetEditorRenderer.h"
 
 // Owns registered application lifecycles; the sketch remains the composition root.
@@ -137,6 +139,9 @@ LocationDemandManager locationDemandManager;
 // Tracks a separate session-scoped GNSS sample stream. The shared location
 // snapshot continues receiving every valid fix to preserve freshness.
 LocationTrackingPublisher locationTrackingPublisher;
+// Maps is the first foreground consumer of the session-scoped GNSS stream.
+MapsApp mapsApp(locationSnapshotStore, locationDemandManager,
+                locationTrackingPublisher);
 Esp32LocationLookupWorker locationLookupWorker;
 LocationAcquisitionPolicy locationAcquisitionPolicy;
 IRTransceiverService irTransceiverService;
@@ -207,6 +212,12 @@ const ApplicationLauncherRenderer::Colours APPLICATION_LAUNCHER_COLOURS = {
 
 ApplicationLauncherRenderer applicationLauncherRenderer(
   displayManager, textRenderer, APPLICATION_LAUNCHER_COLOURS);
+
+const MapsRenderer::Colours MAPS_RENDERER_COLOURS = {
+  BG, PANEL, UI_INK, MUTED, BG, BURNT_ORANGE_LIGHT, UI_INK
+};
+MapsRenderer mapsRenderer(
+  displayManager, headerRenderer, textRenderer, MAPS_RENDERER_COLOURS);
 
 const RemoteControlRenderer::Colours REMOTE_CONTROL_COLOURS = {
   BG, BG, UI_INK, BURNT_ORANGE_LIGHT
@@ -450,6 +461,9 @@ String getHeaderTitleText() {
   if (activeId != nullptr && strcmp(activeId, "remote") == 0) {
     return "Remote";
   }
+  if (activeId != nullptr && strcmp(activeId, "map") == 0) {
+    return "Maps";
+  }
   return "Weather";
 }
 
@@ -477,6 +491,10 @@ void drawHeaderClockOnly(const String& clockText) {
   lastHeaderClock = clockText;
 }
 
+// Declared here because the platform header refresh callbacks precede the
+// Maps-specific staged-render implementation below.
+bool drawMapsHeaderRegion(bool clockChanged, bool wifiChanged);
+
 void updateWiFiSignalIndicator() {
   const uint32_t nowMs = millis();
   const bool connected = connectivityManager.isConnected();
@@ -493,14 +511,18 @@ void updateWiFiSignalIndicator() {
   const uint8_t strengthLevel =
       connected ? wifiSignalMeter.level() : 0;
   if (headerRenderer.setWiFiStatus(connected, strengthLevel)) {
-    headerRenderer.drawWiFiIndicator(BG, UI_INK, UI_INK);
+    if (!drawMapsHeaderRegion(false, true)) {
+      headerRenderer.drawWiFiIndicator(BG, UI_INK, UI_INK);
+    }
   }
 }
 
 void refreshHeaderClock() {
   String clockText = timeService.headerClockText();
   if (clockText != lastHeaderClock) {
-    drawHeaderClockOnly(clockText);
+    if (!drawMapsHeaderRegion(true, false)) {
+      drawHeaderClockOnly(clockText);
+    }
   }
 }
 
@@ -2162,6 +2184,10 @@ void restoreActiveApplicationScreenAfterWiFiSettings() {
     // Wi-Fi settings are a platform overlay. Restore the active Remote view,
     // including its last-command feedback, rather than drawing Weather.
     remoteControlApp.refreshDisplay();
+    return;
+  }
+  if (activeId != nullptr && strcmp(activeId, "map") == 0) {
+    mapsApp.refreshDisplay();
     return;
   }
 
@@ -3974,6 +4000,128 @@ void drawRemoteControlScreen(
       remoteControlCommandLabel);
 }
 
+void drawMapsScreenContents(const MapsApp::ViewState& view) {
+  const String clockText = timeService.headerClockText();
+  mapsRenderer.draw(view, clockText);
+  lastHeaderClock = clockText;
+}
+
+// Keep platform-owned clock and Wi-Fi header changes buffered while Maps is
+// foregrounded. This avoids individual SPI operations over the static screen.
+bool drawMapsHeaderRegion(bool clockChanged, bool wifiChanged) {
+  const char* activeId = applicationManager.activeId();
+  if (activeId == nullptr || strcmp(activeId, "map") != 0 ||
+      wifiSettingsScreen != WiFiSettingsScreen::Closed) {
+    return false;
+  }
+
+  Arduino_Canvas* canvas = displayManager.tabTransitionCanvas();
+  Arduino_GFX* physical = displayManager.physicalDisplay();
+  if (canvas == nullptr || canvas->getFramebuffer() == nullptr ||
+      physical == nullptr) {
+    return false;
+  }
+
+  displayManager.beginTabTransitionRender();
+  if (clockChanged) {
+    const String clockText = timeService.headerClockText();
+    headerRenderer.drawClockOnly(clockText, BG, UI_INK, UI_INK);
+    lastHeaderClock = clockText;
+  }
+  if (wifiChanged) {
+    headerRenderer.drawWiFiIndicator(BG, UI_INK, UI_INK);
+  }
+  displayManager.endTabTransitionRender();
+
+  // Arduino_GFX's bulk RAM-bitmap overload takes a mutable framebuffer
+  // pointer and expects tightly packed rows. The staging canvas is 320 pixels
+  // wide, so copy its complete 320x36 header band rather than a narrow crop
+  // whose source rows would retain the wider canvas stride.
+  uint16_t* pixels = static_cast<uint16_t*>(canvas->getFramebuffer());
+  if (pixels == nullptr) return false;
+
+  physical->draw16bitRGBBitmap(
+      0, 0, pixels, displayManager.width(), 36);
+  return true;
+}
+
+// Use the same full-screen staging canvas as the Wi-Fi settings modal. The
+// frame is composed in RAM and flushed once, avoiding a visible blank frame
+// while the display is being repainted. If the canvas could not be allocated,
+// keep Maps functional with its direct full/region rendering fallback.
+void drawMapsFrame(
+    const MapsApp::ViewState& view,
+    uint8_t dirtyRegions,
+    bool fullFrame) {
+  Arduino_Canvas* frameCanvas = displayManager.tabTransitionCanvas();
+  if (frameCanvas == nullptr || frameCanvas->getFramebuffer() == nullptr) {
+    // A single fallback direct render is retained when staging allocation
+    // fails. Keep the platform header out of this path during body-only updates.
+    if (fullFrame) {
+      drawMapsScreenContents(view);
+    } else {
+      mapsRenderer.drawIncremental(view, dirtyRegions);
+    }
+    return;
+  }
+
+  displayManager.beginTabTransitionRender();
+  if (fullFrame) {
+    drawMapsScreenContents(view);
+  } else {
+    // The header is independently maintained by the platform. Compose only
+    // the changed Maps body rows; never repaint the header during data refresh.
+    mapsRenderer.drawIncremental(view, dirtyRegions);
+  }
+  displayManager.endTabTransitionRender();
+
+  if (fullFrame) {
+    // Initial entry, resume and explicit restoration flush the composed frame
+    // as one bitmap rather than a sequence of widget-level SPI operations.
+    frameCanvas->flush();
+    return;
+  }
+
+  // Transfer one bounding rectangle from the staged framebuffer, not
+  // the whole screen: a GNSS metadata poll therefore updates only its row.
+  int dirtyLeft = 0;
+  int dirtyTop = 0;
+  int dirtyWidth = 0;
+  int dirtyHeight = 0;
+  if (!MapsRenderer::dirtyBounds(
+          dirtyRegions, dirtyLeft, dirtyTop, dirtyWidth, dirtyHeight)) {
+    return;
+  }
+
+  Arduino_GFX* physicalDisplay = displayManager.physicalDisplay();
+  // Keep the framebuffer mutable to select Arduino_GFX's bulk RAM-bitmap
+  // overload rather than its slower per-pixel const-pointer implementation.
+  uint16_t* framebuffer = static_cast<uint16_t*>(
+      frameCanvas->getFramebuffer());
+  if (physicalDisplay == nullptr || framebuffer == nullptr) {
+    return;
+  }
+
+  uint16_t* dirtyPixels = framebuffer +
+      (static_cast<size_t>(dirtyTop) * displayManager.width()) + dirtyLeft;
+  physicalDisplay->draw16bitRGBBitmap(
+      dirtyLeft, dirtyTop, dirtyPixels, dirtyWidth, dirtyHeight);
+}
+
+void drawMapsScreen(const MapsApp::ViewState& view) {
+  drawMapsFrame(view, MapsApp::DirtyNone, true);
+}
+
+void drawMapsIncremental(
+    const MapsApp::ViewState& view,
+    uint8_t dirtyRegions) {
+  drawMapsFrame(view, dirtyRegions, false);
+}
+
+uint32_t mapsAppMillisNow() {
+  return static_cast<uint32_t>(millis());
+}
+
 void weatherAppRefreshStarted() {
   DEBUG_PRINTLN("Refreshing weather and forecast...");
 }
@@ -4024,15 +4172,17 @@ void setup() {
       WEATHER_METRIC_PANEL_HEIGHT);
   }
 
-  // Full-screen RGB565 buffer used only when changing tabs. This is the
-  // largest canvas, so allocate it last and keep instant-switch fallback.
+  // Full-screen RGB565 buffer used for atomic Maps and Wi-Fi screen
+  // composition. Report its availability in live builds because Maps falls
+  // back to direct widget drawing when this allocation is unavailable.
   if (!displayManager.createTabTransitionCanvas(
         displayManager.width(),
         displayManager.height())) {
-    DEBUG_PRINTLN("Tab-transition canvas unavailable; tab changes will be instant.");
+    Serial.println(
+        "[DISPLAY] Tab-transition canvas unavailable; Maps uses direct-render fallback.");
   } else {
-    DEBUG_PRINTF(
-      "Tab-transition canvas ready: %d x %d\n",
+    Serial.printf(
+      "[DISPLAY] Tab-transition canvas ready: %d x %d.\\n",
       displayManager.width(),
       displayManager.height());
   }
@@ -4215,7 +4365,20 @@ void setup() {
     while (true) delay(1000);
   }
 
-  Serial.println("[APP] Registered Weather and Remote Control.");
+  MapsApp::Hooks mapsHooks;
+  mapsHooks.millisNow = mapsAppMillisNow;
+  mapsHooks.draw = drawMapsScreen;
+  mapsHooks.drawIncremental = drawMapsIncremental;
+  if (!mapsApp.configure(mapsHooks)) {
+    Serial.println("Maps application failed to configure.");
+    while (true) delay(1000);
+  }
+  if (!applicationManager.registerApplication(mapsApp)) {
+    Serial.println("Maps application registration failed.");
+    while (true) delay(1000);
+  }
+
+  Serial.println("[APP] Registered Weather, Remote Control and Maps.");
 
   // Boot into the platform launcher with no application active. Draw the
   // launcher first, then start the preferred Wi-Fi association asynchronously
