@@ -242,10 +242,12 @@ class MapsRenderer {
     pngDecoder_.close();
     if (decoded != PNG_SUCCESS) return false;
 
-    const int markerX = MapLeft +
+    int markerX = MapLeft +
       static_cast<int>(locationTile.pixelX / 2.0 + 0.5);
-    const int markerY = MapTop +
+    int markerY = MapTop +
       static_cast<int>(locationTile.pixelY / 2.0 + 0.5);
+    if (markerX >= MapLeft + MapSize) markerX = MapLeft + MapSize - 1;
+    if (markerY >= MapTop + MapSize) markerY = MapTop + MapSize - 1;
     target->fillCircle(markerX, markerY, 5, 0xFFFF);
     target->fillCircle(markerX, markerY, 3, 0xE800);
     return true;
@@ -256,8 +258,6 @@ class MapsRenderer {
       Arduino_GFX* target) const {
     target->fillRect(
         MapLeft, MapTop, MapSize, MapSize, colours_.panel);
-    target->drawRect(
-        MapLeft, MapTop, MapSize, MapSize, colours_.ink);
 
     MapTileCoordinates::Tile tile;
     const bool hasLocationTile = view.location.valid &&
@@ -272,11 +272,14 @@ class MapsRenderer {
       textRenderer_.drawCenteredText(
           tileCache_.hasTile()
             ? "WAITING FOR TILE"
-            : "FETCHING MAP TILE",
+            : "MAP NOT LOADED",
           MapTop + 52, 1, colours_.ink);
       textRenderer_.drawCenteredText(
           "OSM / ZOOM 16", MapTop + 68, 1, colours_.muted);
     }
+    // Keep the tile imagery inside a visible frame.
+    target->drawRect(
+        MapLeft, MapTop, MapSize, MapSize, colours_.ink);
   }
 
   void drawAttribution() const {

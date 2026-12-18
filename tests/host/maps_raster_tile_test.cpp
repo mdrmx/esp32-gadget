@@ -71,9 +71,7 @@ static bool testTileIdentityIgnoresPixelOffset() {
   MapTileCoordinates::Tile second;
   CHECK(MapTileCoordinates::fromLocation(53.5, -2.2, 16, first));
   CHECK(MapTileCoordinates::fromLocation(53.50001, -2.20001, 16, second));
-  if (first.x == second.x && first.y == second.y) {
-    CHECK(MapTileCoordinates::sameTile(first, second));
-  }
+  CHECK(MapTileCoordinates::sameTile(first, second));
   CHECK(!MapTileCoordinates::sameTile(first, MapTileCoordinates::Tile()));
   return true;
 }
@@ -97,6 +95,14 @@ static bool testCacheOwnershipAndValidation() {
     0x00, 0x00, 0x00, 0x0d, 'I', 'H', 'D', 'R',
     0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00
   };
+  uint8_t* wrongDimensions = static_cast<uint8_t*>(malloc(24));
+  CHECK(wrongDimensions != nullptr);
+  memcpy(wrongDimensions, header, sizeof(header));
+  wrongDimensions[19] = 1;
+  CHECK(!cache.store(tile, wrongDimensions, 24));
+  free(wrongDimensions);
+  CHECK(!cache.hasTile());
+
   uint8_t* png = static_cast<uint8_t*>(malloc(32));
   CHECK(png != nullptr);
   memcpy(png, header, sizeof(header));
@@ -117,7 +123,7 @@ static bool testCacheOwnershipAndValidation() {
   CHECK(replacement != nullptr);
   memcpy(replacement, header, sizeof(header));
   memset(replacement + sizeof(header), 1, 8);
-  CHECK(cache.store(other, replacement, 16));
+  CHECK(cache.store(other, replacement, 32));
   CHECK(cache.contains(other));
   CHECK(!cache.contains(tile));
   cache.clear();
