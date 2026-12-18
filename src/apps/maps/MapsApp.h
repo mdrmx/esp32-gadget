@@ -85,7 +85,6 @@ class MapsApp : public Application {
         touchMoved_(false),
         touchStartX_(0),
         touchStartY_(0),
-        forceRedraw_(true),
         lastRenderMs_(0),
         lastLocationRevision_(0),
         lastTrackingRevision_(0),
@@ -113,7 +112,7 @@ class MapsApp : public Application {
     resetTouch();
     trackingSessionId_ = 0;
     trackingStatus_ = TrackingStatus::Stopped;
-    render(true);
+    render();
     return true;
   }
 
@@ -177,9 +176,8 @@ class MapsApp : public Application {
     const bool freshnessRefreshDue =
       static_cast<uint32_t>(nowMs - lastRenderMs_) >= 1000UL;
 
-    if (forceRedraw_ || locationChanged || trackingChanged ||
-        freshnessRefreshDue) {
-      render(true);
+    if (locationChanged || trackingChanged || freshnessRefreshDue) {
+      render();
     }
   }
 
@@ -229,7 +227,6 @@ class MapsApp : public Application {
   bool touchMoved_;
   int16_t touchStartX_;
   int16_t touchStartY_;
-  bool forceRedraw_;
   uint32_t lastRenderMs_;
   uint32_t lastLocationRevision_;
   uint32_t lastTrackingRevision_;
@@ -267,10 +264,9 @@ class MapsApp : public Application {
     trackingStatus_ = released
       ? TrackingStatus::Stopped
       : TrackingStatus::ReleaseFailed;
-    forceRedraw_ = true;
-  }
+    }
 
-  void render(bool force) {
+  void render() {
     if (!active_ || hooks_.draw == nullptr) {
       return;
     }
@@ -305,7 +301,6 @@ class MapsApp : public Application {
     lastRenderMs_ = nowMs;
     lastLocationRevision_ = viewState_.location.revision;
     lastTrackingRevision_ = viewState_.tracking.revision;
-    forceRedraw_ = !force;
   }
 
   static TrackingStatus mapSessionStatus(
