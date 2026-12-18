@@ -4163,8 +4163,11 @@ void updateMapsTileWorker() {
     } else {
       if (message.pngData != nullptr) free(message.pngData);
       Serial.printf(
-        "[MAPS] Tile request failed (status=%d, result=%u).\n",
-        message.httpStatus, static_cast<unsigned>(message.result));
+        "[MAPS] Tile request failed (status=%d, result=%u, bytes=%lu/%lu).\n",
+        message.httpStatus,
+        static_cast<unsigned>(message.result),
+        static_cast<unsigned long>(message.length),
+        static_cast<unsigned long>(message.expectedLength));
     }
   }
 
