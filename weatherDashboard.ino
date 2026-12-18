@@ -4136,20 +4136,13 @@ void updateMapsTileWorker() {
     mapsTileRequestInProgress = false;
     if (message.result == Esp32MapTileWorker::Result::Success &&
         message.pngData != nullptr) {
-      MapTileCoordinates::Tile completedTile;
-      const bool validTile = MapTileCoordinates::fromLocation(
-        locationSnapshotStore.snapshot().latitude,
-        locationSnapshotStore.snapshot().longitude,
-        message.tile.zoom,
-        completedTile);
       MapTileCoordinates::Tile responseTile;
       responseTile.zoom = message.tile.zoom;
       responseTile.x = message.tile.x;
       responseTile.y = message.tile.y;
       responseTile.valid = true;
 
-      if (validTile &&
-          mapsRasterTileCache.store(
+      if (mapsRasterTileCache.store(
             responseTile, message.pngData, message.length)) {
         Serial.printf(
           "[MAPS] Cached OSM tile z%u/%lu/%lu (%u bytes).\n",

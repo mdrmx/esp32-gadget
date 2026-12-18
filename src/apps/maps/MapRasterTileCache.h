@@ -10,7 +10,7 @@
 // firmware uses PSRAM); this class validates and owns successful transfers.
 class MapRasterTileCache {
 public:
-  static const size_t MinPngBytes = 8;
+  static const size_t MinPngBytes = 24;
   static const size_t MaxPngBytes = 128U * 1024U;
 
   MapRasterTileCache()
@@ -48,7 +48,7 @@ public:
       size_t length) {
     if (!tile.valid || ownedData == nullptr ||
         length < MinPngBytes || length > MaxPngBytes ||
-        !hasPngSignature(ownedData, length)) {
+        !isValidTilePng(ownedData, length)) {
       return false;
     }
 
@@ -86,15 +86,23 @@ private:
     Key() : zoom(0), x(0), y(0) {}
   };
 
-  static bool hasPngSignature(const uint8_t* data, size_t length) {
+  static bool isValidTilePng(const uint8_t* data, size_t length) {
     static const uint8_t signature[8] = {
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
     };
-    if (data == nullptr || length < sizeof(signature)) return false;
+    if (data == nullptr || length < MinPngBytes) return false;
     for (size_t i = 0; i < sizeof(signature); ++i) {
       if (data[i] != signature[i]) return false;
     }
-    return true;
+
+    // PNG IHDR must be the first chunk. Validate the expected 256x256 tile
+    // dimensions before retaining the compressed data in the one-slot cache.
+    return data[12] == 'I' && data[13] == 'H' &&
+      data[14] == 'D' && data[15] == 'R' &&
+      data[16] == 0 && data[17] == 0 &&
+      data[18] == 1 && data[19] == 0 &&
+      data[20] == 0 && data[21] == 0 &&
+      data[22] == 1 && data[23] == 0;
   }
 
   uint8_t* data_;

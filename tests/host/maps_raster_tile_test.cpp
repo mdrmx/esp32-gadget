@@ -85,36 +85,38 @@ static bool testCacheOwnershipAndValidation() {
   CHECK(!cache.hasTile());
   CHECK(!cache.contains(tile));
 
-  uint8_t* invalid = static_cast<uint8_t*>(malloc(8));
+  uint8_t* invalid = static_cast<uint8_t*>(malloc(24));
   CHECK(invalid != nullptr);
-  memset(invalid, 0, 8);
-  CHECK(!cache.store(tile, invalid, 8));
+  memset(invalid, 0, 24);
+  CHECK(!cache.store(tile, invalid, 24));
   free(invalid);
   CHECK(!cache.hasTile());
 
-  const uint8_t signature[8] = {
-    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a
+  const uint8_t header[24] = {
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 'I', 'H', 'D', 'R',
+    0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00
   };
-  uint8_t* png = static_cast<uint8_t*>(malloc(16));
+  uint8_t* png = static_cast<uint8_t*>(malloc(32));
   CHECK(png != nullptr);
-  memcpy(png, signature, 8);
-  memset(png + 8, 0, 8);
-  CHECK(cache.store(tile, png, 16));
+  memcpy(png, header, sizeof(header));
+  memset(png + sizeof(header), 0, 8);
+  CHECK(cache.store(tile, png, 32));
   CHECK(cache.hasTile());
   CHECK(cache.contains(tile));
   CHECK(cache.data(nullptr) == png);
   size_t length = 0;
   CHECK(cache.data(&length) == png);
-  CHECK(length == 16);
+  CHECK(length == 32);
 
   MapTileCoordinates::Tile other = tile;
   other.x++;
   CHECK(!cache.contains(other));
 
-  uint8_t* replacement = static_cast<uint8_t*>(malloc(16));
+  uint8_t* replacement = static_cast<uint8_t*>(malloc(32));
   CHECK(replacement != nullptr);
-  memcpy(replacement, signature, 8);
-  memset(replacement + 8, 1, 8);
+  memcpy(replacement, header, sizeof(header));
+  memset(replacement + sizeof(header), 1, 8);
   CHECK(cache.store(other, replacement, 16));
   CHECK(cache.contains(other));
   CHECK(!cache.contains(tile));
