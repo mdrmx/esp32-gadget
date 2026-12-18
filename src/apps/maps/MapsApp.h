@@ -335,9 +335,13 @@ class MapsApp : public Application {
   }
 
   static int32_t displayKey(float value, float scale) {
-    const float scaled = value * scale;
+    // Match the decimal rounding used by MapsRenderer's printf formats.
+    // Multiplying by 100000 in float can collapse adjacent coordinates that
+    // still render as different five-decimal strings.
+    const double scaled =
+      static_cast<double>(value) * static_cast<double>(scale);
     return static_cast<int32_t>(
-      scaled >= 0.0f ? scaled + 0.5f : scaled - 0.5f);
+      scaled >= 0.0 ? scaled + 0.5 : scaled - 0.5);
   }
 
   static bool locationDisplayChanged(
