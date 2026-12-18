@@ -24,14 +24,22 @@ class MapsApp : public Application {
     ReleaseFailed
   };
 
+  enum DirtyRegion : uint8_t {
+    DirtyNone = 0,
+    DirtyLocation = 1 << 0,
+    DirtyGnssStatus = 1 << 1,
+    DirtyTracking = 1 << 2,
+    DirtyTrackingControl = 1 << 3
+  };
+
   enum {
     DefaultTrackingIntervalMs = 1000UL,
     DefaultMinimumMovementMeters = 5UL,
     TapSlopPx = 12,
     TrackingControlLeft = 8,
-    TrackingControlTop = 192,
+    TrackingControlTop = 178,
     TrackingControlRight = 312,
-    TrackingControlBottom = 232
+    TrackingControlBottom = 212
   };
 
   struct ViewState {
@@ -63,9 +71,16 @@ class MapsApp : public Application {
 
   struct Hooks {
     uint32_t (*millisNow)();
+    // Full draw is reserved for first activation, resume and explicit
+    // display restoration (for example, after a platform modal).
     void (*draw)(const ViewState&);
+    // Normal data changes draw only the visible regions that changed.
+    void (*drawIncremental)(const ViewState&, uint8_t dirtyRegions);
 
-    Hooks() : millisNow(nullptr), draw(nullptr) {}
+    Hooks()
+        : millisNow(nullptr),
+          draw(nullptr),
+          drawIncremental(nullptr) {}
   };
 
   MapsApp(
@@ -85,9 +100,6 @@ class MapsApp : public Application {
         touchMoved_(false),
         touchStartX_(0),
         touchStartY_(0),
-        lastRenderMs_(0),
-        lastLocationRevision_(0),
-        lastTrackingRevision_(0),
         viewState_() {}
 
   const char* id() const override {
@@ -95,7 +107,8 @@ class MapsApp : public Application {
   }
 
   bool configure(const Hooks& hooks) {
-    if (active_ || hooks.millisNow == nullptr || hooks.draw == nullptr) {
+    if (active_ || hooks.millisNow == nullptr ||
+        hooks.draw == nullptr || hooks.drawIncremental == nullptr) {
       return false;
     }
     hooks_ = hooks;
@@ -112,7 +125,7 @@ class MapsApp : public Application {
     resetTouch();
     trackingSessionId_ = 0;
     trackingStatus_ = TrackingStatus::Stopped;
-    render();
+    renderFull();
     return true;
   }
 
@@ -126,7 +139,7 @@ class MapsApp : public Application {
     // explicit foreground mode and must be started again after resuming.
     trackingSessionId_ = 0;
     trackingStatus_ = TrackingStatus::Stopped;
-    render();
+    renderFull();
     return true;
   }
 
@@ -143,7 +156,10 @@ class MapsApp : public Application {
       touchStartY_ = event.y;
     }
 
-    if (touchActive_ && event.touchPresent && event.hasPosition &&
+    // GestureRecognizer marks the release event touchPresent=false. Its final
+    // coordinates still matter: a DOWN/UP-only drag must exceed tap slop too.
+    if (touchActive_ && event.hasPosition &&
+        (event.touchPresent || event.touchReleased) &&
         (absoluteDifference(event.x, touchStartX_) > TapSlopPx ||
          absoluteDifference(event.y, touchStartY_) > TapSlopPx)) {
       touchMoved_ = true;
@@ -160,24 +176,8 @@ class MapsApp : public Application {
   }
 
   void update() override {
-    if (!active_) {
-      return;
-    }
-
-    const uint32_t nowMs = hooks_.millisNow();
-    const LocationSnapshotStore::Snapshot location = location_.snapshot();
-    const LocationTrackingPublisher::Snapshot tracking =
-      trackingPublisher_.snapshot();
-
-    const bool locationChanged =
-      location.revision != lastLocationRevision_;
-    const bool trackingChanged =
-      tracking.revision != lastTrackingRevision_;
-    const bool freshnessRefreshDue =
-      static_cast<uint32_t>(nowMs - lastRenderMs_) >= 1000UL;
-
-    if (locationChanged || trackingChanged || freshnessRefreshDue) {
-      render();
+    if (active_) {
+      renderIncremental();
     }
   }
 
@@ -193,7 +193,7 @@ class MapsApp : public Application {
 
   void refreshDisplay() {
     if (active_) {
-      render();
+      renderFull();
     }
   }
 
@@ -227,9 +227,6 @@ class MapsApp : public Application {
   bool touchMoved_;
   int16_t touchStartX_;
   int16_t touchStartY_;
-  uint32_t lastRenderMs_;
-  uint32_t lastLocationRevision_;
-  uint32_t lastTrackingRevision_;
   ViewState viewState_;
 
   void toggleTracking() {
@@ -250,7 +247,7 @@ class MapsApp : public Application {
         trackingStatus_ = mapSessionStatus(result.status);
       }
     }
-    render();
+    renderIncremental();
   }
 
   void releaseTrackingSession() {
@@ -264,43 +261,175 @@ class MapsApp : public Application {
     trackingStatus_ = released
       ? TrackingStatus::Stopped
       : TrackingStatus::ReleaseFailed;
-    }
+  }
 
-  void render() {
+  ViewState buildViewState() const {
+    ViewState next;
+    const uint32_t nowMs = hooks_.millisNow();
+    next.location = location_.snapshot();
+    next.tracking = trackingPublisher_.snapshot();
+    next.trackingStatus = trackingStatus_;
+    next.locationFresh =
+      next.location.valid &&
+      !LocationSourceArbitration::isStale(next.location, nowMs);
+    next.trackingSessionActive = trackingSessionId_ != 0;
+    next.trackingSampleFresh =
+      next.trackingSessionActive &&
+      trackingPublisher_.hasFreshSample(nowMs);
+    next.trackingSessionCount = demand_.trackingSessionCount();
+    next.nowMs = nowMs;
+    next.locationAgeMs = next.location.valid
+      ? static_cast<uint32_t>(nowMs - next.location.observedAtMs)
+      : 0;
+    next.trackingInputAgeMs =
+      next.tracking.hasCurrentGnssFix
+        ? static_cast<uint32_t>(
+            nowMs - next.tracking.currentGnssFixObservedAtMs)
+        : 0;
+    next.trackingSampleAgeMs = next.tracking.hasSample
+      ? static_cast<uint32_t>(
+          nowMs - next.tracking.fixObservedAtMs)
+      : 0;
+    return next;
+  }
+
+  void renderFull() {
     if (!active_ || hooks_.draw == nullptr) {
       return;
     }
-
-    const uint32_t nowMs = hooks_.millisNow();
-    viewState_.location = location_.snapshot();
-    viewState_.tracking = trackingPublisher_.snapshot();
-    viewState_.trackingStatus = trackingStatus_;
-    viewState_.locationFresh =
-      viewState_.location.valid &&
-      !LocationSourceArbitration::isStale(viewState_.location, nowMs);
-    viewState_.trackingSessionActive = trackingSessionId_ != 0;
-    viewState_.trackingSampleFresh =
-      viewState_.trackingSessionActive &&
-      trackingPublisher_.hasFreshSample(nowMs);
-    viewState_.trackingSessionCount = demand_.trackingSessionCount();
-    viewState_.nowMs = nowMs;
-    viewState_.locationAgeMs = viewState_.location.valid
-      ? static_cast<uint32_t>(nowMs - viewState_.location.observedAtMs)
-      : 0;
-    viewState_.trackingInputAgeMs =
-      viewState_.tracking.hasCurrentGnssFix
-        ? static_cast<uint32_t>(
-            nowMs - viewState_.tracking.currentGnssFixObservedAtMs)
-        : 0;
-    viewState_.trackingSampleAgeMs = viewState_.tracking.hasSample
-      ? static_cast<uint32_t>(
-          nowMs - viewState_.tracking.fixObservedAtMs)
-      : 0;
-
+    viewState_ = buildViewState();
     hooks_.draw(viewState_);
-    lastRenderMs_ = nowMs;
-    lastLocationRevision_ = viewState_.location.revision;
-    lastTrackingRevision_ = viewState_.tracking.revision;
+  }
+
+  void renderIncremental() {
+    if (!active_ || hooks_.drawIncremental == nullptr) {
+      return;
+    }
+
+    const ViewState next = buildViewState();
+    const uint8_t dirtyRegions = changedRegions(viewState_, next);
+    viewState_ = next;
+    if (dirtyRegions != DirtyNone) {
+      hooks_.drawIncremental(viewState_, dirtyRegions);
+    }
+  }
+
+  static uint8_t changedRegions(
+      const ViewState& previous,
+      const ViewState& next) {
+    uint8_t dirty = DirtyNone;
+    if (locationDisplayChanged(previous, next)) {
+      dirty |= DirtyLocation;
+    }
+    if (gnssDisplayChanged(previous, next)) {
+      dirty |= DirtyGnssStatus;
+    }
+    if (trackingDisplayChanged(previous, next)) {
+      dirty |= DirtyTracking;
+    }
+    if (previous.trackingSessionActive != next.trackingSessionActive ||
+        previous.trackingStatus != next.trackingStatus) {
+      dirty |= DirtyTrackingControl;
+    }
+    return dirty;
+  }
+
+  static int32_t displayKey(float value, float scale) {
+    const float scaled = value * scale;
+    return static_cast<int32_t>(
+      scaled >= 0.0f ? scaled + 0.5f : scaled - 0.5f);
+  }
+
+  static bool locationDisplayChanged(
+      const ViewState& previous,
+      const ViewState& next) {
+    if (previous.location.valid != next.location.valid ||
+        previous.location.source != next.location.source ||
+        previous.locationFresh != next.locationFresh ||
+        previous.locationAgeMs / 1000UL != next.locationAgeMs / 1000UL ||
+        previous.location.hasAccuracyRadius !=
+          next.location.hasAccuracyRadius) {
+      return true;
+    }
+    if (!next.location.valid) {
+      return false;
+    }
+    if (displayKey(previous.location.latitude, 100000.0f) !=
+          displayKey(next.location.latitude, 100000.0f) ||
+        displayKey(previous.location.longitude, 100000.0f) !=
+          displayKey(next.location.longitude, 100000.0f)) {
+      return true;
+    }
+    return next.location.hasAccuracyRadius &&
+      displayKey(previous.location.accuracyRadiusMeters, 1.0f) !=
+        displayKey(next.location.accuracyRadiusMeters, 1.0f);
+  }
+
+  static bool ggaFresh(const ViewState& view) {
+    return view.location.gnss.hasGgaStatus &&
+      static_cast<uint32_t>(
+        view.nowMs - view.location.gnss.ggaObservedAtMs) <=
+          LocationSnapshotStore::GnssFreshnessMs;
+  }
+
+  static bool gsaFresh(const ViewState& view) {
+    return view.location.gnss.hasGsaStatus &&
+      static_cast<uint32_t>(
+        view.nowMs - view.location.gnss.gsaObservedAtMs) <=
+          LocationSnapshotStore::GnssFreshnessMs;
+  }
+
+  static int ggaDisplayState(const ViewState& view) {
+    if (!ggaFresh(view)) return -1;
+    return view.location.gnss.fixQuality > 0 ? 1 : 0;
+  }
+
+  static int gsaDisplayState(const ViewState& view) {
+    return gsaFresh(view) ? view.location.gnss.fixType : 0;
+  }
+
+  static int satelliteDisplayCount(const ViewState& view) {
+    if (gsaFresh(view)) {
+      return view.location.gnss.gsaSatelliteCount;
+    }
+    if (ggaFresh(view)) {
+      return view.location.gnss.satellitesUsed;
+    }
+    return -1;
+  }
+
+  static int pdopDisplayKey(const ViewState& view) {
+    return gsaFresh(view) && view.location.gnss.hasPdop
+      ? displayKey(view.location.gnss.pdop, 10.0f)
+      : -1;
+  }
+
+  static bool gnssDisplayChanged(
+      const ViewState& previous,
+      const ViewState& next) {
+    return ggaDisplayState(previous) != ggaDisplayState(next) ||
+      gsaDisplayState(previous) != gsaDisplayState(next) ||
+      satelliteDisplayCount(previous) != satelliteDisplayCount(next) ||
+      pdopDisplayKey(previous) != pdopDisplayKey(next);
+  }
+
+  static bool trackingDisplayChanged(
+      const ViewState& previous,
+      const ViewState& next) {
+    if (previous.trackingSessionActive != next.trackingSessionActive ||
+        previous.trackingStatus != next.trackingStatus ||
+        previous.trackingSampleFresh != next.trackingSampleFresh) {
+      return true;
+    }
+    if (!next.trackingSessionActive || !next.trackingSampleFresh) {
+      return next.trackingSessionActive &&
+        !next.trackingSampleFresh &&
+        previous.tracking.hasSample != next.tracking.hasSample;
+    }
+    return displayKey(previous.tracking.latitude, 100000.0f) !=
+          displayKey(next.tracking.latitude, 100000.0f) ||
+      displayKey(previous.tracking.longitude, 100000.0f) !=
+          displayKey(next.tracking.longitude, 100000.0f);
   }
 
   static TrackingStatus mapSessionStatus(
