@@ -658,3 +658,12 @@ The PR does not add basemap tiles, address search, routing, geocoding or offline
 - [x] Verify a visible coordinate/GNSS status change repaints only its dirty area, while a revision/timestamp change with identical displayed values causes no draw callback.
 - [x] Full 18-stage strict C++11 workflow passes on the review-fixed head: [run 50243477264](https://github.com/mdrmx/esp32-gadget/actions/runs/50243477264).
 - [ ] Arduino Verify/upload and physical Maps flicker/gesture regression on the Waveshare ESP32-S3.
+
+
+### Final PR #82 Maps redraw regression
+
+- [x] Maps displays FRESH/STALE rather than a ticking location-age counter; advancing time without a visible state change does not trigger an app draw.
+- [x] A GNSS metadata revision with identical displayed values does not call either full or incremental drawing.
+- [x] Coordinates that round to different five-decimal strings generate a dirty location-region update (including the adjacent float pair from the review).
+- [x] The exact final PR head passed all 18 strict C++11 workflow stages in [run 50244085766](https://github.com/mdrmx/esp32-gadget/actions/runs/50244085766).
+- [ ] Verify on the Waveshare display that GNSS polling does not cause a visible full-screen flash and that only changing rows are refreshed.
