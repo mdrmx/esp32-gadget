@@ -10,7 +10,7 @@
 #include <stdlib.h>
 
 #include "HttpRequestClient.h"
-#include "MapRasterTileCache.h"
+#include "../apps/maps/MapRasterTileCache.h"
 
 // Fetches one MapTiler Cloud XYZ PNG on a low-priority background task. Only
 // a bounded pointer/length record crosses back to the main loop; display and
