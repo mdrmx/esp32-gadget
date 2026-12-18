@@ -322,12 +322,10 @@ class MapsRenderer {
     char zoom[8];
     snprintf(zoom, sizeof(zoom), "Z%u",
              static_cast<unsigned>(view.mapViewport.zoom));
-    target->fillRoundRect(
-        MapLeft + 4, MapTop + 4, 28, 18, 3, colours_.background);
-    target->drawRoundRect(
-        MapLeft + 4, MapTop + 4, 28, 18, 3, colours_.ink);
-    textRenderer_.drawCenteredText(
-        zoom, MapTop + 9, 1, colours_.ink);
+    drawControl(
+        target,
+        MapLeft + 4, MapTop + 4, 28, 18,
+        zoom);
   }
 
   void drawControl(
@@ -341,16 +339,21 @@ class MapsRenderer {
         x, y, width, height, 3, colours_.background);
     target->drawRoundRect(
         x, y, width, height, 3, colours_.ink);
-    textRenderer_.drawCenteredText(
-        label, y + 7, 1, colours_.ink);
+    const String labelText(label);
+    const int labelWidth = textRenderer_.measureTextWidth(labelText, 1);
+    if (labelWidth > 0 && labelWidth < width) {
+      textRenderer_.drawText(
+          labelText, x + (width - labelWidth) / 2, y + 7,
+          1, colours_.ink);
+    }
   }
 
   void drawAttribution(Arduino_GFX* target) const {
     const int x = MapLeft + 3;
     const int y = MapTop + MapHeight - 12;
-    target->fillRect(x - 1, y - 1, 220, 11, colours_.background);
+    target->fillRect(x - 1, y - 1, 260, 11, colours_.background);
     textRenderer_.drawText(
-        "© MapTiler | © OpenStreetMap",
+        "© MapTiler | © OpenStreetMap contributors",
         x, y + 1, 1, colours_.ink);
   }
 
