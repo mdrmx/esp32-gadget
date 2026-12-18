@@ -9,7 +9,7 @@
 #include <string.h>
 #include <stdlib.h>
 
-#include "../../services/HttpRequestClient.h"
+#include "HttpRequestClient.h"
 #include "MapRasterTileCache.h"
 
 // Fetches one MapTiler Cloud XYZ PNG on a low-priority background task. Only
