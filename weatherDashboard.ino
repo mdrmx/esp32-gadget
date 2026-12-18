@@ -507,14 +507,18 @@ void updateWiFiSignalIndicator() {
   const uint8_t strengthLevel =
       connected ? wifiSignalMeter.level() : 0;
   if (headerRenderer.setWiFiStatus(connected, strengthLevel)) {
-    headerRenderer.drawWiFiIndicator(BG, UI_INK, UI_INK);
+    if (!drawMapsHeaderRegion(false, true)) {
+      headerRenderer.drawWiFiIndicator(BG, UI_INK, UI_INK);
+    }
   }
 }
 
 void refreshHeaderClock() {
   String clockText = timeService.headerClockText();
   if (clockText != lastHeaderClock) {
-    drawHeaderClockOnly(clockText);
+    if (!drawMapsHeaderRegion(true, false)) {
+      drawHeaderClockOnly(clockText);
+    }
   }
 }
 
@@ -3998,6 +4002,48 @@ void drawMapsScreenContents(const MapsApp::ViewState& view) {
   lastHeaderClock = clockText;
 }
 
+// Keep platform-owned clock and Wi-Fi header changes buffered while Maps is
+// foregrounded. This avoids individual SPI operations over the static screen.
+bool drawMapsHeaderRegion(bool clockChanged, bool wifiChanged) {
+  const char* activeId = applicationManager.activeId();
+  if (activeId == nullptr || strcmp(activeId, "map") != 0 ||
+      wifiSettingsScreen != WiFiSettingsScreen::Closed) {
+    return false;
+  }
+
+  Arduino_Canvas* canvas = displayManager.tabTransitionCanvas();
+  Arduino_GFX* physical = displayManager.physicalDisplay();
+  if (canvas == nullptr || canvas->getFramebuffer() == nullptr ||
+      physical == nullptr) {
+    return false;
+  }
+
+  displayManager.beginTabTransitionRender();
+  if (clockChanged) {
+    const String clockText = timeService.headerClockText();
+    headerRenderer.drawClockOnly(clockText, BG, UI_INK, UI_INK);
+    lastHeaderClock = clockText;
+  }
+  if (wifiChanged) {
+    headerRenderer.drawWiFiIndicator(BG, UI_INK, UI_INK);
+  }
+  displayManager.endTabTransitionRender();
+
+  const uint16_t* pixels = static_cast<const uint16_t*>(
+      canvas->getFramebuffer());
+  if (pixels == nullptr) return false;
+
+  const int left = clockChanged
+      ? displayManager.width() - 78
+      : HeaderRenderer::WiFiIndicatorLeft;
+  const int right = wifiChanged
+      ? HeaderRenderer::WiFiIndicatorRight
+      : displayManager.width();
+  physical->draw16bitRGBBitmap(
+      left, 0, pixels + left, right - left, 36);
+  return true;
+}
+
 // Use the same full-screen staging canvas as the Wi-Fi settings modal. The
 // frame is composed in RAM and flushed once, avoiding a visible blank frame
 // while the display is being repainted. If the canvas could not be allocated,
@@ -4020,14 +4066,8 @@ void drawMapsFrame(
   if (fullFrame) {
     drawMapsScreenContents(view);
   } else {
-    // The platform refreshes the clock and Wi-Fi glyph directly on the
-    // physical display. Re-compose the header into the staging canvas before
-    // its full-frame flush so an incremental Maps update cannot restore stale
-    // header pixels over those platform-owned updates.
-    const String clockText = timeService.headerClockText();
-    headerRenderer.draw(
-        getHeaderTitleText(), clockText, BG, UI_INK, UI_INK);
-    lastHeaderClock = clockText;
+    // The header is independently maintained by the platform. Compose only
+    // the changed Maps body rows; never repaint the header during data refresh.
     mapsRenderer.drawIncremental(view, dirtyRegions);
   }
   displayManager.endTabTransitionRender();
