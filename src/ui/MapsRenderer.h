@@ -145,9 +145,12 @@ class MapsRenderer {
       return false;
     }
 
-    left = LocationRegionLeft;
+    // The backing framebuffer has a 320-pixel stride. Arduino_GFX's
+    // bitmap API expects tightly packed rows, so transfer complete screen
+    // rows from x=0 rather than a narrower rectangle with a mismatched stride.
+    left = 0;
     top = dirtyTop;
-    width = LocationRegionWidth;
+    width = 320;
     height = dirtyBottom - dirtyTop;
     return true;
   }
