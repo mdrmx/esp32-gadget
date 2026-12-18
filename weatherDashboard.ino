@@ -4151,7 +4151,7 @@ void updateMapsTileWorker() {
       if (mapsRasterTileCache.store(
             responseTile, message.pngData, message.length)) {
         Serial.printf(
-          "[MAPS] Cached MapTiler tile z%u/%lu/%lu (%u bytes).\\n",
+          "[MAPS] Cached MapTiler tile z%u/%lu/%lu (%u bytes).\n",
           static_cast<unsigned>(message.tile.zoom),
           static_cast<unsigned long>(message.tile.x),
           static_cast<unsigned long>(message.tile.y),
@@ -4164,7 +4164,7 @@ void updateMapsTileWorker() {
     } else {
       if (message.pngData != nullptr) free(message.pngData);
       Serial.printf(
-        "[MAPS] Tile request failed (status=%d, result=%u, bytes=%lu/%lu).\\n",
+        "[MAPS] Tile request failed (status=%d, result=%u, bytes=%lu/%lu).\n",
         message.httpStatus,
         static_cast<unsigned>(message.result),
         static_cast<unsigned long>(message.length),
@@ -4172,7 +4172,7 @@ void updateMapsTileWorker() {
     }
   }
 
-  if (MAPTILER_API_KEY[0] == '\\0' ||
+  if (MAPTILER_API_KEY[0] == '\0' ||
       !mapsTileWorker.isReady() ||
       mapsTileRequestInProgress ||
       !mapsApp.isActive() ||
@@ -4209,7 +4209,8 @@ void updateMapsTileWorker() {
     if (mapsRasterTileCache.contains(tile)) continue;
 
     TileAttempt* matchingAttempt = nullptr;
-    TileAttempt* replacement = &attempts[0];
+    TileAttempt* replacement = nullptr;
+    uint32_t oldestAttemptAge = 0;
     for (size_t attempt = 0; attempt < 12; ++attempt) {
       TileAttempt& candidate = attempts[attempt];
       if (candidate.used &&
@@ -4217,11 +4218,14 @@ void updateMapsTileWorker() {
         matchingAttempt = &candidate;
         break;
       }
-      if (!candidate.used ||
-          static_cast<uint32_t>(nowMs - candidate.attemptedAtMs) >
-            static_cast<uint32_t>(
-              nowMs - replacement->attemptedAtMs)) {
+      if (!candidate.used) {
         replacement = &candidate;
+        break;
+      }
+      const uint32_t age = nowMs - candidate.attemptedAtMs;
+      if (replacement == nullptr || age > oldestAttemptAge) {
+        replacement = &candidate;
+        oldestAttemptAge = age;
       }
     }
     if (matchingAttempt != nullptr &&
@@ -4239,7 +4243,7 @@ void updateMapsTileWorker() {
     record->used = true;
     mapsTileRequestInProgress = true;
     Serial.printf(
-      "[MAPS] Requested MapTiler tile z%u/%lu/%lu.\\n",
+      "[MAPS] Requested MapTiler tile z%u/%lu/%lu.\n",
       static_cast<unsigned>(tile.zoom),
       static_cast<unsigned long>(tile.x),
       static_cast<unsigned long>(tile.y));
@@ -4311,7 +4315,7 @@ void setup() {
         "[DISPLAY] Tab-transition canvas unavailable; Maps uses direct-render fallback.");
   } else {
     Serial.printf(
-      "[DISPLAY] Tab-transition canvas ready: %d x %d.\\n",
+      "[DISPLAY] Tab-transition canvas ready: %d x %d.\n",
       displayManager.width(),
       displayManager.height());
   }
