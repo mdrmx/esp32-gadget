@@ -27,6 +27,7 @@ This provider is a prototype choice, not a decision for commercial deployment. R
 - One compressed 256 × 256 PNG is retained in PSRAM, with a 128 KiB maximum.
 - The response is checked for the PNG signature and 256 × 256 IHDR dimensions before entering the cache.
 - A dedicated low-priority FreeRTOS worker performs HTTPS I/O. The main loop owns cache mutation and PNG rendering, so the main-loop GNSS UART drain remains active while a tile is fetched.
+- The worker reads the response incrementally from currently available TLS stream data until the declared content length is received, with a 15-second no-progress timeout. A short-body failure reports received and expected byte counts.
 - Only one tile request is queued/in flight; repeated failed requests for the same tile are delayed by 30 seconds.
 - Tile requests are deferred while the location worker or Wi-Fi scan is using network resources.
 - The current tile zoom is fixed at 16; this is an initial test value, not the final zoom interaction design.
