@@ -17,7 +17,7 @@ The prototype uses the MapTiler Cloud raster XYZ endpoint:
 
 MapTiler Cloud Free is suitable for testing, proof-of-concept, personal or non-commercial use. Its terms restrict Free-plan usage to non-commercial use and research/development for commercial-product applications. It requires an API key and includes MapTiler branding. It also permits a temporary personal cache for a single end-user device; bulk downloading and proxying are restricted.
 
-Create an API key in the user's own MapTiler account, add it to the ignored local `secrets.h` file as `MAPTILER_API_KEY`, and never commit the key. The firmware sends exactly `gadgetMDRMX` as its User-Agent. Set the MapTiler key's Allowed User-Agent restriction to the same case-sensitive value. The repository's `secrets.example.h` shows the optional definition. No key is included in this branch.
+Create an API key in the user's own MapTiler account, add it to the ignored local `secrets.h` file as `MAPTILER_API_KEY`, and never commit the key. The firmware does not set a custom User-Agent header. Leave the MapTiler key's Allowed User-Agent restriction unset unless a later deployment requirement calls for one. The repository's `secrets.example.h` shows the optional definition. No key is included in this branch.
 
 This provider is a prototype choice, not a decision for commercial deployment. Revisit provider licensing, pricing, attribution and key restrictions before production use.
 
