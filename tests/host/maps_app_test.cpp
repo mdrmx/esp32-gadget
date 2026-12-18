@@ -649,6 +649,45 @@ static bool testMapGesturesPanZoomFollowAndRecenter() {
   return true;
 }
 
+static bool testFullRestoreAndMapOnlyRefreshUseSeparateDrawPaths() {
+  LocationSnapshotStore location;
+  location.initialiseFallback(53.48f, -2.24f, 1);
+  CHECK(location.publishFix(
+      53.5000f, -2.2000f, LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 100));
+  LocationDemandManager demand(capabilities(true));
+  LocationTrackingPublisher publisher;
+  MapsApp app(location, demand, publisher);
+  FakeView view;
+  view.nowMs = 100;
+  gView = &view;
+
+  MapsApp::Hooks hooks;
+  hooks.millisNow = fakeMillis;
+  hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
+  CHECK(app.configure(hooks));
+  CHECK(app.begin());
+  CHECK(view.fullDrawCalls == 1);
+  CHECK(view.incrementalDrawCalls == 0);
+
+  // Modal restoration uses refreshDisplay(): all screen regions, including
+  // the live-tracking footer, must be redrawn after a full-screen overlay.
+  app.refreshDisplay();
+  CHECK(view.fullDrawCalls == 2);
+  CHECK(view.incrementalDrawCalls == 0);
+
+  // Tile arrival uses refreshMap(): do not repaint the status/footer regions.
+  app.refreshMap();
+  CHECK(view.fullDrawCalls == 2);
+  CHECK(view.incrementalDrawCalls == 1);
+  CHECK(view.lastDirtyRegions == MapsApp::DirtyMap);
+
+  app.suspend();
+  gView = nullptr;
+  return true;
+}
+
 int main() {
   CHECK(testMapsRegistrationAndExplicitTrackingLifecycle());
   CHECK(testReleaseOnlyDragExceedingTapSlop());
@@ -658,6 +697,7 @@ int main() {
   CHECK(testDisplayedCoordinatePrecisionMatchesRendererFormatting());
   CHECK(testAccuracyAndPdopCompareRendererFormatting());
   CHECK(testMapGesturesPanZoomFollowAndRecenter());
+  CHECK(testFullRestoreAndMapOnlyRefreshUseSeparateDrawPaths());
   printf("Maps app tests passed.\n");
   return EXIT_SUCCESS;
 }
