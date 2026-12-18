@@ -182,9 +182,8 @@ class MapsRenderer {
         ? "DEFAULT"
         : (view.locationFresh ? "FRESH" : "STALE");
     snprintf(
-        line, sizeof(line), "LOCATION  %s  %s  %lus",
-        source, freshness,
-        static_cast<unsigned long>(view.locationAgeMs / 1000UL));
+        line, sizeof(line), "LOCATION  %s  %s",
+        source, freshness);
     textRenderer_.drawText(line, 12, 98, 1, colours_.ink);
 
     if (view.location.valid) {
