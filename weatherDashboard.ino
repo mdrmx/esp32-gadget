@@ -58,7 +58,9 @@
 #include "src/apps/weather/Esp32WeatherApp.h"
 #include "src/apps/weather/WeatherMetricCatalog.h"
 #include "src/apps/remote/RemoteControlApp.h"
+#include "src/apps/maps/MapsApp.h"
 #include "src/ui/RemoteControlRenderer.h"
+#include "src/ui/MapsRenderer.h"
 #include "src/ui/RemotePresetEditorRenderer.h"
 
 // Owns registered application lifecycles; the sketch remains the composition root.
@@ -137,6 +139,9 @@ LocationDemandManager locationDemandManager;
 // Tracks a separate session-scoped GNSS sample stream. The shared location
 // snapshot continues receiving every valid fix to preserve freshness.
 LocationTrackingPublisher locationTrackingPublisher;
+// Maps is the first foreground consumer of the session-scoped GNSS stream.
+MapsApp mapsApp(locationSnapshotStore, locationDemandManager,
+                locationTrackingPublisher);
 Esp32LocationLookupWorker locationLookupWorker;
 LocationAcquisitionPolicy locationAcquisitionPolicy;
 IRTransceiverService irTransceiverService;
@@ -207,6 +212,12 @@ const ApplicationLauncherRenderer::Colours APPLICATION_LAUNCHER_COLOURS = {
 
 ApplicationLauncherRenderer applicationLauncherRenderer(
   displayManager, textRenderer, APPLICATION_LAUNCHER_COLOURS);
+
+const MapsRenderer::Colours MAPS_RENDERER_COLOURS = {
+  BG, PANEL, UI_INK, MUTED, ACCENT, BG
+};
+MapsRenderer mapsRenderer(
+  displayManager, headerRenderer, textRenderer, MAPS_RENDERER_COLOURS);
 
 const RemoteControlRenderer::Colours REMOTE_CONTROL_COLOURS = {
   BG, BG, UI_INK, BURNT_ORANGE_LIGHT
@@ -2164,6 +2175,10 @@ void restoreActiveApplicationScreenAfterWiFiSettings() {
     remoteControlApp.refreshDisplay();
     return;
   }
+  if (activeId != nullptr && strcmp(activeId, "map") == 0) {
+    mapsApp.refreshDisplay();
+    return;
+  }
 
   // The restoration path below is Weather-specific. Unknown app IDs
   // must not inherit Weather drawing if another application is added later.
@@ -3974,6 +3989,16 @@ void drawRemoteControlScreen(
       remoteControlCommandLabel);
 }
 
+void drawMapsScreen(const MapsApp::ViewState& view) {
+  const String clockText = timeService.headerClockText();
+  mapsRenderer.draw(view, clockText);
+  lastHeaderClock = clockText;
+}
+
+uint32_t mapsAppMillisNow() {
+  return static_cast<uint32_t>(millis());
+}
+
 void weatherAppRefreshStarted() {
   DEBUG_PRINTLN("Refreshing weather and forecast...");
 }
@@ -4215,7 +4240,19 @@ void setup() {
     while (true) delay(1000);
   }
 
-  Serial.println("[APP] Registered Weather and Remote Control.");
+  MapsApp::Hooks mapsHooks;
+  mapsHooks.millisNow = mapsAppMillisNow;
+  mapsHooks.draw = drawMapsScreen;
+  if (!mapsApp.configure(mapsHooks)) {
+    Serial.println("Maps application failed to configure.");
+    while (true) delay(1000);
+  }
+  if (!applicationManager.registerApplication(mapsApp)) {
+    Serial.println("Maps application registration failed.");
+    while (true) delay(1000);
+  }
+
+  Serial.println("[APP] Registered Weather, Remote Control and Maps.");
 
   // Boot into the platform launcher with no application active. Draw the
   // launcher first, then start the preferred Wi-Fi association asynchronously
