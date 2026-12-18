@@ -214,7 +214,7 @@ ApplicationLauncherRenderer applicationLauncherRenderer(
   displayManager, textRenderer, APPLICATION_LAUNCHER_COLOURS);
 
 const MapsRenderer::Colours MAPS_RENDERER_COLOURS = {
-  BG, PANEL, UI_INK, MUTED, ACCENT, BG
+  BG, PANEL, UI_INK, MUTED, BG, BURNT_ORANGE_LIGHT, UI_INK
 };
 MapsRenderer mapsRenderer(
   displayManager, headerRenderer, textRenderer, MAPS_RENDERER_COLOURS);
