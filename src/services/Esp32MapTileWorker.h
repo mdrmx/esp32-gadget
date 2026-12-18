@@ -11,9 +11,9 @@
 #include "../../services/HttpRequestClient.h"
 #include "MapRasterTileCache.h"
 
-// Fetches one OSM XYZ PNG on a low-priority background task. Only a bounded
-// pointer/length record crosses back to the main loop; display and cache
-// mutation remain on the main loop, which continues draining the GNSS UART.
+// Fetches one MapTiler Cloud XYZ PNG on a low-priority background task. Only
+// a bounded pointer/length record crosses back to the main loop; display and
+// cache mutation remain on the main loop, which continues draining GNSS UART.
 class Esp32MapTileWorker {
 public:
   static const uint32_t TaskStackSizeBytes = 16384;
@@ -29,10 +29,13 @@ public:
     ReadFailed
   };
 
+  static const size_t ApiKeyCapacity = 128;
+
   struct TileKey {
     uint8_t zoom;
     uint32_t x;
     uint32_t y;
+    char apiKey[ApiKeyCapacity];
   };
 
   struct Message {
@@ -85,9 +88,21 @@ public:
       requestQueue_ != nullptr && resultQueue_ != nullptr;
   }
 
-  bool request(const MapTileCoordinates::Tile& tile) {
-    if (!isReady() || !tile.valid) return false;
-    TileKey key = {tile.zoom, tile.x, tile.y};
+  bool request(
+      const MapTileCoordinates::Tile& tile,
+      const char* apiKey) {
+    if (!isReady() || !tile.valid ||
+        apiKey == nullptr || apiKey[0] == '\0') {
+      return false;
+    }
+
+    TileKey key = {};
+    key.zoom = tile.zoom;
+    key.x = tile.x;
+    key.y = tile.y;
+    strncpy(key.apiKey, apiKey, sizeof(key.apiKey) - 1);
+    key.apiKey[sizeof(key.apiKey) - 1] = '\0';
+    if (strlen(apiKey) >= sizeof(key.apiKey)) return false;
     return xQueueSend(requestQueue_, &key, 0) == pdTRUE;
   }
 
@@ -115,10 +130,11 @@ private:
     message.tile = tile;
 
     const String url =
-      "https://tile.openstreetmap.org/" +
+      "https://api.maptiler.com/maps/streets-v4/256/" +
       String(static_cast<unsigned>(tile.zoom)) + "/" +
       String(static_cast<unsigned long>(tile.x)) + "/" +
-      String(static_cast<unsigned long>(tile.y)) + ".png";
+      String(static_cast<unsigned long>(tile.y)) + ".png?key=" +
+      String(tile.apiKey);
 
     HttpRequestClient http;
     if (!http.begin(

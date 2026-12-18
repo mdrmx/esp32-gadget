@@ -7,6 +7,10 @@
 #include <esp_memory_utils.h>
 #include <stdlib.h>
 #include "secrets.h"
+
+#ifndef MAPTILER_API_KEY
+#define MAPTILER_API_KEY ""
+#endif
 #include "src/input/TouchSample.h"
 #include "src/input/BottomEdgeSwipeGesture.h"
 #include "src/input/GestureCode.h"
@@ -226,7 +230,8 @@ const MapsRenderer::Colours MAPS_RENDERER_COLOURS = {
 };
 MapsRenderer mapsRenderer(
   displayManager, headerRenderer, textRenderer,
-  mapsRasterTileCache, weatherPngDecoder, MAPS_RENDERER_COLOURS);
+  mapsRasterTileCache, weatherPngDecoder, MAPS_RENDERER_COLOURS,
+  MAPTILER_API_KEY[0] != '\0');
 
 const RemoteControlRenderer::Colours REMOTE_CONTROL_COLOURS = {
   BG, BG, UI_INK, BURNT_ORANGE_LIGHT
@@ -4145,7 +4150,7 @@ void updateMapsTileWorker() {
       if (mapsRasterTileCache.store(
             responseTile, message.pngData, message.length)) {
         Serial.printf(
-          "[MAPS] Cached OSM tile z%u/%lu/%lu (%u bytes).\n",
+          "[MAPS] Cached MapTiler tile z%u/%lu/%lu (%u bytes).\n",
           static_cast<unsigned>(message.tile.zoom),
           static_cast<unsigned long>(message.tile.x),
           static_cast<unsigned long>(message.tile.y),
@@ -4153,7 +4158,7 @@ void updateMapsTileWorker() {
         mapsApp.refreshDisplay();
       } else {
         free(message.pngData);
-        Serial.println("[MAPS] OSM tile response failed validation.");
+        Serial.println("[MAPS] MapTiler tile response failed validation.");
       }
     } else {
       if (message.pngData != nullptr) free(message.pngData);
@@ -4163,7 +4168,8 @@ void updateMapsTileWorker() {
     }
   }
 
-  if (!mapsTileWorker.isReady() ||
+  if (MAPTILER_API_KEY[0] == '\0' ||
+      !mapsTileWorker.isReady() ||
       mapsTileRequestInProgress ||
       !mapsApp.isActive() ||
       !connectivityManager.isConnected() ||
@@ -4198,10 +4204,10 @@ void updateMapsTileWorker() {
   lastAttemptedTile = tile;
   lastAttemptMs = nowMs;
 
-  if (mapsTileWorker.request(tile)) {
+  if (mapsTileWorker.request(tile, MAPTILER_API_KEY)) {
     mapsTileRequestInProgress = true;
     Serial.printf(
-      "[MAPS] Requested OSM tile z%u/%lu/%lu.\n",
+      "[MAPS] Requested MapTiler tile z%u/%lu/%lu.\n",
       static_cast<unsigned>(tile.zoom),
       static_cast<unsigned long>(tile.x),
       static_cast<unsigned long>(tile.y));

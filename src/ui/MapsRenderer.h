@@ -34,13 +34,15 @@ class MapsRenderer {
       TextRenderer& textRenderer,
       MapRasterTileCache& tileCache,
       PNG& pngDecoder,
-      const Colours& colours)
+      const Colours& colours,
+      bool tileProviderConfigured)
       : displayManager_(displayManager),
         headerRenderer_(headerRenderer),
         textRenderer_(textRenderer),
         tileCache_(tileCache),
         pngDecoder_(pngDecoder),
-        colours_(colours) {}
+        colours_(colours),
+        tileProviderConfigured_(tileProviderConfigured) {}
 
   void draw(
       const MapsApp::ViewState& view,
@@ -176,6 +178,7 @@ class MapsRenderer {
   MapRasterTileCache& tileCache_;
   PNG& pngDecoder_;
   Colours colours_;
+  bool tileProviderConfigured_;
 
   static void includeRegion(
       int regionTop,
@@ -281,12 +284,14 @@ class MapsRenderer {
           "WAITING FOR LOCATION", MapTop + 58, 1, colours_.ink);
     } else if (!drawCachedTile(target, tile)) {
       textRenderer_.drawCenteredText(
-          tileCache_.hasTile()
-            ? "WAITING FOR TILE"
-            : "MAP NOT LOADED",
+          !tileProviderConfigured_
+            ? "ADD MAPTILER KEY"
+            : (tileCache_.hasTile()
+                ? "WAITING FOR TILE"
+                : "MAP NOT LOADED"),
           MapTop + 52, 1, colours_.ink);
       textRenderer_.drawCenteredText(
-          "OSM / ZOOM 16", MapTop + 68, 1, colours_.muted);
+          "MAPTILER / ZOOM 16", MapTop + 68, 1, colours_.muted);
     }
     // Keep the tile imagery inside a visible frame.
     target->drawRect(
@@ -295,7 +300,8 @@ class MapsRenderer {
 
   void drawAttribution() const {
     textRenderer_.drawText(
-        "© OpenStreetMap contributors", 8, 174, 1, colours_.ink);
+        "© MapTiler | © OpenStreetMap contributors",
+        8, 174, 1, colours_.ink);
   }
 
   void drawLocation(const MapsApp::ViewState& view) const {
