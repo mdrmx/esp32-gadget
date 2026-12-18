@@ -14,8 +14,8 @@
 #include "HeaderRenderer.h"
 #include "TextRenderer.h"
 
-// The Maps MVP draws one 256px XYZ PNG tile at half scale. Networking and
-// cache ownership live elsewhere; all PNG decoding runs on the display path.
+// Draws a full-resolution, 304 x 128 XYZ viewport. PNG decoding and display
+// writes happen only on the main loop; the tile worker never touches the LCD.
 class MapsRenderer {
  public:
   struct Colours {
@@ -54,11 +54,8 @@ class MapsRenderer {
     headerRenderer_.draw(
         "MAPS", clockText,
         colours_.background, colours_.ink, colours_.ink);
-    drawBasemap(view, target);
-    drawLocation(view);
-    drawGnssStatus(view);
-    drawTracking(view);
-    drawAttribution();
+    drawMap(view, target);
+    drawLocationStatus(view);
     drawTrackingControl(target, view);
   }
 
@@ -70,31 +67,19 @@ class MapsRenderer {
 
     if ((dirtyRegions & MapsApp::DirtyMap) != 0) {
       target->fillRect(
-          MapLeft, MapTop, MapSize, MapSize, colours_.background);
-      drawBasemap(view, target);
-    }
-    if ((dirtyRegions & MapsApp::DirtyLocation) != 0) {
-      target->fillRect(
-          LocationRegionLeft, LocationRegionTop,
-          LocationRegionWidth, LocationRegionHeight,
+          MapsApp::MapViewportLeft, MapsApp::MapViewportTop - 1,
+          MapsApp::MapViewportWidth, MapsApp::MapViewportHeight + 2,
           colours_.background);
-      drawLocation(view);
+      drawMap(view, target);
     }
-    if ((dirtyRegions & MapsApp::DirtyGnssStatus) != 0) {
+    if ((dirtyRegions & (MapsApp::DirtyLocation |
+                         MapsApp::DirtyGnssStatus)) != 0) {
       target->fillRect(
-          GnssRegionLeft, GnssRegionTop,
-          GnssRegionWidth, GnssRegionHeight,
-          colours_.background);
-      drawGnssStatus(view);
+          8, StatusTop, 304, StatusHeight, colours_.background);
+      drawLocationStatus(view);
     }
-    if ((dirtyRegions & MapsApp::DirtyTracking) != 0) {
-      target->fillRect(
-          TrackingRegionLeft, TrackingRegionTop,
-          TrackingRegionWidth, TrackingRegionHeight,
-          colours_.background);
-      drawTracking(view);
-    }
-    if ((dirtyRegions & MapsApp::DirtyTrackingControl) != 0) {
+    if ((dirtyRegions & (MapsApp::DirtyTracking |
+                         MapsApp::DirtyTrackingControl)) != 0) {
       target->fillRect(
           MapsApp::TrackingControlLeft,
           MapsApp::TrackingControlTop,
@@ -105,7 +90,9 @@ class MapsRenderer {
     }
   }
 
-  // Full-width copies preserve the existing 320px staging-canvas stride.
+  // Staged copies retain the 320px framebuffer stride. A single bounding
+  // rectangle is enough because the map, status and tracking regions are
+  // vertically adjacent and static header updates use their own path.
   static bool dirtyBounds(
       uint8_t dirtyRegions,
       int& left,
@@ -115,24 +102,21 @@ class MapsRenderer {
     int dirtyTop = 240;
     int dirtyBottom = 0;
     if ((dirtyRegions & MapsApp::DirtyMap) != 0) {
-      includeRegion(MapTop - 1, MapSize + 2, dirtyTop, dirtyBottom);
+      includeRegion(
+          MapsApp::MapViewportTop - 1,
+          MapsApp::MapViewportHeight + 2,
+          dirtyTop, dirtyBottom);
     }
-    if ((dirtyRegions & MapsApp::DirtyLocation) != 0) {
-      includeRegion(LocationRegionTop, LocationRegionHeight,
-                    dirtyTop, dirtyBottom);
+    if ((dirtyRegions & (MapsApp::DirtyLocation |
+                         MapsApp::DirtyGnssStatus)) != 0) {
+      includeRegion(StatusTop, StatusHeight, dirtyTop, dirtyBottom);
     }
-    if ((dirtyRegions & MapsApp::DirtyGnssStatus) != 0) {
-      includeRegion(GnssRegionTop, GnssRegionHeight,
-                    dirtyTop, dirtyBottom);
-    }
-    if ((dirtyRegions & MapsApp::DirtyTracking) != 0) {
-      includeRegion(TrackingRegionTop, TrackingRegionHeight,
-                    dirtyTop, dirtyBottom);
-    }
-    if ((dirtyRegions & MapsApp::DirtyTrackingControl) != 0) {
+    if ((dirtyRegions & (MapsApp::DirtyTracking |
+                         MapsApp::DirtyTrackingControl)) != 0) {
       includeRegion(
           MapsApp::TrackingControlTop,
-          MapsApp::TrackingControlBottom - MapsApp::TrackingControlTop,
+          MapsApp::TrackingControlBottom -
+            MapsApp::TrackingControlTop,
           dirtyTop, dirtyBottom);
     }
     if (dirtyBottom <= dirtyTop) {
@@ -148,28 +132,21 @@ class MapsRenderer {
 
  private:
   enum {
-    MapLeft = 8,
-    MapTop = 44,
-    MapSize = 128,
-    LocationRegionLeft = 144,
-    LocationRegionTop = 48,
-    LocationRegionWidth = 168,
-    LocationRegionHeight = 44,
-    GnssRegionLeft = 144,
-    GnssRegionTop = 96,
-    GnssRegionWidth = 168,
-    GnssRegionHeight = 34,
-    TrackingRegionLeft = 144,
-    TrackingRegionTop = 138,
-    TrackingRegionWidth = 168,
-    TrackingRegionHeight = 34
+    MapLeft = MapsApp::MapViewportLeft,
+    MapTop = MapsApp::MapViewportTop,
+    MapWidth = MapsApp::MapViewportWidth,
+    MapHeight = MapsApp::MapViewportHeight,
+    StatusTop = 174,
+    StatusHeight = 8,
+    ControlWidth = 28,
+    ControlHeight = 22
   };
 
   struct PngTileDrawContext {
     PNG* decoder;
     Arduino_GFX* target;
-    int x;
-    int y;
+    int screenX;
+    int screenY;
   };
 
   DisplayManager& displayManager_;
@@ -196,222 +173,212 @@ class MapsRenderer {
         pDraw->iWidth != MapTileCoordinates::TileSize) {
       return 0;
     }
+
     PngTileDrawContext* context =
       static_cast<PngTileDrawContext*>(pDraw->pUser);
     if (context->decoder == nullptr || context->target == nullptr) return 0;
 
-    if ((pDraw->y & 1) != 0) return 1;
+    const int screenY = context->screenY + pDraw->y;
+    if (screenY < MapTop || screenY >= MapTop + MapHeight) return 1;
 
     uint16_t sourceLine[MapTileCoordinates::TileSize];
-    uint16_t scaledLine[MapSize];
     context->decoder->getLineAsRGB565(
         pDraw, sourceLine, PNG_RGB565_LITTLE_ENDIAN, 0x00FFFFFFUL);
-    for (int x = 0; x < MapSize; ++x) {
-      scaledLine[x] = sourceLine[x * 2];
-    }
+
+    const int tileLeft = context->screenX;
+    const int tileRight = tileLeft + MapTileCoordinates::TileSize;
+    const int visibleLeft = tileLeft < MapLeft ? MapLeft : tileLeft;
+    const int visibleRight =
+      tileRight > MapLeft + MapWidth ? MapLeft + MapWidth : tileRight;
+    if (visibleRight <= visibleLeft) return 1;
+
+    const int sourceLeft = visibleLeft - tileLeft;
+    const int visibleWidth = visibleRight - visibleLeft;
     context->target->draw16bitRGBBitmap(
-        context->x, context->y + (pDraw->y / 2),
-        scaledLine, MapSize, 1);
+        visibleLeft, screenY, sourceLine + sourceLeft, visibleWidth, 1);
     return 1;
   }
 
   bool drawCachedTile(
       Arduino_GFX* target,
-      const MapTileCoordinates::Tile& locationTile) const {
-    if (target == nullptr || !tileCache_.contains(locationTile)) return false;
+      const MapViewport::VisibleTile& visible) const {
+    if (target == nullptr || !tileCache_.contains(visible.tile)) {
+      return false;
+    }
+
     size_t imageLength = 0;
-    uint8_t* imageData = tileCache_.data(&imageLength);
-    if (imageData == nullptr || imageLength < MapRasterTileCache::MinPngBytes ||
-        imageLength > (size_t)0x7fffffff) {
+    uint8_t* imageData = tileCache_.data(visible.tile, &imageLength);
+    if (imageData == nullptr ||
+        imageLength < MapRasterTileCache::MinPngBytes ||
+        imageLength > static_cast<size_t>(0x7fffffff)) {
       return false;
     }
 
     const int opened = pngDecoder_.openRAM(
         imageData, static_cast<int>(imageLength), drawTilePngLine);
     if (opened != PNG_SUCCESS) {
-      tileCache_.clear();
       return false;
     }
     if (pngDecoder_.getWidth() != MapTileCoordinates::TileSize ||
         pngDecoder_.getHeight() != MapTileCoordinates::TileSize) {
       pngDecoder_.close();
-      tileCache_.clear();
       return false;
     }
 
     PngTileDrawContext context;
     context.decoder = &pngDecoder_;
     context.target = target;
-    context.x = MapLeft;
-    context.y = MapTop;
+    context.screenX = MapLeft + visible.screenX;
+    context.screenY = MapTop + visible.screenY;
     const int decoded =
       pngDecoder_.decode(&context, PNG_FAST_PALETTE);
     pngDecoder_.close();
-    if (decoded != PNG_SUCCESS) {
-      tileCache_.clear();
-      return false;
-    }
-
-    int markerX = MapLeft +
-      static_cast<int>(locationTile.pixelX / 2.0 + 0.5);
-    int markerY = MapTop +
-      static_cast<int>(locationTile.pixelY / 2.0 + 0.5);
-    if (markerX < MapLeft + 5) markerX = MapLeft + 5;
-    if (markerY < MapTop + 5) markerY = MapTop + 5;
-    if (markerX >= MapLeft + MapSize - 5) {
-      markerX = MapLeft + MapSize - 6;
-    }
-    if (markerY >= MapTop + MapSize - 5) {
-      markerY = MapTop + MapSize - 6;
-    }
-    target->fillCircle(markerX, markerY, 5, 0xFFFF);
-    target->fillCircle(markerX, markerY, 3, 0xE800);
-    return true;
+    return decoded == PNG_SUCCESS;
   }
 
-  // Centre status labels within the map viewport rather than the full
-  // display. Measuring with the active renderer avoids hard-coded character
-  // width assumptions if the display font or text size changes.
-  void drawMapCenteredText(
-      const String& text,
-      int y,
-      uint8_t size,
-      uint16_t colour) const {
-    const int textWidth = textRenderer_.measureTextWidth(text, size);
-    const int horizontalInset = 4;
-    if (textWidth <= 0 || textWidth > MapSize - 2 * horizontalInset) {
-      return;
-    }
-
-    const int x = MapLeft + (MapSize - textWidth) / 2;
-    textRenderer_.drawText(text, x, y, size, colour);
-  }
-
-  void drawBasemap(
+  void drawMap(
       const MapsApp::ViewState& view,
       Arduino_GFX* target) const {
-    target->fillRect(
-        MapLeft, MapTop, MapSize, MapSize, colours_.panel);
+    if (target == nullptr) return;
 
-    MapTileCoordinates::Tile tile;
-    const bool hasLocationTile = view.location.valid &&
-      MapTileCoordinates::fromLocation(
-          view.location.latitude, view.location.longitude, 16, tile);
-    if (!hasLocationTile) {
+    target->fillRect(MapLeft, MapTop, MapWidth, MapHeight, colours_.panel);
+
+    MapViewport::VisibleTile visible[MapViewport::MaximumVisibleTiles];
+    const size_t visibleCount = MapViewport::visibleTiles(
+        view.mapViewport, MapWidth, MapHeight,
+        visible, MapViewport::MaximumVisibleTiles);
+
+    size_t drawn = 0;
+    for (size_t i = 0; i < visibleCount; ++i) {
+      if (drawCachedTile(target, visible[i])) ++drawn;
+    }
+
+    if (visibleCount == 0) {
       drawMapCenteredText(
           "WAITING FOR LOCATION", MapTop + 58, 1, colours_.ink);
-    } else if (!drawCachedTile(target, tile)) {
+    } else if (drawn == 0) {
       drawMapCenteredText(
           !tileProviderConfigured_
             ? "ADD MAPTILER KEY"
             : (tileCache_.hasTile()
-                ? "WAITING FOR TILE"
+                ? "LOADING MAP TILES"
                 : "MAP NOT LOADED"),
-          MapTop + 52, 1, colours_.ink);
-      drawMapCenteredText(
-          "MAPTILER / ZOOM 16", MapTop + 68, 1, colours_.muted);
+          MapTop + 58, 1, colours_.ink);
+    } else if (drawn < visibleCount) {
+      textRenderer_.drawText(
+          "LOADING...", MapLeft + 5, MapTop + MapHeight - 10,
+          1, colours_.ink);
     }
-    // Keep the tile imagery inside a visible frame.
-    target->drawRect(
-        MapLeft, MapTop, MapSize, MapSize, colours_.ink);
+
+    drawLocationMarker(view, target);
+    drawViewportControls(target, view);
+    drawAttribution(target);
+    target->drawRect(MapLeft, MapTop, MapWidth, MapHeight, colours_.ink);
   }
 
-  void drawAttribution() const {
+  void drawLocationMarker(
+      const MapsApp::ViewState& view,
+      Arduino_GFX* target) const {
+    if (!view.location.valid || target == nullptr) return;
+
+    int x = 0;
+    int y = 0;
+    if (!MapViewport::locationPosition(
+          view.mapViewport,
+          view.location.latitude,
+          view.location.longitude,
+          MapWidth, MapHeight, x, y)) {
+      return;
+    }
+
+    const int markerX = MapLeft + x;
+    const int markerY = MapTop + y;
+    target->fillCircle(markerX, markerY, 7, 0xFFFF);
+    target->fillCircle(markerX, markerY, 5, 0xE800);
+    target->fillCircle(markerX, markerY, 2, 0xFFFF);
+  }
+
+  void drawViewportControls(
+      Arduino_GFX* target,
+      const MapsApp::ViewState& view) const {
+    if (target == nullptr) return;
+
+    drawControl(
+        target,
+        MapsApp::MapZoomControlLeft, MapsApp::MapRecenterTop,
+        ControlWidth, ControlHeight,
+        "R");
+    drawControl(
+        target,
+        MapsApp::MapZoomControlLeft, MapsApp::MapZoomInTop,
+        ControlWidth, ControlHeight,
+        "+");
+    drawControl(
+        target,
+        MapsApp::MapZoomControlLeft, MapsApp::MapZoomOutTop,
+        ControlWidth, ControlHeight,
+        "-");
+
+    char zoom[8];
+    snprintf(zoom, sizeof(zoom), "Z%u",
+             static_cast<unsigned>(view.mapViewport.zoom));
+    target->fillRoundRect(
+        MapLeft + 4, MapTop + 4, 28, 18, 3, colours_.background);
+    target->drawRoundRect(
+        MapLeft + 4, MapTop + 4, 28, 18, 3, colours_.ink);
+    textRenderer_.drawCenteredText(
+        zoom, MapTop + 9, 1, colours_.ink);
+  }
+
+  void drawControl(
+      Arduino_GFX* target,
+      int x,
+      int y,
+      int width,
+      int height,
+      const char* label) const {
+    target->fillRoundRect(
+        x, y, width, height, 3, colours_.background);
+    target->drawRoundRect(
+        x, y, width, height, 3, colours_.ink);
+    textRenderer_.drawCenteredText(
+        label, y + 7, 1, colours_.ink);
+  }
+
+  void drawAttribution(Arduino_GFX* target) const {
+    const int x = MapLeft + 3;
+    const int y = MapTop + MapHeight - 12;
+    target->fillRect(x - 1, y - 1, 220, 11, colours_.background);
     textRenderer_.drawText(
-        "© MapTiler | © OpenStreetMap contributors",
-        8, 174, 1, colours_.ink);
+        "© MapTiler | © OpenStreetMap",
+        x, y + 1, 1, colours_.ink);
   }
 
-  void drawLocation(const MapsApp::ViewState& view) const {
-    char line[72];
+  void drawLocationStatus(const MapsApp::ViewState& view) const {
+    char line[80];
     const char* source = sourceName(view.location.source);
     const char* freshness =
-      view.location.source == LocationSnapshotStore::Source::ConfiguredFallback
+      view.location.source ==
+          LocationSnapshotStore::Source::ConfiguredFallback
         ? "DEFAULT"
         : (view.locationFresh ? "FRESH" : "STALE");
-    snprintf(line, sizeof(line), "LOCATION %s %s", source, freshness);
-    textRenderer_.drawText(line, 144, 48, 1, colours_.ink);
+
     if (!view.location.valid) {
-      textRenderer_.drawText(
-          "Waiting for coordinates", 144, 64, 1, colours_.muted);
-      return;
-    }
-    snprintf(
-        line, sizeof(line), "%.5f, %.5f",
-        static_cast<double>(view.location.latitude),
-        static_cast<double>(view.location.longitude));
-    textRenderer_.drawText(line, 144, 64, 1, colours_.ink);
-    if (view.location.hasAccuracyRadius) {
-      snprintf(
-          line, sizeof(line), "Radius about %.0f m",
-          static_cast<double>(view.location.accuracyRadiusMeters));
-      textRenderer_.drawText(line, 144, 80, 1, colours_.muted);
-    } else if (view.location.source ==
-               LocationSnapshotStore::Source::Gnss) {
-      textRenderer_.drawText(
-          "GNSS accuracy not supplied", 144, 80, 1, colours_.muted);
+      snprintf(line, sizeof(line), "LOCATION %s", freshness);
     } else {
-      textRenderer_.drawText(
-          "No accuracy radius supplied", 144, 80, 1, colours_.muted);
-    }
-  }
-
-  void drawGnssStatus(const MapsApp::ViewState& view) const {
-    char line[72];
-    const LocationSnapshotStore::GnssMetadata& gnss = view.location.gnss;
-    const bool currentGga = gnss.hasGgaStatus &&
-      static_cast<uint32_t>(view.nowMs - gnss.ggaObservedAtMs) <=
-        LocationSnapshotStore::GnssFreshnessMs;
-    const bool currentGsa = gnss.hasGsaStatus &&
-      static_cast<uint32_t>(view.nowMs - gnss.gsaObservedAtMs) <=
-        LocationSnapshotStore::GnssFreshnessMs;
-    if (!currentGga && !currentGsa) {
-      textRenderer_.drawText(
-          "GNSS STATUS STALE", 144, 98, 1, colours_.muted);
-      return;
-    }
-    const char* gga = currentGga
-      ? (gnss.fixQuality > 0 ? "GGA FIX" : "GGA NO FIX")
-      : "GGA --";
-    const char* gsa = currentGsa
-      ? fixTypeName(gnss.fixType)
-      : "GSA --";
-    snprintf(line, sizeof(line), "%s / %s", gga, gsa);
-    textRenderer_.drawText(line, 144, 98, 1, colours_.muted);
-    snprintf(
-        line, sizeof(line), "SV %u",
-        static_cast<unsigned>(
-          currentGsa ? gnss.gsaSatelliteCount : gnss.satellitesUsed));
-    if (currentGsa && gnss.hasPdop) {
-      const size_t used = strlen(line);
       snprintf(
-          line + used, sizeof(line) - used, "  DOP %.1f",
-          static_cast<double>(gnss.pdop));
+          line, sizeof(line), "%s %s  %.5f, %.5f",
+          source, freshness,
+          static_cast<double>(view.location.latitude),
+          static_cast<double>(view.location.longitude));
     }
-    textRenderer_.drawText(line, 144, 114, 1, colours_.muted);
-  }
-
-  void drawTracking(const MapsApp::ViewState& view) const {
-    const char* status = !view.trackingSessionActive
-      ? "TRACKING STOPPED"
-      : (view.trackingSampleFresh
-          ? "TRACKING ON / FRESH"
-          : "TRACKING ON / WAITING");
-    textRenderer_.drawText(status, 144, 140, 1, colours_.ink);
-    if (!view.trackingSessionActive) {
-      const char* failure = trackingFailureName(view.trackingStatus);
-      if (failure != nullptr) {
-        textRenderer_.drawText(failure, 144, 156, 1, colours_.muted);
-      }
-    } else if (!view.trackingSampleFresh && view.tracking.hasSample) {
-      textRenderer_.drawText(
-          "LAST SAMPLE STALE", 144, 156, 1, colours_.muted);
-    }
+    textRenderer_.drawText(line, 8, StatusTop, 1, colours_.ink);
   }
 
   void drawTrackingControl(
       Arduino_GFX* target,
       const MapsApp::ViewState& view) const {
+    if (target == nullptr) return;
     const bool active = view.trackingSessionActive;
     const uint16_t fill = active
       ? colours_.activeButtonBackground
@@ -433,40 +400,23 @@ class MapsRenderer {
   static const char* sourceName(LocationSnapshotStore::Source source) {
     switch (source) {
       case LocationSnapshotStore::Source::Gnss: return "GNSS";
-      case LocationSnapshotStore::Source::GoogleWifi: return "GOOGLE WIFI";
-      case LocationSnapshotStore::Source::IpGeolocation: return "IP GEO";
+      case LocationSnapshotStore::Source::GoogleWifi: return "WIFI";
+      case LocationSnapshotStore::Source::IpGeolocation: return "IP";
       case LocationSnapshotStore::Source::ConfiguredFallback:
       default:
-        return "CONFIGURED";
+        return "DEFAULT";
     }
   }
 
-  static const char* fixTypeName(uint8_t fixType) {
-    switch (fixType) {
-      case 2: return "2D";
-      case 3: return "3D";
-      default: return "NO FIX";
-    }
-  }
-
-  static const char* trackingFailureName(
-      MapsApp::TrackingStatus status) {
-    switch (status) {
-      case MapsApp::TrackingStatus::ProviderUnavailable:
-        return "PROVIDER UNAVAILABLE";
-      case MapsApp::TrackingStatus::UnsupportedAccuracy:
-        return "ACCURACY UNSUPPORTED";
-      case MapsApp::TrackingStatus::InvalidOptions:
-        return "INVALID OPTIONS";
-      case MapsApp::TrackingStatus::CapacityReached:
-        return "SESSION LIMIT";
-      case MapsApp::TrackingStatus::ReleaseFailed:
-        return "RELEASE FAILED";
-      case MapsApp::TrackingStatus::Active:
-      case MapsApp::TrackingStatus::Stopped:
-      default:
-        return nullptr;
-    }
+  void drawMapCenteredText(
+      const String& text,
+      int y,
+      uint8_t size,
+      uint16_t colour) const {
+    const int textWidth = textRenderer_.measureTextWidth(text, size);
+    if (textWidth <= 0 || textWidth > MapWidth - 8) return;
+    const int x = MapLeft + (MapWidth - textWidth) / 2;
+    textRenderer_.drawText(text, x, y, size, colour);
   }
 };
 
