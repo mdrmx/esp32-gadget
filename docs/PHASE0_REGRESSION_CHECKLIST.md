@@ -548,11 +548,11 @@ Runtime internal free-heap/largest-block and PSRAM profiling remains a separate 
 
 **Known constraint:** this extraction preserves the current synchronous passive scan and synchronous HTTP/TLS requests. It does not yet make LocationService non-blocking or replace the Wi-Fi-specific HTTP transport.
 
-## PR #80 — GNSS metadata, source arbitration and integrated outdoor check (2026-12-17)
+## PR #80 — GNSS metadata and source arbitration — merged and device-validated (2026-12-17 to 2026-12-18)
 
 **Branch:** `phase7/04-gnss-metadata-freshness-arbitration`  
 **PR:** [#80 — Add GNSS metadata and stale-source arbitration](https://github.com/mdrmx/esp32-gadget/pull/80)  
-**Status:** All 16 strict C++11 host workflow stages passed on the latest code head; all three inline review threads are resolved. The branch remains open and unmerged.
+**Status:** PR #80 is merged. The 16-stage strict C++11 host workflow passed. Subsequent integrated firmware logs also demonstrated source arbitration on the Waveshare device.
 
 ### User-confirmed integrated outdoor result
 
@@ -563,22 +563,22 @@ Runtime internal free-heap/largest-block and PSRAM profiling remains a separate 
 - [x] Google candidate reverse geocode returned `Bury`; exact-fix identity guard ignored that name because the candidate was no longer selected.
 - [x] Coordinate separation between GNSS and Google Wi-Fi results was approximately 2.6 m. This is a consistency check, not a claim that either solution has 2.6 m absolute accuracy.
 
-### Remaining P4 device validation
+### P4 device validation — source arbitration round trip
 
-- [ ] Arduino Verify for the P4 PR head and confirm successful upload/boot.
-- [ ] Force or observe GNSS fix loss; verify the last good coordinate is retained and the GNSS source becomes stale after the configured five-second window.
-- [ ] Verify a newer acceptable Google Wi-Fi/IP candidate can replace the stale GNSS coordinate.
-- [ ] Verify GNSS reacquisition immediately regains priority and older/lower-priority results cannot overwrite it.
-- [ ] Exercise 2D / 3D and GGA/GSA status transitions, including no-fix status while the last good coordinate is retained.
-- [ ] Run a sustained session/repeated lookup and compare worker stack, internal free heap, largest block and PSRAM to the single-run observations in [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).
+- [x] Compile, upload and boot the integrated P5 firmware containing the merged P4 source policy; flash hash verification succeeded in the supplied Arduino/esptool output.
+- [x] Initial no-fix startup selected Google Wi-Fi from the configured fallback, with a successful scan and provider-reported accuracy radius.
+- [x] A subsequent coherent GNSS fix displaced the selected Google Wi-Fi location.
+- [x] When that GNSS snapshot became stale, a new Google Wi-Fi candidate was accepted and selected. The supplied log demonstrates stale-snapshot fallback; it does not include an explicit receiver no-fix status immediately before this final transition.
+- [x] Receiver metadata logs showed no-fix/2D observations in the indoor runs and a later GGA quality 1 / GSA type 3 observation; GGA and GSA are independent timestamps and should not be treated as one epoch.
+- [ ] Run a longer repeated-lookup soak and compare worker stack, internal free heap, largest block and PSRAM to the single-run observations in [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).
 
 ### Indoor observation
 
 The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, three to four satellites and wide DOP variation (PDOP approximately 4.45–50.45; HDOP 2.91–50.44; VDOP 1.00–3.97). This confirms intermittent acquisition and poor/variable indoor geometry, not reliable indoor positional accuracy. The user's report of a more specific Weather place name is recorded as an application observation; the log does not independently establish the accepted reverse-geocoding source.
 
-## P5 — GNSS tracking-demand integration (implementation branch)
+## P5 — GNSS tracking-demand integration (merged PR #81)
 
-**Branch:** `phase7/05-gnss-tracking-demand-integration`  
+**PR:** [#81 — Connect GNSS tracking sessions to filtered sample stream](https://github.com/mdrmx/esp32-gadget/pull/81), merged at `564b74cc7ea387b3ae802ff6383a2e2c6454fe59`.  
 **Scope:** connect P2 tracking-session demand to a separate session-scoped GNSS sample stream. The shared location snapshot and Serial1 UART ingestion remain continuous because the WPI430 has no wired power-enable control.
 
 ### Host validation
@@ -597,11 +597,13 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 - [x] Verify short latitude deltas are subtracted before radians conversion and longitude deltas are wrapped correctly across the antimeridian.
 - [x] Add `sh scripts/test-location-tracking-publisher.sh` to the Phase 4 strict C++11 workflow and extend the demand-manager suite for generation transitions.
 - [x] First review-fix validation: the strict C++11 workflow passed all 17 stages (run [50160900813](https://github.com/mdrmx/esp32-gadget/actions/runs/50160900813)).
-- [x] Additional review validation: interval-boundary duplicate suppression, stale-gap detection without intermediate publisher polling, movement-threshold-change reconsideration, short-latitude precision and antimeridian-crossing regressions all pass; the final 17-stage workflow passed on the updated branch head (run [50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268)).
+- [x] Additional review validation: interval-boundary duplicate suppression, stale-gap detection without intermediate publisher polling, movement-threshold-change reconsideration, short-latitude precision and antimeridian-crossing regressions all pass; the final 17-stage workflow passed on the merged head (run [50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268)).
 
 ### Device validation still required
 
-- [ ] Arduino Verify/upload the P5 branch.
+**Dependency:** the Map launcher tile is not yet a registered application. The sketch currently has no `startTracking()` / `stopTracking()` call and no consumer of `platformLocationTrackingPublisher()`. Build Maps as the first consumer before attempting the session tests below.
+
+- [ ] Run a clean Arduino Verify/upload after the Maps consumer is integrated.
 - [ ] Configure a tracking session; verify the first fresh GNSS sample is available without waiting for the normal interval.
 - [ ] Verify subsequent samples respect the merged update interval.
 - [ ] Verify minimum movement threshold filters small changes and that movement accumulates from the last published sample.

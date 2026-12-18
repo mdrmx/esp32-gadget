@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.69  
+**Version:** 5.72  
 **Last reviewed:** 2026-12-17  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 remains in progress for broader module-structure and memory-baseline follow-ups. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 lifecycle/launcher, global P1 location coordination, Weather/Remote ownership, input dispatch, lifecycle policies and Remote preset workflow are merged (PRs #62–#76). Phase 5 decoded NEC learning is complete via PR #75. GNSS hardware, NMEA parsing, P2 demand management, P3 Serial1 provider and P4 metadata/source arbitration are merged (PRs #77–#80). P5 tracking-demand integration is implemented on `phase7/05-gnss-tracking-demand-integration`: P2 sessions now control a separate interval/movement-filtered GNSS sample stream while UART ingestion and the shared latest-known snapshot stay continuous. All 17 strict C++11 host workflow stages pass; P5 Arduino Verify and device validation remain pending. P4 Arduino Verify and fix-loss/fallback/reacquisition device tests also remain. The WPI430 has no wired power-enable line, so tracking sessions do not power-cycle the receiver. Maps remains future work pending tracking-stream validation and map-data decisions. The Home Portal / CC1101 boiler gateway remains separate; NFC model confirmation, integrated IR upgrade, cellular and broad RF/audio exploration remain later work.
+**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 remains in progress for broader module-structure and memory-baseline follow-ups. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 application lifecycle/launcher, Weather/Remote ownership and location coordination are merged. Phase 5 decoded NEC learning is complete via PR #75. GNSS hardware, NMEA parsing, P2 demand management, P3 Serial1 provider, P4 source/freshness arbitration and P5 tracking-demand integration are merged (PRs #77–#81). PR #81 adds a separate GNSS-only, session-scoped sample stream with interval/movement filtering while UART ingestion and the shared latest-known snapshot remain continuous. All 17 strict C++11 host workflow stages passed on the final PR head. The Maps tile remains unregistered: no application currently starts or stops a tracking session or consumes the publisher. The next implementation is the first Maps application slice, using the shared location snapshot and tracking publisher; map tiles/routing/geocoding provider decisions remain open. The device has no wired WPI430 power-enable line, so tracking sessions do not power-cycle the receiver. P4 source arbitration has now been exercised on hardware through fallback → Google Wi-Fi → GNSS → Google Wi-Fi. The Home Portal / CC1101 boiler gateway remains a separate workstream; NFC model confirmation, integrated IR upgrade, cellular and broad RF/audio exploration remain later work.
 
 ---
 
@@ -345,10 +345,10 @@ The final structure may differ. Do not create empty placeholder modules simply t
 
 The numbered workstreams below follow this execution order:
 
-1. **Close out P4 GNSS validation.** The platform-neutral parser, P2 demand manager and ESP32 Serial1 provider are merged through PRs #77–#79. PR #80 implements typed GGA/GSA metadata, GNSS-over-network priority, freshness-based fallback/reacquisition and exact-fix place-name matching; 16 strict C++11 host stages pass and the integrated outdoor test is user-verified to approximately 2–3 m. Complete P4 Arduino Verify and device fix-loss/fallback/reacquisition checks, then connect P2 tracking demand to provider lifecycle/cadence. See [GNSS Hardware Validation](docs/GNSS_HARDWARE_VALIDATION.md) and [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md).
-2. **Continue the Raspberry Pi Home Portal and CC1101 boiler gateway as a separate home-domain workstream.** Use the already-owned Raspberry Pi 3B+, official touchscreen and CC1101 module. The existing boiler/thermostat radio system remains the first real device integration; this is not a generic RF-scanning phase.
-3. **Confirm the received NFC module's exact model and revision** before selecting its interface/library and beginning the NFC platform capability. The integrated IR upgrade remains a separate deferred hardware decision.
-4. **Resume Maps after GNSS** and after map-data/routing decisions.
+1. **Build the first Maps application slice.** PR #81 is merged; the 17-stage strict C++11 workflow passed. Add Maps as a registered application and first consumer of the shared `LocationSnapshotStore`, `LocationDemandManager` and `LocationTrackingPublisher`. Include a user-controlled tracking session and diagnostic location/status presentation so P5 can be exercised on hardware. Do not access Serial1 or parse NMEA in the app.
+2. **Choose the Maps data/rendering strategy before adding basemap or routing code.** Compare tile/data providers, licensing/attribution, request limits, cache/offline behaviour, memory cost and routing/geocoding options. Keep the first app slice provider-neutral until this decision is made.
+3. **Continue the Raspberry Pi Home Portal and CC1101 boiler gateway as a separate home-domain workstream.** Use the already-owned Raspberry Pi 3B+, official touchscreen and CC1101 module.
+4. **Confirm the received NFC module's exact model and revision** before selecting its interface/library. The integrated IR upgrade remains a separate hardware decision.
 5. **Keep cellular, broad RF exploration and audio/multimedia expansion separate and deferred** until explicitly reprioritised.
 
 The Home Portal architecture is defined in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md). The Home Portal does not become the authority over the personal gadget; family-facing access remains limited to home capabilities.
@@ -622,7 +622,7 @@ The PR #73 runtime was an intermediate composition: the subsequent PR #76 moves 
 - [x] P1 global snapshot and background one-shot lookup from boot; Weather is a read-only snapshot consumer.
 - [x] P2 bounded consumer one-shot demand and tracking-session management — merged through PR #78; P5 connects session demand to a separate GNSS sample stream with cadence/movement filtering.
 - [x] P3 GNSS provider — WPI430 UART adapter/provider and shared-snapshot publication merged through PR #79; user-confirmed acquisition-order tests passed.
-- [ ] P4 Maps app integration — deferred until GNSS provider lifecycle/tracking-demand integration and map-data/routing decisions are complete. Remote Control, not Maps, is the second registered application; the Map launcher tile remains a placeholder.
+- [ ] Maps application foundation — next slice after merged PR #81. Register the existing Map launcher tile as an application, consume the shared location snapshot and tracking publisher, and provide explicit tracking start/stop. The tile remains a placeholder until this app is added.
 
 See [Phase 4 Location Coordination](docs/PHASE4_LOCATION_COORDINATION.md) for the completed P1 contract, measurements and explicitly deferred follow-ups.
 
@@ -743,7 +743,7 @@ This phase establishes the Pi as the **authoritative home control plane and shar
 
 ### Phase 7 — GNSS provider integration
 
-**Status: P3 PROVIDER, P4 SOURCE/METADATA POLICY MERGED; P5 TRACKING-DEMAND INTEGRATION IMPLEMENTED ON FEATURE BRANCH**
+**Status: P3 PROVIDER, P4 SOURCE/METADATA POLICY AND P5 TRACKING-DEMAND INTEGRATION MERGED (PR #81); MAPS APPLICATION NEXT**
 
 The selected receiver is the Whadda WPI430 using a u-blox NEO-7M. Hardware bring-up is complete on the Waveshare ESP32-S3 Touch LCD 2: 3V3 supply, common ground, receiver TXD to GPIO44 (ESP32 RX), receiver RXD to GPIO43 (ESP32 TX), 9600 baud, 8N1. The receiver has no separately wired power-enable pin, so the provider remains powered and continuously drains its UART stream outside deterministic demo mode. See [GNSS Hardware Validation](docs/GNSS_HARDWARE_VALIDATION.md).
 
@@ -755,9 +755,9 @@ The selected receiver is the Whadda WPI430 using a u-blox NEO-7M. Hardware bring
 - [x] Add the bounded Serial1 stream adapter/provider and main-loop publication of coherent RMC/GGA fixes (merged PR #79; user-confirmed Verify/upload and both GNSS-first and Wi-Fi-first runtime acquisition orders).
 - [x] Add typed GGA/GSA snapshot metadata for fix quality/type, satellites used and DOP, preserving separate timestamps and never converting DOP to metre accuracy (current P4 branch).
 - [x] Add source-priority and freshness arbitration: GNSS 5 seconds, network sources one hour; stale GNSS permits Wi-Fi/IP fallback and GNSS reacquisition regains priority (current P4 branch).
-- [x] Connect GNSS tracking capability and P2 session demand to a separate interval/movement-filtered sample stream; keep UART draining and the shared latest-known snapshot continuous (P5 implementation branch).
-- [x] Run P5 strict C++11 host CI — all 17 workflow stages passed.
-- [ ] Run P5 Arduino Verify and device session start/stop, cadence, movement-threshold and stale-fix checks.
+- [x] Connect GNSS tracking capability and P2 session demand to a separate interval/movement-filtered sample stream; keep UART draining and the shared latest-known snapshot continuous (merged PR #81).
+- [x] Run P5 strict C++11 host CI — all 17 workflow stages passed on the final review-fixed PR head ([run 50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268)).
+- [ ] Build the Maps application as the first tracking consumer, then perform physical session start/stop, first-sample, cadence, movement-threshold and tracking-freshness checks. No app currently calls `startTracking()` or `stopTracking()`.
 - [x] Run P4 host CI — all 16 strict C++11 workflow stages passed on the latest PR #80 code head.
 - [x] Integrated outdoor P4 runtime check — GNSS selected and user-verified to approximately 2–3 m of ground truth; Google Wi-Fi candidate was rejected while GNSS remained fresh.
 - [ ] Run Arduino Verify and complete physical P4 fix-loss/stale fallback, 2D/3D transition and GNSS reacquisition regression.
@@ -808,9 +808,9 @@ The A7670E Cat-1 / GNSS HAT has been discussed as a candidate, but cellular inte
 
 ### Deferred — Maps / route-planning application
 
-**Status: NOT STARTED — GNSS PROVIDER AND TRACKING SAMPLE STREAM IMPLEMENTED; DEVICE VALIDATION AND MAP-DATA DECISIONS REMAIN**
+**Status: NEXT IMPLEMENTATION — MAP LAUNCHER PLACEHOLDER; SHARED LOCATION AND TRACKING BACKENDS MERGED**
 
-The strategic direction discussed is an OpenStreetMap-based data foundation with a lightweight custom renderer designed for the small ESP32 display. The GNSS provider and P5 tracking sample stream are implemented; Maps can consume the shared latest-known snapshot and session-scoped GNSS samples. Validate the stream on device and decide map/routing/geocoding provider, licensing, data-cache, renderer and offline behaviour before starting the application.
+PR #81 has merged the session-scoped GNSS tracking publisher and its 17-stage strict C++11 test suite. No Maps application is registered yet, and no production code calls `LocationDemandManager::startTracking()` or `stopTracking()`. The first slice should create a provider-neutral Maps application that consumes the shared latest-known location and tracking sample stream, exposes explicit tracking start/stop, and offers diagnostic status so the stream can be validated on hardware. Do not add a basemap by selecting a tile provider implicitly: map-data source, attribution/licensing, cache/offline behaviour, memory limits, routing and geocoding remain explicit follow-up decisions.
 
 Tasks to investigate and implement:
 
@@ -905,7 +905,19 @@ Do not resolve these by guesswork simply to make progress. Record the evidence a
 
 ## 10. Handover instructions for future development sessions
 
-### Current handover — 2026-12-02 (PRs #75 and #76 merged; Personal Gadget / Home Portal architecture agreed)
+### Current handover — 2026-12-18 (PR #81 merged; Maps application is next)
+
+PR #81, **Connect GNSS tracking sessions to filtered sample stream**, merged into `main` at `564b74cc7ea387b3ae802ff6383a2e2c6454fe59`. The final review-fixed head passed all 17 strict C++11 workflow stages in [run 50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268).
+
+The platform has two distinct location products:
+- `LocationSnapshotStore` remains the global latest-known position, continuously updated by accepted GNSS fixes and network fallback.
+- `LocationTrackingPublisher` exposes a separate session-scoped GNSS-only stream. It emits the first fresh fix immediately, then applies merged minimum interval and movement thresholds. Current-input freshness, GNSS loss/recovery, and stop/restart generation are handled independently of the last emitted sample.
+
+**Integration gap:** the Map launcher tile is still unregistered artwork. No application currently calls `startTracking()` / `stopTracking()` or reads `platformLocationTrackingPublisher()`. Do not claim P5 physical tracking validation until Maps (or a deliberate diagnostic consumer) exists. The next code slice is the Maps application foundation: register ID `map`, consume the shared snapshot and publisher, expose a clear user-controlled tracking lifecycle, and render source/fix/sample/freshness diagnostics. The Maps app must not own UART/NMEA or network geolocation. Keep basemap/tile, routing and geocoding provider decisions separate.
+
+P4 source arbitration has since been exercised on the Waveshare device: configured fallback → Google Wi-Fi → GNSS → Google Wi-Fi after the GNSS snapshot became stale. The supplied log demonstrates stale-snapshot fallback but does not show an explicit receiver no-fix report immediately before the final transition.
+
+### Historical handover — 2026-12-02 (PRs #75 and #76 merged; Personal Gadget / Home Portal architecture agreed)
 
 **Latest completion — Remote Control application-ownership boundary (PR #76):** [PR #76 — Complete Remote Control application ownership boundary](https://github.com/mdrmx/esp32-gadget/pull/76) is merged into `main` at `3fbc30effecdacc2aaf9e8a39741ee1880f199da` (PR head `3eb1f8d7334866d397e04ad8694b5ffc3cb276ec`). The strict C++11 workflow passed all ten host-test stages in [run 46912321451](https://github.com/mdrmx/esp32-gadget/actions/runs/46912321451). The final review thread is resolved. The user confirms the final physical regression passes: presets are editable and usable, and the complete Remote UI behaves as intended.
 
@@ -1497,3 +1509,6 @@ This closes hardware bring-up, not software integration. The platform-neutral NM
 
 
 - **2026-12-17 — Version 5.71:** Addressed the additional five inline review threads on PR #81. The interval-boundary test now explicitly asserts one successful due publication followed by suppression of the duplicate. Recovery detection checks the age of the previous current-GNSS observation before overwriting it, so the first fresh fix after a >5-second gap is published even when the publisher did not run during the gap. Fixes rejected only by the movement threshold are not marked as consumed, allowing the cached current fix to be reconsidered when a new session tightens the merged threshold. The distance helper subtracts coordinate values before radians conversion and wraps longitude to the shortest signed delta across the antimeridian, while retaining single-precision arithmetic. Added strict C++11 regressions for all cases and corrected the stationary-freshness fixture to model continuing observed GNSS epochs. The final 17-stage workflow passed on the updated branch head in [run 50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268). PR #81 remains open and unmerged; Arduino Verify/upload and physical P5/P4 device validation remain outstanding.
+
+
+- **2026-12-18 — Version 5.72:** Recorded PR #81 as merged into `main` at `564b74cc7ea387b3ae802ff6383a2e2c6454fe59`, with all 17 strict C++11 workflow stages passing on the final review-fixed head. Corrected the P5 status: the tracking manager and sample publisher are merged, but no application currently starts/stops a tracking session or consumes the sample stream. Updated the next priority to build the first Maps application consumer before physical P5 session validation, and kept basemap/routing/geocoding provider decisions open. Recorded the user's on-device source-arbitration sequence: configured fallback → Google Wi-Fi → GNSS → Google Wi-Fi after GNSS staleness. Documentation-only update; no firmware or source code changed.

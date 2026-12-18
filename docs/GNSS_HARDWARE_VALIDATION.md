@@ -1,6 +1,6 @@
 # GNSS hardware validation — Whadda WPI430 / u-blox NEO-7M
 
-**Status:** Hardware bring-up and P1–P4 GNSS integration are merged (PRs #77–#80). The integrated outdoor P4 runtime test on 2026-12-17 produced a user-verified coordinate within about 2–3 m of ground truth. P4 Arduino Verify and fix-loss/fallback/reacquisition tests remain outstanding. P5 tracking-demand integration is implemented on `phase7/05-gnss-tracking-demand-integration`; all 17 strict C++11 workflow stages pass, including the new tracking publisher suite. P5 Arduino Verify and physical session start/stop/cadence checks remain.
+**Status (updated 2026-12-18):** Hardware bring-up and P1–P5 GNSS integration are merged (PRs #77–#81). The integrated outdoor runtime test produced a user-verified coordinate within about 2–3 m of ground truth. The user subsequently demonstrated on hardware configured fallback → Google Wi-Fi → GNSS → Google Wi-Fi after the GNSS snapshot became stale. PR #81's final review-fixed source passed all 17 strict C++11 workflow stages. P5 physical tracking-session tests remain because the Maps application consumer has not yet been built; no current app invokes the session API.
 **Validated:** 2026-12-16 to 2026-12-17  
 **Target:** Waveshare ESP32-S3 Touch LCD 2  
 **Canonical architecture:** [Phase 4 — Platform location coordination](PHASE4_LOCATION_COORDINATION.md)
@@ -132,9 +132,9 @@ The user reported that the Weather app displayed a more specific place name indo
 
 These are single-run diagnostic snapshots. The `minimum-ever` values are low-water marks since boot, not per-operation allocation measurements. They do not establish a leak or long-run stability; repeat lookups and longer-duration monitoring remain useful follow-up checks.
 
-## 9. Tracking-session integration — P5 implementation branch
+## 9. Tracking-session integration — merged PR #81
 
-The P5 branch connects the P2 demand manager to a separate GNSS tracking sample stream. The Serial1 provider still drains at most 128 bytes per platform-loop pass and the shared `LocationSnapshotStore` continues to receive every coherent GNSS fix. This separation is required: reducing shared-snapshot publication to a slower tracking interval would make a continuously operating receiver look stale to P4 source arbitration.
+Merged PR #81 connects the P2 demand manager to a separate GNSS tracking sample stream. The Serial1 provider still drains at most 128 bytes per platform-loop pass and the shared `LocationSnapshotStore` continues to receive every coherent GNSS fix. This separation is required: reducing shared-snapshot publication to a slower tracking interval would make a continuously operating receiver look stale to P4 source arbitration.
 
 When a tracking session is active, the platform merges its options and publishes:
 - The first fresh GNSS fix immediately.
@@ -143,11 +143,11 @@ When a tracking session is active, the platform merges its options and publishes
 
 The last session release deactivates and clears the tracking sample stream. The demand manager increments a generation on each zero-to-one session transition, so a stop/restart boundary is detected even if the publisher is not polled while demand is inactive. The publisher also compares the previous current-GNSS observation age before replacing it, so a newly received fix after more than five seconds without a publisher update is treated as recovery. If GNSS is lost, `hasFreshSample(nowMs)` becomes false based on current GNSS-input freshness, not sample-publication age. A nearby reacquired fix is immediately published to resume the stream, bypassing normal interval/movement filtering. During a stationary session, continuing fresh GNSS input keeps the existing emitted sample available even if no new sample passes the movement threshold. A session can be accepted before satellite lock; its publisher remains active with no sample until a fresh GNSS fix arrives. `platformLocationTrackingPublisher()` exposes a const view for future Maps/application composition.
 
-This is not receiver power management. No power-enable line is wired to the WPI430, so GNSS UART acquisition and ordinary location snapshots remain continuous regardless of tracking-session demand. The branch adds `sh scripts/test-location-tracking-publisher.sh`; CI and device checks are pending. On-device validation must confirm first-fix publication, interval/movement filtering, final-session release, and coexistence with the ordinary location snapshot and P4 fallback/reacquisition behaviour.
+This is not receiver power management. No power-enable line is wired to the WPI430, so GNSS UART acquisition and ordinary location snapshots remain continuous regardless of tracking-session demand. The merged implementation adds `sh scripts/test-location-tracking-publisher.sh`; all 17 strict C++11 workflow stages passed in [run 50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268). On-device validation must confirm first-fix publication, interval/movement filtering, final-session release, and coexistence with the ordinary location snapshot. This is not currently triggerable from the UI: no registered app calls `startTracking()` / `stopTracking()` or consumes `platformLocationTrackingPublisher()`. Build Maps as the first consumer before claiming P5 physical acceptance.
 
-## 10. P5 tracking-demand integration
+## 10. P5 tracking-demand integration — merged PR #81
 
-The P5 implementation branch `phase7/05-gnss-tracking-demand-integration` connects the P2 tracking-session contract to `LocationTrackingPublisher`.
+Merged PR #81 connects the P2 tracking-session contract to `LocationTrackingPublisher`.
 
 The implementation separates two responsibilities:
 - **Global location snapshot:** the platform continues draining Serial1 and publishing every coherent GNSS fix. This keeps source freshness and the latest-known location correct for Weather and other snapshot consumers.
@@ -155,4 +155,4 @@ The implementation separates two responsibilities:
 
 When the final session is released, the tracking stream becomes inactive and clears its sample. If no fresh GNSS fix is available, the session can remain active while the stream has no fresh sample; it resumes after a new valid fix.
 
-The distance filter uses single-precision arithmetic, subtracts latitude/longitude coordinates before radians conversion, and wraps longitude across the antimeridian. The WPI430 has no wired power-enable line, so session demand does not power-cycle the module or pause UART ingestion. This branch implements demand-aware sample publication, not hardware power management. The updated strict C++11 workflow passed all 17 stages, including interval-boundary, current-fix recovery, option-change, short-distance and antimeridian regressions, in [run 50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268). P5 Arduino Verify/upload and physical session start/stop/cadence/movement/recovery checks remain.
+The distance filter uses single-precision arithmetic, subtracts latitude/longitude coordinates before radians conversion, and wraps longitude across the antimeridian. The WPI430 has no wired power-enable line, so session demand does not power-cycle the module or pause UART ingestion. This branch implements demand-aware sample publication, not hardware power management. The updated strict C++11 workflow passed all 17 stages, including interval-boundary, current-fix recovery, option-change, short-distance and antimeridian regressions, in [run 50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268). Physical session start/stop/cadence/movement/recovery checks remain; Maps must first become the tracking consumer.
