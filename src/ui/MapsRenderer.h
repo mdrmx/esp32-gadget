@@ -103,6 +103,55 @@ class MapsRenderer {
     }
   }
 
+  // All dynamic Maps areas share the same horizontal span. Return one
+  // rectangle covering the dirty rows so the sketch can transfer a single
+  // bitmap region from the staging canvas to the physical display.
+  static bool dirtyBounds(
+      uint8_t dirtyRegions,
+      int& left,
+      int& top,
+      int& width,
+      int& height) {
+    int dirtyTop = 240;
+    int dirtyBottom = 0;
+    if ((dirtyRegions & MapsApp::DirtyLocation) != 0) {
+      if (LocationRegionTop < dirtyTop) dirtyTop = LocationRegionTop;
+      if (LocationRegionTop + LocationRegionHeight > dirtyBottom) {
+        dirtyBottom = LocationRegionTop + LocationRegionHeight;
+      }
+    }
+    if ((dirtyRegions & MapsApp::DirtyGnssStatus) != 0) {
+      if (GnssRegionTop < dirtyTop) dirtyTop = GnssRegionTop;
+      if (GnssRegionTop + GnssRegionHeight > dirtyBottom) {
+        dirtyBottom = GnssRegionTop + GnssRegionHeight;
+      }
+    }
+    if ((dirtyRegions & MapsApp::DirtyTracking) != 0) {
+      if (TrackingRegionTop < dirtyTop) dirtyTop = TrackingRegionTop;
+      if (TrackingRegionTop + TrackingRegionHeight > dirtyBottom) {
+        dirtyBottom = TrackingRegionTop + TrackingRegionHeight;
+      }
+    }
+    if ((dirtyRegions & MapsApp::DirtyTrackingControl) != 0) {
+      if (MapsApp::TrackingControlTop < dirtyTop) {
+        dirtyTop = MapsApp::TrackingControlTop;
+      }
+      if (MapsApp::TrackingControlBottom > dirtyBottom) {
+        dirtyBottom = MapsApp::TrackingControlBottom;
+      }
+    }
+    if (dirtyBottom <= dirtyTop) {
+      left = top = width = height = 0;
+      return false;
+    }
+
+    left = LocationRegionLeft;
+    top = dirtyTop;
+    width = LocationRegionWidth;
+    height = dirtyBottom - dirtyTop;
+    return true;
+  }
+
  private:
   enum {
     LocationRegionLeft = 8,
