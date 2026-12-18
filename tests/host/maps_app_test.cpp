@@ -179,6 +179,7 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   CHECK(view.lastView.tracking.latitude == 53.528700f);
   CHECK(view.fullDrawCalls == 1);
   CHECK((view.lastDirtyRegions & MapsApp::DirtyLocation) != 0);
+  CHECK((view.lastDirtyRegions & MapsApp::DirtyMap) != 0);
   CHECK((view.lastDirtyRegions & MapsApp::DirtyTracking) != 0);
 
   // A later sensor poll can advance revisions and timestamps without changing

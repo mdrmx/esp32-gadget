@@ -15,6 +15,7 @@ on:
       - "phase7/04-gnss-metadata-freshness-arbitration"
       - "phase7/05-gnss-tracking-demand-integration"
       - "phase7/06-maps-application-foundation"
+      - "phase7/07-raster-map-tile-foundation"
       - "phase4/06-active-application-input-dispatch"
       - "phase4/07-weather-input-controller"
       - "phase4/08-app-lifecycle-specialisation"
@@ -43,6 +44,9 @@ jobs:
 
       - name: Maps application
         run: sh scripts/test-maps-app.sh
+
+      - name: Maps raster tile coordinates and cache
+        run: sh scripts/test-maps-raster-tile.sh
 
       - name: Application launcher renderer
         run: sh scripts/test-application-launcher-renderer.sh

@@ -59,6 +59,9 @@
 #include "src/apps/weather/WeatherMetricCatalog.h"
 #include "src/apps/remote/RemoteControlApp.h"
 #include "src/apps/maps/MapsApp.h"
+#include "src/apps/maps/MapTileCoordinates.h"
+#include "src/apps/maps/MapRasterTileCache.h"
+#include "src/services/Esp32MapTileWorker.h"
 #include "src/ui/RemoteControlRenderer.h"
 #include "src/ui/MapsRenderer.h"
 #include "src/ui/RemotePresetEditorRenderer.h"
@@ -153,6 +156,7 @@ typedef RemoteControlApp<
 Esp32RemoteControlApp remoteControlApp(
     remotePresetStorage, irNecCaptureService);
 bool locationLookupInProgress = false;
+bool mapsTileRequestInProgress = false;
 uint32_t appliedLocationSnapshotRevision = 0;
 bool gnssFirstFixLogged = false;
 bool hasLoggedLocationSource = false;
@@ -213,11 +217,16 @@ const ApplicationLauncherRenderer::Colours APPLICATION_LAUNCHER_COLOURS = {
 ApplicationLauncherRenderer applicationLauncherRenderer(
   displayManager, textRenderer, APPLICATION_LAUNCHER_COLOURS);
 
+PNG weatherPngDecoder;
+MapRasterTileCache mapsRasterTileCache;
+Esp32MapTileWorker mapsTileWorker;
+
 const MapsRenderer::Colours MAPS_RENDERER_COLOURS = {
   BG, PANEL, UI_INK, MUTED, BG, BURNT_ORANGE_LIGHT, UI_INK
 };
 MapsRenderer mapsRenderer(
-  displayManager, headerRenderer, textRenderer, MAPS_RENDERER_COLOURS);
+  displayManager, headerRenderer, textRenderer,
+  mapsRasterTileCache, weatherPngDecoder, MAPS_RENDERER_COLOURS);
 
 const RemoteControlRenderer::Colours REMOTE_CONTROL_COLOURS = {
   BG, BG, UI_INK, BURNT_ORANGE_LIGHT
@@ -533,7 +542,7 @@ void maybeSyncTimeFromAPI() {
   // HttpRequestClient is synchronous and the current location worker owns the
   // network stack until its Finished message arrives. Defer TimeAPI rather than
   // running a second HTTPS client concurrently across FreeRTOS tasks.
-  if (locationLookupInProgress) {
+  if (locationLookupInProgress || mapsTileRequestInProgress) {
     return;
   }
   const TimeService::SyncResult result =
@@ -590,7 +599,6 @@ void drawError(const String& message) {
 // Install the "PNGdec" library by Larry Bank from Arduino Library Manager.
 // =====================================================
 
-PNG weatherPngDecoder;
 
 // Reuse the existing global PNG decoder for launcher artwork so the launcher
 // does not add another large PNGIMAGE/DEFLATE workspace to static RAM.
@@ -3803,7 +3811,8 @@ void updatePlatformLocation(uint32_t nowMs) {
   policyInput.nowMs = nowMs;
   policyInput.workerReady = locationLookupWorker.isReady();
   policyInput.connected = connectivityManager.isConnected();
-  policyInput.lookupInProgress = locationLookupInProgress;
+  policyInput.lookupInProgress =
+    locationLookupInProgress || mapsTileRequestInProgress;
   policyInput.wifiScanInProgress =
     wifiNetworkScanner.state() == WiFiNetworkScanner::State::Scanning;
   policyInput.applicationActive =
@@ -4118,6 +4127,94 @@ void drawMapsIncremental(
   drawMapsFrame(view, dirtyRegions, false);
 }
 
+// Submit a tile download only after the location worker and Wi-Fi scanner
+// have released the shared network resources. The worker owns the blocking
+// HTTPS operation; the platform loop remains free to drain Serial1.
+void updateMapsTileWorker() {
+  Esp32MapTileWorker::Message message = {};
+  while (mapsTileWorker.receive(message)) {
+    mapsTileRequestInProgress = false;
+    if (message.result == Esp32MapTileWorker::Result::Success &&
+        message.pngData != nullptr) {
+      MapTileCoordinates::Tile completedTile;
+      const bool validTile = MapTileCoordinates::fromLocation(
+        locationSnapshotStore.snapshot().latitude,
+        locationSnapshotStore.snapshot().longitude,
+        message.tile.zoom,
+        completedTile);
+      MapTileCoordinates::Tile responseTile;
+      responseTile.zoom = message.tile.zoom;
+      responseTile.x = message.tile.x;
+      responseTile.y = message.tile.y;
+      responseTile.valid = true;
+
+      if (validTile &&
+          mapsRasterTileCache.store(
+            responseTile, message.pngData, message.length)) {
+        Serial.printf(
+          "[MAPS] Cached OSM tile z%u/%lu/%lu (%u bytes).\n",
+          static_cast<unsigned>(message.tile.zoom),
+          static_cast<unsigned long>(message.tile.x),
+          static_cast<unsigned long>(message.tile.y),
+          static_cast<unsigned>(message.length));
+        mapsApp.refreshDisplay();
+      } else {
+        free(message.pngData);
+        Serial.println("[MAPS] OSM tile response failed validation.");
+      }
+    } else {
+      if (message.pngData != nullptr) free(message.pngData);
+      Serial.printf(
+        "[MAPS] Tile request failed (status=%d, result=%u).\n",
+        message.httpStatus, static_cast<unsigned>(message.result));
+    }
+  }
+
+  if (!mapsTileWorker.isReady() ||
+      mapsTileRequestInProgress ||
+      !mapsApp.isActive() ||
+      !connectivityManager.isConnected() ||
+      locationLookupInProgress ||
+      wifiNetworkScanner.state() == WiFiNetworkScanner::State::Scanning ||
+      wifiSettingsScreen != WiFiSettingsScreen::Closed) {
+    return;
+  }
+
+  const LocationSnapshotStore::Snapshot location =
+    locationSnapshotStore.snapshot();
+  if (!location.valid ||
+      location.source == LocationSnapshotStore::Source::ConfiguredFallback) {
+    return;
+  }
+
+  MapTileCoordinates::Tile tile;
+  if (!MapTileCoordinates::fromLocation(
+        location.latitude, location.longitude, 16, tile) ||
+      mapsRasterTileCache.contains(tile)) {
+    return;
+  }
+
+  static uint32_t lastAttemptMs = 0;
+  static MapTileCoordinates::Tile lastAttemptedTile;
+  const uint32_t nowMs = millis();
+  if (MapTileCoordinates::sameTile(tile, lastAttemptedTile) &&
+      lastAttemptMs != 0 &&
+      static_cast<uint32_t>(nowMs - lastAttemptMs) < 30000UL) {
+    return;
+  }
+  lastAttemptedTile = tile;
+  lastAttemptMs = nowMs;
+
+  if (mapsTileWorker.request(tile)) {
+    mapsTileRequestInProgress = true;
+    Serial.printf(
+      "[MAPS] Requested OSM tile z%u/%lu/%lu.\n",
+      static_cast<unsigned>(tile.zoom),
+      static_cast<unsigned long>(tile.x),
+      static_cast<unsigned long>(tile.y));
+  }
+}
+
 uint32_t mapsAppMillisNow() {
   return static_cast<uint32_t>(millis());
 }
@@ -4417,6 +4514,12 @@ bool locationWorkerReady = false;
       capabilities.trackingAvailable);
   }
 
+  if (!mapsTileWorker.begin()) {
+    Serial.println("[MAPS] Tile worker unavailable; basemap disabled.");
+  } else {
+    Serial.println("[MAPS] Raster tile worker ready.");
+  }
+
   startWiFiConnection(millis());
 }
 
@@ -4433,7 +4536,7 @@ void loop() {
       nowMs,
       LocationAcquisitionPolicy::shouldAllowConnectivityRetry(
         wifiNetworkScanner.state() == WiFiNetworkScanner::State::Scanning,
-        locationLookupInProgress));
+        locationLookupInProgress || mapsTileRequestInProgress));
 
   updateWiFiSignalIndicator();
   updateWiFiSettings();
@@ -4460,6 +4563,7 @@ void loop() {
   // over the modal; platform services above continue running normally.
   if (wifiSettingsScreen == WiFiSettingsScreen::Closed) {
     applicationManager.update();
+    updateMapsTileWorker();
   }
   delay(30);
 }
