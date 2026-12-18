@@ -217,6 +217,7 @@ class MapsRenderer {
     const int opened = pngDecoder_.openRAM(
         imageData, static_cast<int>(imageLength), drawTilePngLine);
     if (opened != PNG_SUCCESS) {
+      tileCache_.remove(visible.tile);
       return false;
     }
     if (pngDecoder_.getWidth() != MapTileCoordinates::TileSize ||
@@ -266,7 +267,7 @@ class MapsRenderer {
           MapTop + 58, 1, colours_.ink);
     } else if (drawn < visibleCount) {
       textRenderer_.drawText(
-          "LOADING...", MapLeft + 5, MapTop + MapHeight - 10,
+          "LOADING TILES", MapLeft + 5, MapTop + 26,
           1, colours_.ink);
     }
 
