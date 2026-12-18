@@ -3995,6 +3995,12 @@ void drawMapsScreen(const MapsApp::ViewState& view) {
   lastHeaderClock = clockText;
 }
 
+void drawMapsIncremental(
+    const MapsApp::ViewState& view,
+    uint8_t dirtyRegions) {
+  mapsRenderer.drawIncremental(view, dirtyRegions);
+}
+
 uint32_t mapsAppMillisNow() {
   return static_cast<uint32_t>(millis());
 }
@@ -4243,6 +4249,7 @@ void setup() {
   MapsApp::Hooks mapsHooks;
   mapsHooks.millisNow = mapsAppMillisNow;
   mapsHooks.draw = drawMapsScreen;
+  mapsHooks.drawIncremental = drawMapsIncremental;
   if (!mapsApp.configure(mapsHooks)) {
     Serial.println("Maps application failed to configure.");
     while (true) delay(1000);
