@@ -203,8 +203,10 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
       demand.trackingGeneration()));
   view.nowMs = 300;
   app.update();
-  CHECK(!view.lastView.tracking.active);
-  CHECK(!view.lastView.tracking.hasSample);
+  // The view model tracks the latest platform snapshot even when the visible
+  // STOPPED line is unchanged and therefore needs no additional draw call.
+  CHECK(!app.viewState().tracking.active);
+  CHECK(!app.viewState().tracking.hasSample);
 
   // A suspended Maps app releases the token, and resume starts stopped.
   tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
