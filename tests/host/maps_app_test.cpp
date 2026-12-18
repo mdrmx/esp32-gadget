@@ -142,7 +142,8 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   // Both the top and bottom visible rows of the control accept taps.
   tapTrackingButton(app, MapsApp::TrackingControlTop);
   CHECK(app.isTracking());
-  CHECK(demand.stopTracking(app.trackingSessionId()));
+  tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
+  CHECK(!app.isTracking());
   tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
   CHECK(app.isTracking());
   CHECK(demand.hasTrackingDemand());
