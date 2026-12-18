@@ -4020,6 +4020,14 @@ void drawMapsFrame(
   if (fullFrame) {
     drawMapsScreenContents(view);
   } else {
+    // The platform refreshes the clock and Wi-Fi glyph directly on the
+    // physical display. Re-compose the header into the staging canvas before
+    // its full-frame flush so an incremental Maps update cannot restore stale
+    // header pixels over those platform-owned updates.
+    const String clockText = timeService.headerClockText();
+    headerRenderer.draw(
+        getHeaderTitleText(), clockText, BG, UI_INK, UI_INK);
+    lastHeaderClock = clockText;
     mapsRenderer.drawIncremental(view, dirtyRegions);
   }
   displayManager.endTabTransitionRender();
