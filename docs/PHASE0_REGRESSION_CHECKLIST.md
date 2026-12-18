@@ -601,7 +601,7 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 
 ### Device validation still required
 
-**Dependency status:** the first Maps consumer is implemented on open PR #82. It registers ID `map`, calls `startTracking()` / `stopTracking()` through its own session token and reads `platformLocationTrackingPublisher()`. The physical checks below should be performed after PR #82 is reviewed/merged and the firmware passes Arduino Verify/upload.
+**Dependency status:** the first Maps consumer is implemented on open PR #82. It registers ID `map`, calls `startTracking()` / `stopTracking()` through its own session token and reads `platformLocationTrackingPublisher()`. The user has confirmed the current physical Maps smoke validation passes: the Start control responds, and the in-car test showed live coordinates following vehicle movement. The remaining items below are an extended P5 device regression, not blockers for the current PR.
 
 - [ ] Run a clean Arduino Verify/upload after the Maps consumer is integrated.
 - [ ] Configure a tracking session; verify the first fresh GNSS sample is available without waiting for the normal interval.
@@ -620,7 +620,7 @@ P4 Arduino Verify and the independent source-arbitration device regression (fix 
 
 **Branch:** `phase7/06-maps-application-foundation`  
 **PR:** [#82 — Add Maps app as the GNSS tracking consumer](https://github.com/mdrmx/esp32-gadget/pull/82)  
-**Status:** Open; all 18 strict C++11 host workflow stages passed in [run 50241100990](https://github.com/mdrmx/esp32-gadget/actions/runs/50241100990).
+**Status:** Open for user merge; all 18 strict C++11 host workflow stages passed on the current PR head in [run 50281120265](https://github.com/mdrmx/esp32-gadget/actions/runs/50281120265). All 11 inline review threads are resolved.
 
 ### Host validation
 
@@ -632,16 +632,14 @@ P4 Arduino Verify and the independent source-arbitration device regression (fix 
 - [x] Run the 18-stage strict C++11 workflow, including the new Maps app suite.
 - [x] Make the lack of a basemap explicit; tile/routing/geocoding provider choice is not silently assumed.
 
-### Physical validation still required
+### Physical Maps smoke validation
 
-- [ ] Review/merge PR #82, then run Arduino Verify, upload and confirm boot.
-- [ ] Open Maps from the launcher; verify current source/coordinates and GNSS metadata display without affecting Weather or Remote.
-- [ ] Start tracking with a fresh GNSS fix and confirm the first live sample appears immediately.
-- [ ] Start tracking before GNSS lock; confirm the session remains active and publishes when the first fresh fix arrives.
-- [ ] Remain stationary, then move outdoors; confirm the 1 s interval and 5 m movement setting in the live sample stream.
-- [ ] Stop tracking; confirm the tracking stream clears while the global latest-known location continues updating.
-- [ ] Start tracking and suspend Maps through the launcher; confirm the session releases. Resume Maps and confirm tracking remains stopped until explicitly started again.
-- [ ] Lose GNSS for more than five seconds and reacquire; confirm stale/unavailable indication and immediate sample recovery.
+- [x] User confirms the Maps Start Tracking control responds on the Waveshare device.
+- [x] In-car smoke test: live coordinates updated in real time and followed vehicle movement.
+- [ ] Extended regression (optional follow-up): measure the configured 1 s interval and 5 m movement threshold with diagnostic capture.
+- [ ] Extended regression (optional follow-up): exercise stationary behaviour, explicit Stop/final-session release, suspend/resume and GNSS loss/reacquisition.
+
+No Serial Monitor line is expected when Start is pressed: the Maps button handler currently starts the tracking session and updates the UI without emitting diagnostic Serial output. The drive test was not logged, so it does not establish measured interval/threshold compliance.
 
 The PR does not add basemap tiles, address search, routing, geocoding or offline caching. Those remain separate data-provider and rendering decisions.
 
@@ -657,13 +655,15 @@ The PR does not add basemap tiles, address search, routing, geocoding or offline
 - [x] Include final UP coordinates in the 12 px tap-slop check; DOWN at (160,210) followed directly by UP at (180,210) does not toggle tracking.
 - [x] Verify a visible coordinate/GNSS status change repaints only its dirty area, while a revision/timestamp change with identical displayed values causes no draw callback.
 - [x] Full 18-stage strict C++11 workflow passes on the review-fixed head: [run 50243477264](https://github.com/mdrmx/esp32-gadget/actions/runs/50243477264).
-- [ ] Arduino Verify/upload and physical Maps flicker/gesture regression on the Waveshare ESP32-S3.
+- [x] User-confirmed physical Maps Start control and in-car live-coordinate smoke test pass. The in-car observation was not logged; additional incremental-rendering/flicker inspection is an optional extended regression.
 
 
 ### Final PR #82 Maps redraw regression
 
 - [x] Maps displays FRESH/STALE rather than a ticking location-age counter; advancing time without a visible state change does not trigger an app draw.
 - [x] A GNSS metadata revision with identical displayed values does not call either full or incremental drawing.
-- [x] Coordinates that round to different five-decimal strings generate a dirty location-region update (including the adjacent float pair from the review).
-- [x] The exact final PR head passed all 18 strict C++11 workflow stages in [run 50244085766](https://github.com/mdrmx/esp32-gadget/actions/runs/50244085766).
-- [ ] Verify on the Waveshare display that GNSS polling does not cause a visible full-screen flash and that only changing rows are refreshed.
+- [x] Coordinates that format differently at five decimals generate a dirty location-region update.
+- [x] Display comparison uses the renderer's exact `snprintf` formats for coordinates (`%.5f`), provider radius (`%.0f`) and PDOP (`%.1f`).
+- [x] Regressions cover signed-zero coordinate changes and halfway-rounding cases for coordinates, provider radius and PDOP.
+- [x] The current PR head passed all 18 strict C++11 workflow stages in [run 50281120265](https://github.com/mdrmx/esp32-gadget/actions/runs/50281120265).
+- [ ] Optional extended regression: visually inspect the Waveshare display during GNSS polling for flicker or incremental-render artefacts.
