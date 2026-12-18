@@ -11,8 +11,8 @@
 #include "HeaderRenderer.h"
 #include "TextRenderer.h"
 
-// Provider-neutral first Maps screen. It makes the absence of a basemap
-// explicit while presenting the shared location and live tracking state.
+// Provider-neutral first Maps screen. The static frame is drawn only when the
+// app enters/resumes; changing location data repaints only its affected rows.
 class MapsRenderer {
  public:
   struct Colours {
@@ -55,11 +55,70 @@ class MapsRenderer {
         colours_.muted);
 
     drawLocation(view);
+    drawGnssStatus(view);
     drawTracking(view);
     drawTrackingControl(target, view);
   }
 
+  void drawIncremental(
+      const MapsApp::ViewState& view,
+      uint8_t dirtyRegions) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr || dirtyRegions == MapsApp::DirtyNone) {
+      return;
+    }
+
+    if ((dirtyRegions & MapsApp::DirtyLocation) != 0) {
+      target->fillRect(
+          LocationRegionLeft, LocationRegionTop,
+          LocationRegionWidth, LocationRegionHeight,
+          colours_.background);
+      drawLocation(view);
+    }
+
+    if ((dirtyRegions & MapsApp::DirtyGnssStatus) != 0) {
+      target->fillRect(
+          GnssRegionLeft, GnssRegionTop,
+          GnssRegionWidth, GnssRegionHeight,
+          colours_.background);
+      drawGnssStatus(view);
+    }
+
+    if ((dirtyRegions & MapsApp::DirtyTracking) != 0) {
+      target->fillRect(
+          TrackingRegionLeft, TrackingRegionTop,
+          TrackingRegionWidth, TrackingRegionHeight,
+          colours_.background);
+      drawTracking(view);
+    }
+
+    if ((dirtyRegions & MapsApp::DirtyTrackingControl) != 0) {
+      target->fillRect(
+          MapsApp::TrackingControlLeft,
+          MapsApp::TrackingControlTop,
+          MapsApp::TrackingControlRight - MapsApp::TrackingControlLeft,
+          MapsApp::TrackingControlBottom - MapsApp::TrackingControlTop,
+          colours_.background);
+      drawTrackingControl(target, view);
+    }
+  }
+
  private:
+  enum {
+    LocationRegionLeft = 8,
+    LocationRegionTop = 94,
+    LocationRegionWidth = 304,
+    LocationRegionHeight = 50,
+    GnssRegionLeft = 8,
+    GnssRegionTop = 144,
+    GnssRegionWidth = 304,
+    GnssRegionHeight = 16,
+    TrackingRegionLeft = 8,
+    TrackingRegionTop = 162,
+    TrackingRegionWidth = 304,
+    TrackingRegionHeight = 14
+  };
+
   DisplayManager& displayManager_;
   HeaderRenderer& headerRenderer_;
   TextRenderer& textRenderer_;
@@ -101,40 +160,36 @@ class MapsRenderer {
       textRenderer_.drawText(
           "Waiting for a valid location", 12, 116, 1, colours_.muted);
     }
-
-    drawGnssStatus(view, line, sizeof(line));
   }
 
-  void drawGnssStatus(
-      const MapsApp::ViewState& view,
-      char* line,
-      size_t capacity) const {
+  void drawGnssStatus(const MapsApp::ViewState& view) const {
+    char line[72];
     const LocationSnapshotStore::GnssMetadata& gnss = view.location.gnss;
-    const bool ggaFresh = gnss.hasGgaStatus &&
+    const bool currentGga = gnss.hasGgaStatus &&
       static_cast<uint32_t>(view.nowMs - gnss.ggaObservedAtMs) <=
         LocationSnapshotStore::GnssFreshnessMs;
-    const bool gsaFresh = gnss.hasGsaStatus &&
+    const bool currentGsa = gnss.hasGsaStatus &&
       static_cast<uint32_t>(view.nowMs - gnss.gsaObservedAtMs) <=
         LocationSnapshotStore::GnssFreshnessMs;
-    if (!ggaFresh && !gsaFresh) {
-      snprintf(line, capacity, "GNSS receiver status stale / unavailable");
+    if (!currentGga && !currentGsa) {
+      snprintf(line, sizeof(line), "GNSS receiver status stale / unavailable");
     } else {
-      const char* gga = ggaFresh
+      const char* gga = currentGga
         ? (gnss.fixQuality > 0 ? "FIX" : "NO FIX")
         : "GGA --";
-      const char* gsa = gsaFresh
+      const char* gsa = currentGsa
         ? fixTypeName(gnss.fixType)
         : "GSA --";
       snprintf(
-          line, capacity, "GNSS %s / %s  SV %u",
+          line, sizeof(line), "GNSS %s / %s  SV %u",
           gga, gsa,
           static_cast<unsigned>(
-            gsaFresh ? gnss.gsaSatelliteCount : gnss.satellitesUsed));
-      if (gsaFresh && gnss.hasPdop) {
+            currentGsa ? gnss.gsaSatelliteCount : gnss.satellitesUsed));
+      if (currentGsa && gnss.hasPdop) {
         const size_t used = strlen(line);
-        if (used < capacity) {
+        if (used < sizeof(line)) {
           snprintf(
-              line + used, capacity - used, "  DOP %.1f",
+              line + used, sizeof(line) - used, "  DOP %.1f",
               static_cast<double>(gnss.pdop));
         }
       }
@@ -187,7 +242,7 @@ class MapsRenderer {
       : "START LIVE TRACKING";
     textRenderer_.drawCenteredText(
         label,
-        MapsApp::TrackingControlTop + 12,
+        MapsApp::TrackingControlTop + 10,
         1,
         colours_.buttonText);
   }
