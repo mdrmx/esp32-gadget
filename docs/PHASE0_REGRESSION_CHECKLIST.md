@@ -601,7 +601,7 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 
 ### Device validation still required
 
-**Dependency status:** the first Maps consumer is implemented on open PR #82. It registers ID `map`, calls `startTracking()` / `stopTracking()` through its own session token and reads `platformLocationTrackingPublisher()`. The user has confirmed the current physical Maps smoke validation passes: the Start control responds, and the in-car test showed live coordinates following vehicle movement. The remaining items below are an extended P5 device regression, not blockers for the current PR.
+**Dependency status:** Maps was merged into `main` in PR #82 at `315ceb5bea7fff7c98b7a31873aaeb162cb1b7c9`. It registers ID `map`, calls `startTracking()` / `stopTracking()` through its own session token and reads `platformLocationTrackingPublisher()`. The user has confirmed the physical Maps smoke validation passes: the Start control responds, and the in-car test showed live coordinates following vehicle movement. The remaining items below are extended P5 device regression, not blockers to the merged Maps foundation.
 
 - [ ] Run a clean Arduino Verify/upload after the Maps consumer is integrated.
 - [ ] Configure a tracking session; verify the first fresh GNSS sample is available without waiting for the normal interval.
@@ -616,11 +616,11 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 P4 Arduino Verify and the independent source-arbitration device regression (fix loss, network stale fallback and GNSS reacquisition) remain separate acceptance items.
 
 
-## PR #82 — Maps application as the first GNSS tracking consumer (2026-12-18)
+## PR #82 — Maps application as the first GNSS tracking consumer (merged 2026-12-18)
 
 **Branch:** `phase7/06-maps-application-foundation`  
 **PR:** [#82 — Add Maps app as the GNSS tracking consumer](https://github.com/mdrmx/esp32-gadget/pull/82)  
-**Status:** Open for user merge; all 18 strict C++11 host workflow stages passed on the current PR head in [run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601). All 11 inline review threads are resolved.
+**Status:** Merged into `main` at `315ceb5bea7fff7c98b7a31873aaeb162cb1b7c9`; all 18 strict C++11 host workflow stages passed before merge in [run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601). All 11 inline review threads were resolved.
 
 ### Host validation
 
@@ -654,7 +654,7 @@ The PR does not add basemap tiles, address search, routing, geocoding or offline
 - [x] Move the Start/Stop control fully above the y=216 bottom-edge gesture band (hitbox y=178–211).
 - [x] Include final UP coordinates in the 12 px tap-slop check; DOWN at (160,210) followed directly by UP at (180,210) does not toggle tracking.
 - [x] Verify a visible coordinate/GNSS status change repaints only its dirty area, while a revision/timestamp change with identical displayed values causes no draw callback.
-- [x] Full 18-stage strict C++11 workflow passes on the review-fixed head: [run 50243477264](https://github.com/mdrmx/esp32-gadget/actions/runs/50243477264).
+- [x] Full 18-stage strict C++11 workflow passes on the final code/test head: [run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601).
 - [x] User-confirmed physical Maps Start control and in-car live-coordinate smoke test pass. The in-car observation was not logged; additional incremental-rendering/flicker inspection is an optional extended regression.
 
 
@@ -665,5 +665,5 @@ The PR does not add basemap tiles, address search, routing, geocoding or offline
 - [x] Coordinates that format differently at five decimals generate a dirty location-region update.
 - [x] Display comparison uses the renderer's exact `snprintf` formats for coordinates (`%.5f`), provider radius (`%.0f`) and PDOP (`%.1f`).
 - [x] Regressions cover signed-zero coordinate changes and halfway-rounding cases for coordinates, provider radius and PDOP.
-- [x] The current PR head passed all 18 strict C++11 workflow stages in [run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601).
+- [x] The final pre-merge PR head passed all 18 strict C++11 workflow stages in [run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601).
 - [ ] Optional extended regression: visually inspect the Waveshare display during GNSS polling for flicker or incremental-render artefacts.
