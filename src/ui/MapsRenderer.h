@@ -20,8 +20,9 @@ class MapsRenderer {
     uint16_t panel;
     uint16_t ink;
     uint16_t muted;
-    uint16_t accent;
     uint16_t buttonText;
+    uint16_t activeButtonBackground;
+    uint16_t activeButtonText;
   };
 
   MapsRenderer(
@@ -48,8 +49,10 @@ class MapsRenderer {
         colours_.background, colours_.ink, colours_.ink);
 
     target->drawRoundRect(10, 46, 300, 44, 5, colours_.ink);
+    // Use the high-contrast ink colour for small text; the orange accent is
+    // reserved for larger decorative areas, not small labels on paper.
     textRenderer_.drawCenteredText(
-        "BASEMAP NOT CONFIGURED", 55, 1, colours_.accent);
+        "BASEMAP NOT CONFIGURED", 55, 1, colours_.ink);
     textRenderer_.drawCenteredText(
         "Map data source will be selected separately", 72, 1,
         colours_.muted);
@@ -281,7 +284,12 @@ class MapsRenderer {
       Arduino_GFX* target,
       const MapsApp::ViewState& view) const {
     const bool active = view.trackingSessionActive;
-    const uint16_t fill = active ? colours_.accent : colours_.ink;
+    const uint16_t fill = active
+      ? colours_.activeButtonBackground
+      : colours_.ink;
+    const uint16_t labelColour = active
+      ? colours_.activeButtonText
+      : colours_.buttonText;
     target->fillRoundRect(
         MapsApp::TrackingControlLeft,
         MapsApp::TrackingControlTop,
@@ -295,7 +303,7 @@ class MapsRenderer {
         label,
         MapsApp::TrackingControlTop + 10,
         1,
-        colours_.buttonText);
+        labelColour);
   }
 
   static const char* sourceName(LocationSnapshotStore::Source source) {
