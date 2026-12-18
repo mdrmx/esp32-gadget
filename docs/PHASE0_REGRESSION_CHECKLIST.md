@@ -620,7 +620,7 @@ P4 Arduino Verify and the independent source-arbitration device regression (fix 
 
 **Branch:** `phase7/06-maps-application-foundation`  
 **PR:** [#82 — Add Maps app as the GNSS tracking consumer](https://github.com/mdrmx/esp32-gadget/pull/82)  
-**Status:** Open for user merge; all 18 strict C++11 host workflow stages passed on the current PR head in [run 50281120265](https://github.com/mdrmx/esp32-gadget/actions/runs/50281120265). All 11 inline review threads are resolved.
+**Status:** Open for user merge; all 18 strict C++11 host workflow stages passed on the current PR head in [run 50281590091](https://github.com/mdrmx/esp32-gadget/actions/runs/50281590091). All 11 inline review threads are resolved.
 
 ### Host validation
 
@@ -665,5 +665,5 @@ The PR does not add basemap tiles, address search, routing, geocoding or offline
 - [x] Coordinates that format differently at five decimals generate a dirty location-region update.
 - [x] Display comparison uses the renderer's exact `snprintf` formats for coordinates (`%.5f`), provider radius (`%.0f`) and PDOP (`%.1f`).
 - [x] Regressions cover signed-zero coordinate changes and halfway-rounding cases for coordinates, provider radius and PDOP.
-- [x] The current PR head passed all 18 strict C++11 workflow stages in [run 50281120265](https://github.com/mdrmx/esp32-gadget/actions/runs/50281120265).
+- [x] The current PR head passed all 18 strict C++11 workflow stages in [run 50281590091](https://github.com/mdrmx/esp32-gadget/actions/runs/50281590091).
 - [ ] Optional extended regression: visually inspect the Waveshare display during GNSS polling for flicker or incremental-render artefacts.
