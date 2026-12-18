@@ -133,13 +133,16 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   app.handleInput(tapEvent(false, true, 180, 210));
   CHECK(!app.isTracking());
 
-  // The reserved bottom-edge gesture band is not part of the button hitbox.
+  // The button is fully above the reserved bottom-edge gesture band.
+  tapTrackingButton(app, MapsApp::TrackingControlTop - 1);
+  CHECK(!app.isTracking());
   tapTrackingButton(app, 220);
   CHECK(!app.isTracking());
-  tapTrackingButton(app, 175);
-  CHECK(!app.isTracking());
 
-  // The last visible row of the relocated button remains tappable.
+  // Both the top and bottom visible rows of the control accept taps.
+  tapTrackingButton(app, MapsApp::TrackingControlTop);
+  CHECK(app.isTracking());
+  CHECK(demand.stopTracking(app.trackingSessionId()));
   tapTrackingButton(app, MapsApp::TrackingControlBottom - 1);
   CHECK(app.isTracking());
   CHECK(demand.hasTrackingDemand());
@@ -223,6 +226,34 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   CHECK(!app.isTracking());
   CHECK(view.lastView.trackingStatus == MapsApp::TrackingStatus::Stopped);
   CHECK(view.fullDrawCalls == 2);
+  app.suspend();
+  gView = nullptr;
+  return true;
+}
+
+static bool testReleaseOnlyDragExceedingTapSlop() {
+  LocationSnapshotStore location;
+  location.initialiseFallback(53.48f, -2.24f, 1);
+  LocationDemandManager demand(capabilities(true));
+  LocationTrackingPublisher publisher;
+  MapsApp app(location, demand, publisher);
+  FakeView view;
+  view.nowMs = 100;
+  gView = &view;
+
+  MapsApp::Hooks hooks;
+  hooks.millisNow = fakeMillis;
+  hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
+  CHECK(app.configure(hooks));
+  CHECK(app.begin());
+
+  // A release event has touchPresent=false but still carries final coords.
+  app.handleInput(tapEvent(true, false, 160, MapsApp::TrackingControlTop + 8));
+  app.handleInput(tapEvent(false, true, 180, MapsApp::TrackingControlTop + 8));
+  CHECK(!app.isTracking());
+  CHECK(!demand.hasTrackingDemand());
+
   app.suspend();
   gView = nullptr;
   return true;
@@ -353,6 +384,7 @@ static bool testGnssPollingDoesNotCauseFullScreenRedraw() {
 
 int main() {
   CHECK(testMapsRegistrationAndExplicitTrackingLifecycle());
+  CHECK(testReleaseOnlyDragExceedingTapSlop());
   CHECK(testProviderUnavailableIsReportedAndDoesNotStartSession());
   CHECK(testFreshnessExpiresWithoutNewPublisherRevision());
   CHECK(testGnssPollingDoesNotCauseFullScreenRedraw());
