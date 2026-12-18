@@ -37,7 +37,7 @@ class MapsApp : public Application {
     DefaultMinimumMovementMeters = 5UL,
     TapSlopPx = 12,
     TrackingControlLeft = 8,
-    TrackingControlTop = 178,
+    TrackingControlTop = 176,
     TrackingControlRight = 312,
     TrackingControlBottom = 212
   };
