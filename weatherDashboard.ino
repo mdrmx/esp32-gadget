@@ -4054,6 +4054,8 @@ void drawMapsFrame(
     bool fullFrame) {
   Arduino_Canvas* frameCanvas = displayManager.tabTransitionCanvas();
   if (frameCanvas == nullptr || frameCanvas->getFramebuffer() == nullptr) {
+    // A single fallback direct render is retained when staging allocation
+    // fails. Keep the platform header out of this path during body-only updates.
     if (fullFrame) {
       drawMapsScreenContents(view);
     } else {
