@@ -350,7 +350,6 @@ class MapsApp : public Application {
     if (previous.location.valid != next.location.valid ||
         previous.location.source != next.location.source ||
         previous.locationFresh != next.locationFresh ||
-        previous.locationAgeMs / 1000UL != next.locationAgeMs / 1000UL ||
         previous.location.hasAccuracyRadius !=
           next.location.hasAccuracyRadius) {
       return true;
