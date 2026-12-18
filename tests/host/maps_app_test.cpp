@@ -544,6 +544,47 @@ static bool testAccuracyAndPdopCompareRendererFormatting() {
   return true;
 }
 
+static bool testMeasuredFixMatchingFallbackInitialisesMapViewport() {
+  LocationSnapshotStore location;
+  const float fallbackLatitude = 53.48f;
+  const float fallbackLongitude = -2.24f;
+  location.initialiseFallback(fallbackLatitude, fallbackLongitude, 1);
+  LocationDemandManager demand(capabilities(true));
+  LocationTrackingPublisher publisher;
+  MapsApp app(location, demand, publisher);
+  FakeView view;
+  view.nowMs = 200;
+  gView = &view;
+
+  MapsApp::Hooks hooks;
+  hooks.millisNow = fakeMillis;
+  hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
+  CHECK(app.configure(hooks));
+  CHECK(app.begin());
+  CHECK(!app.viewState().mapViewport.valid);
+
+  // The first measured fix may be numerically identical to the configured
+  // fallback. It must still initialise the map's geographic centre.
+  CHECK(location.publishFix(
+      fallbackLatitude, fallbackLongitude,
+      LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 200));
+  app.update();
+  CHECK(app.viewState().mapViewport.valid);
+  CHECK(app.viewState().mapViewport.following);
+  CHECK(view.lastDirtyRegions & MapsApp::DirtyMap);
+
+  const int drawsAfterMeasuredFix = view.incrementalDrawCalls;
+  view.nowMs = 210;
+  app.update();
+  CHECK(view.incrementalDrawCalls == drawsAfterMeasuredFix);
+
+  app.suspend();
+  gView = nullptr;
+  return true;
+}
+
 static bool testMapGesturesPanZoomFollowAndRecenter() {
   LocationSnapshotStore location;
   location.initialiseFallback(53.48f, -2.24f, 1);
@@ -696,6 +737,7 @@ int main() {
   CHECK(testGnssPollingDoesNotCauseFullScreenRedraw());
   CHECK(testDisplayedCoordinatePrecisionMatchesRendererFormatting());
   CHECK(testAccuracyAndPdopCompareRendererFormatting());
+  CHECK(testMeasuredFixMatchingFallbackInitialisesMapViewport());
   CHECK(testMapGesturesPanZoomFollowAndRecenter());
   CHECK(testFullRestoreAndMapOnlyRefreshUseSeparateDrawPaths());
   printf("Maps app tests passed.\n");
