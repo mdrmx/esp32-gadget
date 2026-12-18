@@ -601,7 +601,7 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 
 ### Device validation still required
 
-**Dependency:** the Map launcher tile is not yet a registered application. The sketch currently has no `startTracking()` / `stopTracking()` call and no consumer of `platformLocationTrackingPublisher()`. Build Maps as the first consumer before attempting the session tests below.
+**Dependency status:** the first Maps consumer is implemented on open PR #82. It registers ID `map`, calls `startTracking()` / `stopTracking()` through its own session token and reads `platformLocationTrackingPublisher()`. The physical checks below should be performed after PR #82 is reviewed/merged and the firmware passes Arduino Verify/upload.
 
 - [ ] Run a clean Arduino Verify/upload after the Maps consumer is integrated.
 - [ ] Configure a tracking session; verify the first fresh GNSS sample is available without waiting for the normal interval.
@@ -614,3 +614,33 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 - [ ] Confirm no receiver power cycling or UART pauses are expected; the WPI430 has no wired power-enable line.
 
 P4 Arduino Verify and the independent source-arbitration device regression (fix loss, network stale fallback and GNSS reacquisition) remain separate acceptance items.
+
+
+## PR #82 — Maps application as the first GNSS tracking consumer (2026-12-18)
+
+**Branch:** `phase7/06-maps-application-foundation`  
+**PR:** [#82 — Add Maps app as the GNSS tracking consumer](https://github.com/mdrmx/esp32-gadget/pull/82)  
+**Status:** Open; all 18 strict C++11 host workflow stages passed in [run 50241100990](https://github.com/mdrmx/esp32-gadget/actions/runs/50241100990).
+
+### Host validation
+
+- [x] Register Maps under the existing launcher ID `map`.
+- [x] Consume `LocationSnapshotStore` and `LocationTrackingPublisher` through platform-owned references; no app-level UART/NMEA or HTTP access.
+- [x] Start a Balanced tracking session only on explicit Start tap, with 1,000 ms update interval and 5 m minimum movement.
+- [x] Stop the session on explicit Stop and release it when Maps is suspended; resume starts with tracking stopped.
+- [x] Test provider-unavailable reporting, tap-versus-drag handling, first-sample visibility and tracking freshness expiry.
+- [x] Run the 18-stage strict C++11 workflow, including the new Maps app suite.
+- [x] Make the lack of a basemap explicit; tile/routing/geocoding provider choice is not silently assumed.
+
+### Physical validation still required
+
+- [ ] Review/merge PR #82, then run Arduino Verify, upload and confirm boot.
+- [ ] Open Maps from the launcher; verify current source/coordinates and GNSS metadata display without affecting Weather or Remote.
+- [ ] Start tracking with a fresh GNSS fix and confirm the first live sample appears immediately.
+- [ ] Start tracking before GNSS lock; confirm the session remains active and publishes when the first fresh fix arrives.
+- [ ] Remain stationary, then move outdoors; confirm the 1 s interval and 5 m movement setting in the live sample stream.
+- [ ] Stop tracking; confirm the tracking stream clears while the global latest-known location continues updating.
+- [ ] Start tracking and suspend Maps through the launcher; confirm the session releases. Resume Maps and confirm tracking remains stopped until explicitly started again.
+- [ ] Lose GNSS for more than five seconds and reacquire; confirm stale/unavailable indication and immediate sample recovery.
+
+The PR does not add basemap tiles, address search, routing, geocoding or offline caching. Those remain separate data-provider and rendering decisions.
