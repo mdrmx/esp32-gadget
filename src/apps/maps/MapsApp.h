@@ -126,7 +126,7 @@ class MapsApp : public Application {
     // explicit foreground mode and must be started again after resuming.
     trackingSessionId_ = 0;
     trackingStatus_ = TrackingStatus::Stopped;
-    render(true);
+    render();
     return true;
   }
 
@@ -193,7 +193,7 @@ class MapsApp : public Application {
 
   void refreshDisplay() {
     if (active_) {
-      render(true);
+      render();
     }
   }
 
@@ -250,7 +250,7 @@ class MapsApp : public Application {
         trackingStatus_ = mapSessionStatus(result.status);
       }
     }
-    render(true);
+    render();
   }
 
   void releaseTrackingSession() {
