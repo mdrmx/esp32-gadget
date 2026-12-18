@@ -544,6 +544,191 @@ static bool testAccuracyAndPdopCompareRendererFormatting() {
   return true;
 }
 
+static bool testMeasuredFixMatchingFallbackInitialisesMapViewport() {
+  LocationSnapshotStore location;
+  const float fallbackLatitude = 53.48f;
+  const float fallbackLongitude = -2.24f;
+  location.initialiseFallback(fallbackLatitude, fallbackLongitude, 1);
+  LocationDemandManager demand(capabilities(true));
+  LocationTrackingPublisher publisher;
+  MapsApp app(location, demand, publisher);
+  FakeView view;
+  view.nowMs = 200;
+  gView = &view;
+
+  MapsApp::Hooks hooks;
+  hooks.millisNow = fakeMillis;
+  hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
+  CHECK(app.configure(hooks));
+  CHECK(app.begin());
+  CHECK(!app.viewState().mapViewport.valid);
+
+  // The first measured fix may be numerically identical to the configured
+  // fallback. It must still initialise the map's geographic centre.
+  CHECK(location.publishFix(
+      fallbackLatitude, fallbackLongitude,
+      LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 200));
+  app.update();
+  CHECK(app.viewState().mapViewport.valid);
+  CHECK(app.viewState().mapViewport.following);
+  CHECK(view.lastDirtyRegions & MapsApp::DirtyMap);
+
+  const int drawsAfterMeasuredFix = view.incrementalDrawCalls;
+  view.nowMs = 210;
+  app.update();
+  CHECK(view.incrementalDrawCalls == drawsAfterMeasuredFix);
+
+  app.suspend();
+  gView = nullptr;
+  return true;
+}
+
+static bool testMapGesturesPanZoomFollowAndRecenter() {
+  LocationSnapshotStore location;
+  location.initialiseFallback(53.48f, -2.24f, 1);
+  CHECK(location.publishFix(
+      53.5000f, -2.2000f, LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 100));
+  LocationDemandManager demand(capabilities(true));
+  LocationTrackingPublisher publisher;
+  MapsApp app(location, demand, publisher);
+  FakeView view;
+  view.nowMs = 100;
+  gView = &view;
+
+  MapsApp::Hooks hooks;
+  hooks.millisNow = fakeMillis;
+  hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
+  CHECK(app.configure(hooks));
+  CHECK(app.begin());
+  CHECK(app.viewState().mapViewport.valid);
+  CHECK(app.viewState().mapViewport.following);
+  CHECK(app.viewState().mapViewport.zoom == MapViewport::DefaultZoom);
+
+  const double originalCenterX = app.viewState().mapViewport.centerX;
+  const double originalCenterY = app.viewState().mapViewport.centerY;
+  app.handleInput(tapEvent(true, false, 150, 100));
+  app.handleInput(tapEvent(false, false, 170, 90));
+  CHECK(view.incrementalDrawCalls == 0);
+  app.handleInput(tapEvent(false, true, 200, 80));
+  CHECK(view.incrementalDrawCalls == 1);
+  CHECK(view.lastDirtyRegions == MapsApp::DirtyMap);
+  CHECK(!app.viewState().mapViewport.following);
+  CHECK(app.viewState().mapViewport.centerX == originalCenterX - 50.0);
+  CHECK(app.viewState().mapViewport.centerY == originalCenterY + 20.0);
+
+  // Incoming live fixes still update the marker, but do not move a manually
+  // panned map until the recenter target is tapped.
+  CHECK(location.publishFix(
+      53.5100f, -2.2100f, LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 200));
+  view.nowMs = 200;
+  app.update();
+  const double pannedCenterX = app.viewState().mapViewport.centerX;
+  const double pannedCenterY = app.viewState().mapViewport.centerY;
+  CHECK(!app.viewState().mapViewport.following);
+
+  app.handleInput(tapEvent(
+      true, false, 290, MapsApp::MapRecenterTop + 5));
+  app.handleInput(tapEvent(
+      false, true, 290, MapsApp::MapRecenterTop + 5));
+  CHECK(app.viewState().mapViewport.following);
+  CHECK(app.viewState().mapViewport.centerX != pannedCenterX ||
+        app.viewState().mapViewport.centerY != pannedCenterY);
+  int markerX = 0;
+  int markerY = 0;
+  CHECK(MapViewport::locationPosition(
+      app.viewState().mapViewport, 53.5100, -2.2100,
+      MapsApp::MapViewportWidth, MapsApp::MapViewportHeight,
+      markerX, markerY));
+  CHECK(markerX == 152 && markerY == 64);
+
+  app.handleInput(tapEvent(
+      true, false, 290, MapsApp::MapZoomInTop + 5));
+  app.handleInput(tapEvent(
+      false, true, 290, MapsApp::MapZoomInTop + 5));
+  CHECK(app.viewState().mapViewport.zoom ==
+        MapViewport::DefaultZoom + 1);
+  CHECK(app.viewState().mapViewport.following);
+  CHECK(MapViewport::locationPosition(
+      app.viewState().mapViewport, 53.5100, -2.2100,
+      MapsApp::MapViewportWidth, MapsApp::MapViewportHeight,
+      markerX, markerY));
+  CHECK(markerX == 152 && markerY == 64);
+
+  app.handleInput(tapEvent(
+      true, false, 290, MapsApp::MapZoomOutTop + 5));
+  app.handleInput(tapEvent(
+      false, true, 290, MapsApp::MapZoomOutTop + 5));
+  CHECK(app.viewState().mapViewport.zoom == MapViewport::DefaultZoom);
+
+  // The same app returns to follow mode after recenter and follows the next
+  // location publication until the user pans again.
+  CHECK(location.publishFix(
+      53.5200f, -2.2200f, LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 300));
+  view.nowMs = 300;
+  app.update();
+  CHECK(app.viewState().mapViewport.following);
+  CHECK(MapViewport::locationPosition(
+      app.viewState().mapViewport, 53.5200, -2.2200,
+      MapsApp::MapViewportWidth, MapsApp::MapViewportHeight,
+      markerX, markerY));
+  CHECK(markerX == 152 && markerY == 64);
+
+  // A near-edge movement into a control is not accepted as a tap unless both
+  // DOWN and UP belong to that same control.
+  app.handleInput(tapEvent(true, false, 270, MapsApp::MapZoomInTop + 5));
+  app.handleInput(tapEvent(false, true, 281, MapsApp::MapZoomInTop + 5));
+  CHECK(app.viewState().mapViewport.zoom == MapViewport::DefaultZoom);
+
+  app.suspend();
+  gView = nullptr;
+  return true;
+}
+
+static bool testFullRestoreAndMapOnlyRefreshUseSeparateDrawPaths() {
+  LocationSnapshotStore location;
+  location.initialiseFallback(53.48f, -2.24f, 1);
+  CHECK(location.publishFix(
+      53.5000f, -2.2000f, LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 100));
+  LocationDemandManager demand(capabilities(true));
+  LocationTrackingPublisher publisher;
+  MapsApp app(location, demand, publisher);
+  FakeView view;
+  view.nowMs = 100;
+  gView = &view;
+
+  MapsApp::Hooks hooks;
+  hooks.millisNow = fakeMillis;
+  hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
+  CHECK(app.configure(hooks));
+  CHECK(app.begin());
+  CHECK(view.fullDrawCalls == 1);
+  CHECK(view.incrementalDrawCalls == 0);
+
+  // Modal restoration uses refreshDisplay(): all screen regions, including
+  // the live-tracking footer, must be redrawn after a full-screen overlay.
+  app.refreshDisplay();
+  CHECK(view.fullDrawCalls == 2);
+  CHECK(view.incrementalDrawCalls == 0);
+
+  // Tile arrival uses refreshMap(): do not repaint the status/footer regions.
+  app.refreshMap();
+  CHECK(view.fullDrawCalls == 2);
+  CHECK(view.incrementalDrawCalls == 1);
+  CHECK(view.lastDirtyRegions == MapsApp::DirtyMap);
+
+  app.suspend();
+  gView = nullptr;
+  return true;
+}
+
 int main() {
   CHECK(testMapsRegistrationAndExplicitTrackingLifecycle());
   CHECK(testReleaseOnlyDragExceedingTapSlop());
@@ -552,6 +737,9 @@ int main() {
   CHECK(testGnssPollingDoesNotCauseFullScreenRedraw());
   CHECK(testDisplayedCoordinatePrecisionMatchesRendererFormatting());
   CHECK(testAccuracyAndPdopCompareRendererFormatting());
+  CHECK(testMeasuredFixMatchingFallbackInitialisesMapViewport());
+  CHECK(testMapGesturesPanZoomFollowAndRecenter());
+  CHECK(testFullRestoreAndMapOnlyRefreshUseSeparateDrawPaths());
   printf("Maps app tests passed.\n");
   return EXIT_SUCCESS;
 }

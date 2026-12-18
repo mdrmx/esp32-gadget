@@ -2200,6 +2200,9 @@ void restoreActiveApplicationScreenAfterWiFiSettings() {
     return;
   }
   if (activeId != nullptr && strcmp(activeId, "map") == 0) {
+    // Wi-Fi settings draw into the shared full-screen staging canvas. Restore
+    // every Maps region, including the footer tracking control, rather than
+    // copying only the map viewport back over the modal.
     mapsApp.refreshDisplay();
     return;
   }
@@ -4132,9 +4135,10 @@ void drawMapsIncremental(
   drawMapsFrame(view, dirtyRegions, false);
 }
 
-// Submit a tile download only after the location worker and Wi-Fi scanner
-// have released the shared network resources. The worker owns the blocking
-// HTTPS operation; the platform loop remains free to drain Serial1.
+// Prioritise the nearest missing viewport tile. The worker remains strictly
+// single-flight; each loop pass submits at most one tile after shared Wi-Fi
+// resources are idle. Failed keys are throttled independently to prevent a
+// rapid retry loop while still allowing the remaining viewport to fill.
 void updateMapsTileWorker() {
   Esp32MapTileWorker::Message message = {};
   while (mapsTileWorker.receive(message)) {
@@ -4155,7 +4159,9 @@ void updateMapsTileWorker() {
           static_cast<unsigned long>(message.tile.x),
           static_cast<unsigned long>(message.tile.y),
           static_cast<unsigned>(message.length));
-        mapsApp.refreshDisplay();
+        // The map tile arrived after the screen was restored; only the
+        // viewport needs repainting, not the status/footer controls.
+        mapsApp.refreshMap();
       } else {
         free(message.pngData);
         Serial.println("[MAPS] MapTiler tile response failed validation.");
@@ -4182,38 +4188,71 @@ void updateMapsTileWorker() {
     return;
   }
 
-  const LocationSnapshotStore::Snapshot location =
-    locationSnapshotStore.snapshot();
-  if (!location.valid ||
-      location.source == LocationSnapshotStore::Source::ConfiguredFallback) {
-    return;
-  }
+  const MapViewport::State& viewport =
+    mapsApp.viewState().mapViewport;
+  if (!viewport.valid) return;
 
-  MapTileCoordinates::Tile tile;
-  if (!MapTileCoordinates::fromLocation(
-        location.latitude, location.longitude, 16, tile) ||
-      mapsRasterTileCache.contains(tile)) {
-    return;
-  }
+  MapViewport::VisibleTile visible[MapViewport::MaximumVisibleTiles];
+  const size_t visibleCount = MapViewport::visibleTiles(
+      viewport,
+      MapsApp::MapViewportWidth,
+      MapsApp::MapViewportHeight,
+      visible,
+      MapViewport::MaximumVisibleTiles);
+  if (visibleCount == 0) return;
 
-  static uint32_t lastAttemptMs = 0;
-  static MapTileCoordinates::Tile lastAttemptedTile;
+  struct TileAttempt {
+    MapTileCoordinates::Tile tile;
+    uint32_t attemptedAtMs;
+    bool used;
+  };
+  static TileAttempt attempts[12] = {};
   const uint32_t nowMs = millis();
-  if (MapTileCoordinates::sameTile(tile, lastAttemptedTile) &&
-      lastAttemptMs != 0 &&
-      static_cast<uint32_t>(nowMs - lastAttemptMs) < 30000UL) {
-    return;
-  }
-  lastAttemptedTile = tile;
-  lastAttemptMs = nowMs;
 
-  if (mapsTileWorker.request(tile, MAPTILER_API_KEY)) {
+  for (size_t i = 0; i < visibleCount; ++i) {
+    const MapTileCoordinates::Tile& tile = visible[i].tile;
+    if (mapsRasterTileCache.contains(tile)) continue;
+
+    TileAttempt* matchingAttempt = nullptr;
+    TileAttempt* replacement = nullptr;
+    uint32_t oldestAttemptAge = 0;
+    for (size_t attempt = 0; attempt < 12; ++attempt) {
+      TileAttempt& candidate = attempts[attempt];
+      if (candidate.used &&
+          MapTileCoordinates::sameTile(candidate.tile, tile)) {
+        matchingAttempt = &candidate;
+        break;
+      }
+      if (!candidate.used) {
+        replacement = &candidate;
+        break;
+      }
+      const uint32_t age = nowMs - candidate.attemptedAtMs;
+      if (replacement == nullptr || age > oldestAttemptAge) {
+        replacement = &candidate;
+        oldestAttemptAge = age;
+      }
+    }
+    if (matchingAttempt != nullptr &&
+        static_cast<uint32_t>(
+          nowMs - matchingAttempt->attemptedAtMs) < 30000UL) {
+      continue;
+    }
+
+    if (!mapsTileWorker.request(tile, MAPTILER_API_KEY)) return;
+
+    TileAttempt* record =
+      matchingAttempt != nullptr ? matchingAttempt : replacement;
+    record->tile = tile;
+    record->attemptedAtMs = nowMs;
+    record->used = true;
     mapsTileRequestInProgress = true;
     Serial.printf(
       "[MAPS] Requested MapTiler tile z%u/%lu/%lu.\n",
       static_cast<unsigned>(tile.zoom),
       static_cast<unsigned long>(tile.x),
       static_cast<unsigned long>(tile.y));
+    return;
   }
 }
 
@@ -4281,7 +4320,7 @@ void setup() {
         "[DISPLAY] Tab-transition canvas unavailable; Maps uses direct-render fallback.");
   } else {
     Serial.printf(
-      "[DISPLAY] Tab-transition canvas ready: %d x %d.\\n",
+      "[DISPLAY] Tab-transition canvas ready: %d x %d.\n",
       displayManager.width(),
       displayManager.height());
   }
