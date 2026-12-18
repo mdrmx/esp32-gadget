@@ -139,8 +139,9 @@ public:
     // set is then requested from the centre out, avoiding a long blank wait
     // for the most useful part of the map.
     for (size_t i = 1; i < count; ++i) {
-      const double currentX = output[i].screenX + 128.0;
-      const double currentY = output[i].screenY + 128.0;
+      const VisibleTile current = output[i];
+      const double currentX = current.screenX + 128.0;
+      const double currentY = current.screenY + 128.0;
       const double currentDistance =
         distanceSquared(currentX - viewportWidth / 2.0,
                         currentY - viewportHeight / 2.0);
@@ -155,7 +156,7 @@ public:
         output[insertAt] = output[insertAt - 1];
         --insertAt;
       }
-      output[insertAt] = output[i];
+      output[insertAt] = current;
     }
     return count;
   }
