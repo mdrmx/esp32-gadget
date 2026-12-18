@@ -429,6 +429,103 @@ static bool testDisplayedCoordinatePrecisionMatchesRendererFormatting() {
   CHECK(view.lastDirtyRegions & MapsApp::DirtyLocation);
   CHECK(view.fullDrawCalls == 1);
 
+  // A sign change can be visible even when both values round to zero.
+  CHECK(location.publishFix(
+      -0.000001f, -2.267600f,
+      LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 220));
+  view.nowMs = 220;
+  app.update();
+  const int afterNegativeZeroDisplay = view.incrementalDrawCalls;
+  CHECK(location.publishFix(
+      0.000001f, -2.267600f,
+      LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 230));
+  view.nowMs = 230;
+  app.update();
+  CHECK(view.incrementalDrawCalls == afterNegativeZeroDisplay + 1);
+  CHECK(view.lastDirtyRegions & MapsApp::DirtyLocation);
+
+  // These values straddle a printf halfway-rounding boundary:
+  // 53.015625 -> 53.01562 and 53.0156288... -> 53.01563.
+  CHECK(location.publishFix(
+      53.015625f, -2.267600f,
+      LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 240));
+  view.nowMs = 240;
+  app.update();
+  const int beforeHalfwayCoordinate = view.incrementalDrawCalls;
+  CHECK(location.publishFix(
+      53.015628814697266f, -2.267600f,
+      LocationSnapshotStore::Source::Gnss,
+      0.0f, false, 250));
+  view.nowMs = 250;
+  app.update();
+  CHECK(view.incrementalDrawCalls == beforeHalfwayCoordinate + 1);
+  CHECK(view.lastDirtyRegions & MapsApp::DirtyLocation);
+  CHECK(view.fullDrawCalls == 1);
+
+  app.suspend();
+  gView = nullptr;
+  return true;
+}
+
+static bool testAccuracyAndPdopCompareRendererFormatting() {
+  LocationSnapshotStore location;
+  location.initialiseFallback(53.48f, -2.24f, 1);
+  LocationDemandManager demand(capabilities(true));
+  LocationTrackingPublisher publisher;
+  MapsApp app(location, demand, publisher);
+  FakeView view;
+  view.nowMs = 200;
+  gView = &view;
+
+  MapsApp::Hooks hooks;
+  hooks.millisNow = fakeMillis;
+  hooks.draw = fakeDraw;
+  hooks.drawIncremental = fakeDrawIncremental;
+  CHECK(app.configure(hooks));
+  CHECK(app.begin());
+
+  // The renderer uses %.0f for provider radius. These values display as
+  // 12 m and 13 m, although the previous integer key rounded both to 13.
+  CHECK(location.publishFix(
+      53.48f, -2.24f, LocationSnapshotStore::Source::GoogleWiFi,
+      12.5f, true, 200));
+  view.nowMs = 200;
+  app.update();
+  const int afterFirstRadius = view.incrementalDrawCalls;
+  CHECK(location.publishFix(
+      53.48f, -2.24f, LocationSnapshotStore::Source::GoogleWiFi,
+      12.500001f, true, 210));
+  view.nowMs = 210;
+  app.update();
+  CHECK(view.incrementalDrawCalls == afterFirstRadius + 1);
+  CHECK(view.lastDirtyRegions & MapsApp::DirtyLocation);
+
+  LocationSnapshotStore::GnssMetadata metadata = {};
+  metadata.hasGsaStatus = true;
+  metadata.fixType = 3;
+  metadata.gsaSatelliteCount = 7;
+  metadata.hasPdop = true;
+  metadata.pdop = 3.25f;
+  metadata.gsaObservedAtMs = 300;
+  CHECK(location.publishGnssMetadata(metadata));
+  view.nowMs = 300;
+  app.update();
+  const int afterFirstPdop = view.incrementalDrawCalls;
+
+  // The renderer uses %.1f for PDOP: 3.25 -> 3.2 and
+  // 3.2500002 -> 3.3. Integer tenths previously merged these values.
+  metadata.pdop = 3.2500002f;
+  metadata.gsaObservedAtMs = 310;
+  CHECK(location.publishGnssMetadata(metadata));
+  view.nowMs = 310;
+  app.update();
+  CHECK(view.incrementalDrawCalls == afterFirstPdop + 1);
+  CHECK(view.lastDirtyRegions & MapsApp::DirtyGnssStatus);
+  CHECK(view.fullDrawCalls == 1);
+
   app.suspend();
   gView = nullptr;
   return true;
@@ -441,6 +538,7 @@ int main() {
   CHECK(testFreshnessExpiresWithoutNewPublisherRevision());
   CHECK(testGnssPollingDoesNotCauseFullScreenRedraw());
   CHECK(testDisplayedCoordinatePrecisionMatchesRendererFormatting());
+  CHECK(testAccuracyAndPdopCompareRendererFormatting());
   printf("Maps app tests passed.\n");
   return EXIT_SUCCESS;
 }
