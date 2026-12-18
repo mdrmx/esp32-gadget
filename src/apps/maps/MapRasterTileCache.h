@@ -115,6 +115,14 @@ public:
     return true;
   }
 
+  bool remove(const MapTileCoordinates::Tile& tile) {
+    Entry* entry = findEntry(tile);
+    if (entry == nullptr) return false;
+    free(entry->data);
+    *entry = Entry();
+    return true;
+  }
+
   void clear() {
     for (size_t i = 0; i < TileCapacity; ++i) {
       if (entries_[i].data != nullptr) free(entries_[i].data);
