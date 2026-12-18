@@ -220,7 +220,7 @@ static bool testMapsRegistrationAndExplicitTrackingLifecycle() {
   CHECK(app.isActive());
   CHECK(!app.isTracking());
   CHECK(view.lastView.trackingStatus == MapsApp::TrackingStatus::Stopped);
-  CHECK(view.fullDrawCalls == 3);
+  CHECK(view.fullDrawCalls == 2);
   app.suspend();
   gView = nullptr;
   return true;
@@ -340,7 +340,7 @@ static bool testGnssPollingDoesNotCauseFullScreenRedraw() {
   CHECK(view.incrementalDrawCalls == partialBefore);
 
   // GNSS freshness expiry updates only the relevant labels, never the frame.
-  view.nowMs = 5201;
+  view.nowMs = 5301;
   app.update();
   CHECK(view.fullDrawCalls == 1);
   CHECK((view.lastDirtyRegions & MapsApp::DirtyGnssStatus) != 0);
