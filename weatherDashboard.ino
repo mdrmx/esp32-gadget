@@ -2200,7 +2200,7 @@ void restoreActiveApplicationScreenAfterWiFiSettings() {
     return;
   }
   if (activeId != nullptr && strcmp(activeId, "map") == 0) {
-    mapsApp.refreshDisplay();
+    mapsApp.refreshMap();
     return;
   }
 
