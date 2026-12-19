@@ -5,6 +5,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "MapViewport.h"
+
 #include "../Application.h"
 #include "../../services/LocationSnapshot.h"
 #include "../../services/LocationSourceArbitration.h"
@@ -42,7 +44,19 @@ class MapsApp : public Application {
     TrackingControlLeft = 8,
     TrackingControlTop = 182,
     TrackingControlRight = 312,
-    TrackingControlBottom = 212
+    TrackingControlBottom = 212,
+    MapViewportLeft = 8,
+    MapViewportTop = 44,
+    MapViewportWidth = 304,
+    MapViewportHeight = 128,
+    MapZoomControlLeft = 280,
+    MapZoomControlRight = 308,
+    MapRecenterTop = 48,
+    MapRecenterBottom = 70,
+    MapZoomInTop = 73,
+    MapZoomInBottom = 95,
+    MapZoomOutTop = 98,
+    MapZoomOutBottom = 120
   };
 
   struct ViewState {
@@ -57,6 +71,7 @@ class MapsApp : public Application {
     uint32_t locationAgeMs;
     uint32_t trackingInputAgeMs;
     uint32_t trackingSampleAgeMs;
+    MapViewport::State mapViewport;
 
     ViewState()
         : location(),
@@ -69,7 +84,8 @@ class MapsApp : public Application {
           nowMs(0),
           locationAgeMs(0),
           trackingInputAgeMs(0),
-          trackingSampleAgeMs(0) {}
+          trackingSampleAgeMs(0),
+          mapViewport() {}
   };
 
   struct Hooks {
@@ -99,7 +115,9 @@ class MapsApp : public Application {
         active_(false),
         trackingSessionId_(0),
         trackingStatus_(TrackingStatus::Stopped),
+        mapViewport_(),
         touchActive_(false),
+        touchStartedInMap_(false),
         touchMoved_(false),
         touchStartX_(0),
         touchStartY_(0),
@@ -155,12 +173,14 @@ class MapsApp : public Application {
     if (event.touchStarted && event.hasPosition) {
       touchActive_ = true;
       touchMoved_ = false;
+      touchStartedInMap_ = isMapDragSurface(event.x, event.y);
       touchStartX_ = event.x;
       touchStartY_ = event.y;
     }
 
-    // GestureRecognizer marks the release event touchPresent=false. Its final
-    // coordinates still matter: a DOWN/UP-only drag must exceed tap slop too.
+    // GestureRecognizer marks release samples touchPresent=false, but retains
+    // their final coordinates. Apply the total drag once on release so cached
+    // PNGs are not decoded repeatedly during finger movement.
     if (touchActive_ && event.hasPosition &&
         (event.touchPresent || event.touchReleased) &&
         (absoluteDifference(event.x, touchStartX_) > TapSlopPx ||
@@ -169,10 +189,14 @@ class MapsApp : public Application {
     }
 
     if (touchActive_ && event.touchReleased) {
-      if (!touchMoved_ && event.hasPosition &&
-          isTrackingControl(touchStartX_, touchStartY_) &&
-          isTrackingControl(event.x, event.y)) {
-        toggleTracking();
+      if (touchMoved_ && touchStartedInMap_ && event.hasPosition) {
+        if (mapViewport_.panByPixels(
+              static_cast<int16_t>(event.x - touchStartX_),
+              static_cast<int16_t>(event.y - touchStartY_))) {
+          renderIncremental();
+        }
+      } else if (!touchMoved_ && event.hasPosition) {
+        handleTap(touchStartX_, touchStartY_, event.x, event.y);
       }
       resetTouch();
     }
@@ -198,6 +222,12 @@ class MapsApp : public Application {
     if (active_) {
       renderFull();
     }
+  }
+
+  void refreshMap() {
+    if (!active_ || hooks_.drawIncremental == nullptr) return;
+    viewState_ = buildViewState();
+    hooks_.drawIncremental(viewState_, DirtyMap);
   }
 
   bool isActive() const {
@@ -226,7 +256,9 @@ class MapsApp : public Application {
   bool active_;
   LocationDemandManager::LocationSessionId trackingSessionId_;
   TrackingStatus trackingStatus_;
+  MapViewport mapViewport_;
   bool touchActive_;
+  bool touchStartedInMap_;
   bool touchMoved_;
   int16_t touchStartX_;
   int16_t touchStartY_;
@@ -266,10 +298,26 @@ class MapsApp : public Application {
       : TrackingStatus::ReleaseFailed;
   }
 
-  ViewState buildViewState() const {
+  ViewState buildViewState() {
     ViewState next;
     const uint32_t nowMs = hooks_.millisNow();
     next.location = location_.snapshot();
+    const MapViewport::State& currentMapViewport = mapViewport_.state();
+    const bool locationCoordinatesChanged =
+      !viewState_.location.valid ||
+      next.location.latitude != viewState_.location.latitude ||
+      next.location.longitude != viewState_.location.longitude;
+    if (next.location.valid &&
+        next.location.source !=
+          LocationSnapshotStore::Source::ConfiguredFallback &&
+        (!currentMapViewport.valid || locationCoordinatesChanged)) {
+      // Projection uses several software-emulated double-precision
+      // transcendental operations on ESP32-S3. Recompute only for a new
+      // measured position, or when the first measured fix initialises the map.
+      mapViewport_.followLocation(
+          next.location.latitude, next.location.longitude);
+    }
+    next.mapViewport = mapViewport_.state();
     next.tracking = trackingPublisher_.snapshot();
     next.trackingStatus = trackingStatus_;
     next.locationFresh =
@@ -323,6 +371,10 @@ class MapsApp : public Application {
     uint8_t dirty = DirtyNone;
     if (locationDisplayChanged(previous, next)) {
       dirty |= DirtyLocation;
+      dirty |= DirtyMap;
+    }
+    if (!MapViewport::sameState(
+          previous.mapViewport, next.mapViewport)) {
       dirty |= DirtyMap;
     }
     if (gnssDisplayChanged(previous, next)) {
@@ -481,6 +533,65 @@ class MapsApp : public Application {
     }
   }
 
+  void handleTap(int startX, int startY, int x, int y) {
+    if (isMapRecenter(startX, startY) && isMapRecenter(x, y)) {
+      if (viewState_.location.valid &&
+          viewState_.location.source !=
+            LocationSnapshotStore::Source::ConfiguredFallback) {
+        mapViewport_.recenter(
+            viewState_.location.latitude,
+            viewState_.location.longitude);
+        renderIncremental();
+      }
+      return;
+    }
+    if (isMapZoomIn(startX, startY) && isMapZoomIn(x, y)) {
+      if (mapViewport_.zoomIn()) renderIncremental();
+      return;
+    }
+    if (isMapZoomOut(startX, startY) && isMapZoomOut(x, y)) {
+      if (mapViewport_.zoomOut()) renderIncremental();
+      return;
+    }
+    if (isTrackingControl(startX, startY) &&
+        isTrackingControl(x, y)) {
+      toggleTracking();
+    }
+  }
+
+  static bool isMapViewport(int x, int y) {
+    return x >= MapViewportLeft &&
+      x < MapViewportLeft + MapViewportWidth &&
+      y >= MapViewportTop &&
+      y < MapViewportTop + MapViewportHeight;
+  }
+
+  static bool isMapZoomControl(int x, int y) {
+    return x >= MapZoomControlLeft && x < MapZoomControlRight &&
+      ((y >= MapRecenterTop && y < MapRecenterBottom) ||
+       (y >= MapZoomInTop && y < MapZoomInBottom) ||
+       (y >= MapZoomOutTop && y < MapZoomOutBottom));
+  }
+
+  static bool isMapDragSurface(int x, int y) {
+    return isMapViewport(x, y) && !isMapZoomControl(x, y);
+  }
+
+  static bool isMapRecenter(int x, int y) {
+    return x >= MapZoomControlLeft && x < MapZoomControlRight &&
+      y >= MapRecenterTop && y < MapRecenterBottom;
+  }
+
+  static bool isMapZoomIn(int x, int y) {
+    return x >= MapZoomControlLeft && x < MapZoomControlRight &&
+      y >= MapZoomInTop && y < MapZoomInBottom;
+  }
+
+  static bool isMapZoomOut(int x, int y) {
+    return x >= MapZoomControlLeft && x < MapZoomControlRight &&
+      y >= MapZoomOutTop && y < MapZoomOutBottom;
+  }
+
   static bool isTrackingControl(int x, int y) {
     return x >= TrackingControlLeft && x < TrackingControlRight &&
            y >= TrackingControlTop && y < TrackingControlBottom;
@@ -493,6 +604,7 @@ class MapsApp : public Application {
 
   void resetTouch() {
     touchActive_ = false;
+    touchStartedInMap_ = false;
     touchMoved_ = false;
     touchStartX_ = 0;
     touchStartY_ = 0;

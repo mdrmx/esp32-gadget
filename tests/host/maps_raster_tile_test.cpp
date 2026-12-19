@@ -125,11 +125,59 @@ static bool testCacheOwnershipAndValidation() {
   memset(replacement + sizeof(header), 1, 8);
   CHECK(cache.store(other, replacement, 32));
   CHECK(cache.contains(other));
-  CHECK(!cache.contains(tile));
+  CHECK(cache.contains(tile));
+  CHECK(cache.count() == 2);
   cache.clear();
   CHECK(!cache.hasTile());
   CHECK(cache.data(&length) == nullptr);
   CHECK(length == 0);
+  return true;
+}
+
+static void makePng(uint8_t* png, uint8_t marker) {
+  const uint8_t header[24] = {
+    0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+    0x00, 0x00, 0x00, 0x0d, 'I', 'H', 'D', 'R',
+    0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00
+  };
+  memcpy(png, header, sizeof(header));
+  memset(png + sizeof(header), marker, 8);
+}
+
+static bool testCacheLruEvictsLeastRecentlyUsed() {
+  MapRasterTileCache cache;
+  MapTileCoordinates::Tile tiles[7];
+  for (size_t i = 0; i < 7; ++i) {
+    tiles[i].zoom = 16;
+    tiles[i].x = static_cast<uint32_t>(100 + i);
+    tiles[i].y = 200;
+    tiles[i].valid = true;
+    uint8_t* png = static_cast<uint8_t*>(malloc(32));
+    CHECK(png != nullptr);
+    makePng(png, static_cast<uint8_t>(i));
+    CHECK(cache.store(tiles[i], png, 32));
+  }
+  CHECK(cache.count() == MapRasterTileCache::TileCapacity);
+  CHECK(!cache.contains(tiles[0]));
+  CHECK(cache.contains(tiles[1]));
+
+  // A hit refreshes recency. The next insertion must evict tile 1, not tile 2.
+  size_t length = 0;
+  CHECK(cache.data(tiles[2], &length) != nullptr);
+  CHECK(length == 32);
+  uint8_t* newest = static_cast<uint8_t*>(malloc(32));
+  CHECK(newest != nullptr);
+  makePng(newest, 99);
+  CHECK(cache.store(tiles[0], newest, 32));
+  CHECK(cache.contains(tiles[2]));
+  CHECK(cache.contains(tiles[0]));
+  CHECK(!cache.contains(tiles[1]));
+  CHECK(cache.count() == MapRasterTileCache::TileCapacity);
+  CHECK(cache.remove(tiles[2]));
+  CHECK(!cache.remove(tiles[2]));
+  CHECK(cache.count() == MapRasterTileCache::TileCapacity - 1);
+  cache.clear();
+  CHECK(cache.count() == 0);
   return true;
 }
 
@@ -139,6 +187,7 @@ int main() {
   CHECK(testPolarClampingAndInvalidInput());
   CHECK(testTileIdentityIgnoresPixelOffset());
   CHECK(testCacheOwnershipAndValidation());
+  CHECK(testCacheLruEvictsLeastRecentlyUsed());
   puts("Maps raster tile tests passed.");
   return EXIT_SUCCESS;
 }
