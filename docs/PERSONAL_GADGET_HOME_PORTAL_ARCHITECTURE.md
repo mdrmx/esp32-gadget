@@ -27,7 +27,7 @@ The Gadget is the user's personal controller. The Home Portal is authoritative f
 
 ### 2.2 Raspberry Pi Home Portal — the brain of the home
 
-The Home Portal is a Raspberry Pi 3B+ with the official Raspberry Pi touchscreen attached. The user confirms that the Pi is now running. The exact OS/version and touchscreen validation are not yet recorded; the CC1101 module is already owned.
+The Home Portal is running on a Raspberry Pi 3 Model B Rev 1.2 with Debian GNU/Linux 13.8 (Trixie, ARM64), Node.js 26.14.0 and the official 800 × 480 DSI touchscreen. Display and FT5x06 touch input are validated. Its Express/SQLite service and Chromium household kiosk are deployed under systemd/autostart. The production API remains loopback-bound at 127.0.0.1:8787; the Gadget's secured LAN client path and remote ingress are not yet implemented. The CC1101 is connected for receive-side boiler/thermostat protocol investigation.
 
 The Home Portal is the shared, household-facing interface and **authoritative control plane for all home-scoped devices registered with it**.
 
