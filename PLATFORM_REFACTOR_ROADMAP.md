@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.81
-**Last reviewed:** 2026-12-18  
+**Version:** 5.83
+**Last reviewed:** 2026-12-19
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 is complete with selected fault-path and memory follow-ups retained. Phase 1 remains in progress for broader module-boundary cleanup and a Phase 0 memory comparison. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete, with discrete TLS/failure-injection/runtime-profile follow-ups. Phase 4's application lifecycle, launcher, Weather/Remote ownership, shared location coordination and three registered applications (Weather, Remote Control and Maps) are merged. Phase 5 decoded NEC learning is complete. GNSS provider, P2/P3/P4/P5 location services and the Maps raster/viewport MVP are complete through merged PRs #77–#84; the user confirms all Maps hardware acceptance checks pass. Phase 6 Home Portal platform and household kiosk are deployed on the Raspberry Pi in the separate mdrmx/home-portal repository; target-specific CC1101 boiler protocol investigation is active, while the Gadget Home client and secure LAN/remote integration remain to be built. NFC and integrated IR hardware upgrades, cellular, broad RF exploration and audio/multimedia remain deferred.
+**Current roadmap status:** Phase 0 is complete with selected fault-path and memory follow-ups retained. Phase 1 remains in progress for broader module-boundary cleanup and a Phase 0 memory comparison. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete, with discrete hardening follow-ups. Phase 4's application lifecycle, launcher, Weather/Remote ownership, shared location coordination and three registered applications (Weather, Remote Control and Maps) are merged. Phase 5 decoded NEC learning is complete. GNSS provider, tracking services and the Maps raster/viewport MVP are complete through merged PRs #77–#84 and hardware-validated. Phase 6 Home Portal platform and household kiosk remain deployed, but Phase 6 work is paused by explicit user direction; do not resume it until the user reopens it. NFC and integrated IR hardware upgrades remain deferred. Phase 10 LoRa companion ecosystem is a low-priority, user-triggered investigation only; no hardware, protocol or implementation is selected.
 
 ---
 
@@ -674,7 +674,9 @@ Keep normal Remote operation transmit-only. Do not add raw timing capture, arbit
 
 ### Phase 6 — Raspberry Pi Home Portal, household interface and remote home control
 
-**Status: HOME PORTAL PLATFORM AND HOUSEHOLD KIOSK DEPLOYED; CC1101 BOILER PROTOCOL INVESTIGATION IN PROGRESS; GADGET CLIENT AND SECURE NETWORK ACCESS NOT YET IMPLEMENTED.**
+**Status: PAUSED BY USER DIRECTION. HOME PORTAL PLATFORM AND HOUSEHOLD KIOSK REMAIN DEPLOYED; BOILER PROTOCOL INVESTIGATION, GADGET CLIENT AND SECURE NETWORK ACCESS ARE ON HOLD.**
+
+The user explicitly requested that Phase 6 be paused while other ideas are discussed. Do not continue the CC1101 boiler investigation, adapter, Gadget Home client or secure network-access work unless the user explicitly reopens Phase 6.
 
 This phase establishes the Pi as the **authoritative home control plane and shared home-state service**, with the attached touchscreen as the household's definitive interface and the ESP32 Gadget as an authenticated client. The existing boiler/thermostat RF system via CC1101 is the first device integration. This is not a generic RF experimentation phase.
 
@@ -801,6 +803,24 @@ Preferred simple assembled-board candidate discussed: Adafruit ADA5990, combinin
 - [ ] Confirm touch responsiveness and all existing application regressions.
 - [ ] Keep raw timing learning and additional IR protocol families as separate decisions.
 
+### Phase 10 — LoRa companion ecosystem investigation
+
+**Status: DEFERRED — LOW PRIORITY; USER-TRIGGERED INVESTIGATION ONLY.**
+
+Explore a small private ecosystem of pocket-sized ESP32 companion devices for an initial group of approximately 3–10 people. The user-approved direction is:
+
+- LoRa for simple text messages, GNSS position reports, device status and SOS/acknowledgement events.
+- A separate, dedicated push-to-talk voice radio; LoRa is not the continuous voice bearer.
+- Hybrid networking: direct communication first, with optional relays investigated later.
+- Adaptive location reporting to balance movement, freshness, airtime and battery life.
+- Integration with the existing Maps application through a separate remote-peer location model; do not replace the Gadget's local LocationSnapshotStore or GNSS provider arbitration.
+
+The user's proposed Waveshare ESP32-C5-LCD-1.47-M is recorded as a display/controller candidate, not an integrated LoRa board. Preliminary alternatives include Heltec WiFi LoRa 32 V4, Heltec Wireless Tracker V2, LILYGO T3-S3, Waveshare ESP32-S3-LCD-1.47 and LILYGO T-LoRa Pager. These are research candidates only; no board, radio variant, antenna, protocol or voice technology has been selected.
+
+When the user explicitly activates this investigation, assess UK radio requirements, direct/relay topology, existing LoRa stacks versus a custom protocol, identity/encryption/replay protection, adaptive location airtime and battery budget, GNSS performance, dedicated voice options, hardware size/power/antenna integration and the Maps remote-peer boundary. Deliver a feasibility assessment and prototype proposal. Do not purchase hardware or implement firmware as an automatic consequence of this roadmap entry.
+
+**Activation gate:** no work starts until the user explicitly says to trigger Phase 10. This investigation is independent of Phase 6 and must not displace the user's chosen active work. See [LoRa Companion Ecosystem Investigation](docs/LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md).
+
 ### Deferred — broader RF exploration
 
 The boiler/thermostat integration in Phase 6 is the first specific CC1101 use case. It replaces the earlier idea of starting with a generic 433 MHz receive/scanner experiment. Do not start a broad RF phase ahead of the boiler target.
@@ -901,7 +921,7 @@ Do not resolve these by guesswork simply to make progress. Record the evidence a
 
 ## 10. Handover instructions for future development sessions
 
-### Current handover — 2026-12-19 (PR #84 merged — Maps MVP complete)
+### Current handover — 2026-12-19 (Maps MVP complete; Phase 6 paused; Phase 10 investigation parked)
 
 The latest main commit is PR #84's merge commit 8b300f4723359ba015fc1e049b9a952642c5f8b9. The sequence of Maps work is:
 
@@ -913,9 +933,9 @@ Maps is the third registered application after Weather and Remote Control. It us
 
 The PR #84 final head passed the strict C++11 host workflow ([run 50390541136](https://github.com/mdrmx/esp32-gadget/actions/runs/50390541136)). The user confirms the complete device regression: Wi-Fi preferences restoration; tile-boundary panning; zoom, tile loading and cache behaviour; outdoor follow/recenter; and extended runtime without observed memory pressure, rendering artefacts or stalled tile requests. Maps MVP validation is closed. Provider and scope boundaries are documented in [docs/MAPS_RASTER_MVP.md](docs/MAPS_RASTER_MVP.md).
 
-**The next major Gadget/home-system workstream is Phase 6B, not further Maps development.** The separate [Home Portal project](https://github.com/mdrmx/home-portal) has its Node/Express/SQLite service, persistent state/command/event model, authenticated API and household kiosk deployed on the Raspberry Pi. Its API currently remains loopback-bound at 127.0.0.1:8787. Target-specific CC1101 receive investigation is in progress at approximately 433.920 MHz OOK; 11 direction-labelled captures produce provisional A/B words, but frame boundaries, bit order, checksum and semantics are not established. The next agreed experiment is a continuous labelled DAY/NIGHT capture. Do not transmit guessed frames.
+**Phase 6 is paused by explicit user direction.** The separate [Home Portal project](https://github.com/mdrmx/home-portal) retains its deployed Node/Express/SQLite service, persistent state/command/event model and household kiosk on the Raspberry Pi. Its API remains loopback-bound at 127.0.0.1:8787. The CC1101 receive investigation and all remaining boiler/Gadget integration work are on hold until the user explicitly reopens Phase 6. Do not treat the older Phase 6 implementation sequence as the current next task.
 
-After the boiler protocol is established, implement the minimum Pi-side device adapter, then the secured LAN access boundary and the Gadget Home/Smart Home client. Secure remote access must reach the same Home API; cellular remains deferred. NFC exact-model confirmation and the integrated IR transceiver upgrade remain separate hardware-dependent decisions.
+No next major implementation workstream has been selected. The user has added [Phase 10 — LoRa companion ecosystem investigation](docs/LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md) as a low-priority, user-triggered investigation. It explores pocket companions for LoRa text/location/SOS data, adaptive updates, optional relaying and a separate dedicated PTT voice system. It is not active; do not start hardware purchases or implementation until explicitly triggered. Phase 1 structural/memory follow-ups remain recorded but are not automatically promoted to active work.
 
 Phase 1 also remains open for broader module-boundary cleanup and a comparison against the Phase 0 memory baseline. Phase 2 and 3 are complete, with TLS verification, provider-failure injection and fuller runtime memory profiling retained as follow-ups. Keep new work reviewable and branch/PR-based; directly commit to main only for explicitly requested documentation-only maintenance.
 
@@ -1556,3 +1576,5 @@ This closes hardware bring-up, not software integration. The platform-neutral NM
 
 
 - **2026-12-19 — Version 5.82:** Reconciled the documentation after PRs #82–#84 merged. Recorded PR #84 merge commit 8b300f4723359ba015fc1e049b9a952642c5f8b9, final strict C++11 workflow pass ([run 50390541136](https://github.com/mdrmx/esp32-gadget/actions/runs/50390541136)) and user-confirmed device acceptance for Wi-Fi settings restoration, tile-boundary panning, zoom/tile/cache behaviour, outdoor follow/recenter and extended runtime. Updated the Maps MVP, Phase 4 application/location records, GNSS validation record, README and current handover; Maps MVP is now marked complete while offline maps, routing/geocoding and provider production review remain deferred. Reconciled Phase 6 to the deployed Home Portal foundation/kiosk and current CC1101 receive investigation, while keeping the boiler protocol, Gadget Home client and secure LAN/remote path outstanding. This is a documentation-only update; no firmware, source, test or script files are changed.
+
+- **2026-12-19 — Version 5.83:** Recorded Phase 6 as paused by explicit user direction and removed it as the assumed next workstream. Added Phase 10, a low-priority, user-triggered LoRa companion ecosystem investigation, with a dedicated investigation brief covering pocket companions, LoRa text/location/SOS, adaptive updates, optional relaying, separate PTT voice, preliminary hardware candidates and UK regulatory review. Updated README and current handover. This is documentation-only; no firmware, source, test, script or other code files were changed.
