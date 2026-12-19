@@ -3,7 +3,7 @@
 **Decision status:** Agreed architectural direction  
 **Recorded:** 2026-12-02  
 **Scope:** ESP32 Gadget, Raspberry Pi Home Portal and the connected device ecosystem  
-**Implementation status (2026-12-02):** Raspberry Pi 3B+ is running (user-confirmed). The Home Portal software, authoritative home-state service, household interface, device adapters and Gadget client/remote-access path remain to be implemented. Exact Raspberry Pi OS/version and touchscreen validation have not yet been recorded.
+**Implementation status (2026-12-19):** The separate [Home Portal repository](https://github.com/mdrmx/home-portal) has its Express/SQLite service, device/capability registry, desired/observed state, authenticated clients, persistent command queue, unified event journal/SSE stream and household kiosk deployed on the Raspberry Pi. The Pi is running Debian GNU/Linux 13.8 (Trixie, ARM64) with Node.js 26.14.0; the official 800 × 480 DSI touchscreen and touch input are validated, and the systemd service/kiosk autostart work. The API deliberately remains bound to 127.0.0.1:8787; authenticated LAN exposure, secure remote ingress and the ESP32 Gadget client are not yet implemented. CC1101 receive-side investigation for the existing thermostat is in progress at 433.920 MHz OOK, but the protocol and command semantics remain provisional and no guessed transmission is permitted.
 
 ## 1. Purpose
 
@@ -204,78 +204,78 @@ HTTP-style request/response APIs are a candidate for commands. MQTT, WebSocket o
 
 ## 7. First Home Portal integration — boiler control
 
-The first real home-device integration is the existing thermostat / boiler radio system using the CC1101.
+The first real home-device integration remains the existing thermostat / boiler radio system using the CC1101. The Home Portal platform and household kiosk are already deployed; the target-specific CC1101 adapter and Gadget client are not.
 
-### Hardware already available
+### Hardware and deployed Home Portal baseline
 
-- Raspberry Pi 3B+.
-- Official Raspberry Pi touchscreen attached to the Pi.
-- CC1101 radio module.
-- The last recorded Pi preparation state was writing an operating-system image to an SD card; confirm the current first-boot state and exact OS/version during bring-up.
+- Raspberry Pi 3 Model B Rev 1.2.
+- Debian GNU/Linux 13.8 (Trixie), ARM64; Node.js 26.14.0 and npm 11.21.3.
+- Official DSI touchscreen at 800 × 480; display and touch input are verified.
+- Home Portal runs as the home-portal systemd service. The Chromium household kiosk launches through Labwc autostart.
+- Production Home Portal API listener: 127.0.0.1:8787. It has not been opened to the LAN or public internet.
+- CC1101 radio module attached to the Pi for receive-side investigation.
 
-The exact operating-system image, CC1101 breakout revision, crystal frequency, antenna variant and completed wiring must be recorded during bring-up.
+See the separate [Home Portal repository](https://github.com/mdrmx/home-portal) and its [Home Portal Roadmap](https://github.com/mdrmx/home-portal/blob/main/docs/HOME_PORTAL_ROADMAP.md) for detailed service, kiosk and RF investigation records.
 
 ### Investigation and implementation checklist
 
-**Pi and Home Portal foundation**
+**Pi and Home Portal foundation — implemented and deployed**
 
-- [ ] Complete OS imaging and first boot; record the selected OS and version.
-- [ ] Validate touchscreen display and touch input.
-- [ ] Establish stable home-LAN connectivity and administrative access.
-- [ ] Apply basic OS updates and establish service startup / restart behaviour.
-- [ ] Create the initial Home Portal application/service structure.
-- [ ] Define the home device identity and capability model.
-- [ ] Define an authenticated local API for device queries and commands.
-- [ ] Define how the Home Portal UI and connected clients receive state changes.
-- [ ] Implement a first household touchscreen view.
-- [ ] Ensure the Home Portal does not expose personal gadget services or credentials.
+- [x] Complete OS imaging and first boot; record Debian 13.8 (Trixie), ARM64.
+- [x] Validate touchscreen display and touch input at 800 × 480.
+- [x] Establish the Pi's administrative/network access and operational runtime.
+- [x] Establish service startup, restart and logging through systemd.
+- [x] Create the modular Node.js/Express Home Portal service with SQLite persistence.
+- [x] Define device identities, capabilities and distinct desired/observed state.
+- [x] Implement authenticated API clients, scoped bearer tokens, expiry/revocation and rate limiting.
+- [x] Implement persistent command lifecycle, idempotency and conservative handling of uncertain outcomes.
+- [x] Implement the unified persistent home-event journal and authenticated SSE replay/live stream.
+- [x] Implement and deploy the household Chromium kiosk, same-origin server-side state/event bridge, stale-observation display and reboot autostart.
+- [x] Keep the API loopback-only and the household UI credential server-side; no browser bearer token or public API exposure.
+- [ ] Provide a deliberately secured LAN-access path for the Gadget; the current API listener remains loopback-only.
+- [ ] Implement secure remote ingress to the same Home API.
 
-**CC1101 and boiler target**
+**CC1101 and boiler target — receive-side investigation in progress**
 
 - [ ] Identify the exact thermostat and boiler receiver make/model.
-- [ ] Establish the target system's actual radio frequency; do not assume 433 MHz.
-- [ ] Establish modulation, data rate, bandwidth, packet timing and protocol structure from evidence.
-- [ ] Confirm the CC1101 breakout's frequency variant, crystal, antenna, supply and logic requirements.
-- [ ] Enable and validate Pi SPI; confirm chip identity and register access.
-- [ ] Connect and validate required chip-select and GDO signals.
-- [ ] Assess whether direct Pi control provides adequate timing and receive behaviour. Consider a small helper microcontroller only if measurements demonstrate that it is necessary.
-- [ ] Validate receive and protocol-observation paths before enabling transmission.
-- [ ] Check applicable UK frequency, power, antenna and duty-cycle limits before transmitting.
-- [ ] Implement only the protocol and commands required for the confirmed target system.
+- [x] Establish an observed target transmission frequency of approximately 433.920 MHz.
+- [x] Establish an OOK receive/capture baseline and verify CC1101 identity (PARTNUM 0x00, VERSION 0x14).
+- [x] Acquire multiple direction-labelled heat-demand ON/OFF captures; the current investigation records 11 captures.
+- [ ] Complete the agreed continuous capture across several labelled DAY/NIGHT transitions.
+- [ ] Confirm frame boundary, bit order, payload structure, checksum/parity and command semantics. Candidate A/B words are provisional; bit 32 correlates with demand direction in the current capture set but may still be a state field or parity/checksum effect.
+- [ ] Confirm the final CC1101 breakout revision, crystal/frequency variant, antenna, supply/logic requirements and complete wiring record.
+- [ ] Validate the full receive path and timing before considering transmission.
+- [ ] Check applicable UK frequency, output-power, antenna and duty-cycle conditions before any transmission.
+- [ ] Only after evidence is sufficient, implement the minimum target-specific protocol adapter.
 - [ ] Retain the original thermostat, boiler receiver and manufacturer safety controls; do not bypass safety circuitry.
-- [ ] Report accepted, transmitted, acknowledged and confirmed state distinctly according to what the protocol can actually establish.
 
-**ESP32 Gadget integration**
+The latest merged Home Portal investigation record consolidates 11 direction-labelled captures. Candidate A/B words are complementary and alternate within each transition train; they are not separate ON/OFF labels. Candidate bit 32 tracks demand direction in the current sample set, but could still be a state field or a parity/checksum effect. No protocol family, frame boundary, bit order or checksum is confirmed. Do not transmit candidate values. The next agreed experiment is one continuous simultaneous-channel recording across several explicitly marked DAY → NIGHT → DAY → NIGHT changes, with physical action times and thermostat demand-symbol state recorded before and after each switch.
 
-- [ ] Connect the gadget to the Home Portal over the home LAN.
-- [ ] Give the gadget its own authenticated identity and explicitly authorised home capabilities.
-- [ ] Add a client for the Home Portal API.
-- [ ] Present boiler commands and returned state honestly in the gadget UI.
+**ESP32 Gadget integration — not yet implemented**
+
+- [ ] Connect the Gadget to the Home Portal over a secured home-LAN path.
+- [ ] Give the Gadget its own authenticated identity and explicitly authorised home capabilities.
+- [ ] Add a client for the existing Home Portal API.
+- [ ] Present boiler commands and returned state honestly in the Gadget UI.
 - [ ] Handle Home Portal unavailability, API timeouts and home-network loss.
-- [ ] Keep direct device routes available where appropriate; do not force unrelated device traffic through the Pi.
+- [ ] Add secure away-from-home access to the same API, not a separate remote-only command/state path.
+- [ ] Keep direct device routes available where appropriate; do not force unrelated personal-device traffic through the Pi.
 
 ### First integration acceptance criteria
 
-- The Pi boots reliably and the touchscreen Home Portal is available locally.
-- The Home Portal API can be exercised independently of the ESP32 Gadget.
-- The Pi can communicate with the CC1101 reliably over SPI.
-- The exact boiler/thermostat RF protocol and target frequency are established before control transmission.
-- Compatible boiler commands work repeatably through the existing receiver, with the original safety system intact.
-- The Home Portal distinguishes successful transmission from actual receiver acknowledgement or state confirmation.
-- The ESP32 Gadget can securely request the same home capability over the home LAN.
-- Family-facing Home Portal access remains home-scoped; the gadget's wider personal domain remains separate.
+The Home Portal platform, state/command/event foundation and household touchscreen are deployed and validated independently of the Gadget. Remaining acceptance requires a repeatably decoded target protocol, a safe target-specific adapter, truthful command/observation status, a secured Gadget-to-Pi path on the home LAN and (later) secure remote access to the same API. The original thermostat and boiler safety arrangements must remain intact.
 
 ## 8. Hardware-dependent work kept separate
 
-Hardware readiness as of 2026-12-17:
+Hardware readiness as of 2026-12-19:
 
-- **GNSS:** the Whadda WPI430 / u-blox NEO-7M is integrated with the Waveshare ESP32-S3 over Serial1 (9600 baud, GPIO44 RX / GPIO43 TX). PRs #77–#80 deliver the NMEA parser, P2 demand contract, ESP32 provider and metadata/source arbitration. The user-confirmed integrated outdoor position 53.528735, -2.267590 matched ground truth to approximately 2–3 metres. P5 connects tracking-session options to a separate GNSS sample stream with interval/movement filtering; early or movement-rejected fixes remain eligible when interval or merged options change, current GNSS freshness is independent of filtered publication age, and recovery after a stale gap publishes immediately. Its single-precision distance filter handles short latitude deltas and antimeridian crossings. The global location snapshot and UART reads remain continuous. The receiver has no wired power-enable line, so sessions do not power-cycle it. The latest 17-stage strict C++11 workflow passes in [run 50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268). See [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).
-- **NFC:** the user reports that an NFC module has arrived, but its exact model and revision are not yet recorded. The Seeed Grove PN532 was the preferred purchase candidate discussed for broader protocol support than the Velleman MFRC522-based VMA405; confirm the actual module before choosing the interface and library.
-- **IR upgrade:** the Adafruit ADA5990 integrated IR transceiver is the preferred simple assembled-board candidate. It is an upgrade to the existing NEC MVP, not a reopening of the completed NEC-learning scope.
+- **GNSS and Maps:** the Whadda WPI430 / u-blox NEO-7M is integrated with the Waveshare ESP32-S3 over Serial1 (9600 baud, GPIO44 RX / GPIO43 TX). PRs #77–#80 deliver the NMEA parser, P2 demand contract, ESP32 provider and metadata/source arbitration; PR #81 adds demand-filtered tracking publication. The user-confirmed integrated outdoor position 53.528735, -2.267590 matched ground truth to approximately 2–3 metres. Maps is now a fully implemented and hardware-validated raster MVP through PRs #82–#84: panning, zoom, tile/cache behaviour, live follow/recenter, Wi-Fi modal restoration and extended-runtime checks all pass on the device. See GNSS Hardware Validation and Maps raster-tile MVP. The WPI430 has no wired power-enable line, so GNSS UART acquisition remains continuous.
+- **Home Portal / CC1101:** the Pi-hosted Home Portal foundation and household kiosk are deployed. CC1101 receive-side analysis is in progress at 433.920 MHz OOK. Eleven direction-labelled captures currently support provisional candidate words, not a decoded or verified protocol. Do not transmit candidate values. See the separate [Home Portal roadmap](https://github.com/mdrmx/home-portal/blob/main/docs/HOME_PORTAL_ROADMAP.md).
+- **NFC:** an NFC module has been reported as received, but its exact model and revision remain unconfirmed in the project record. Confirm the actual module before selecting the interface and library.
+- **IR upgrade:** the Adafruit ADA5990 integrated IR transceiver remains a candidate upgrade to the completed NEC MVP, not a reopening of Phase 5.
+- **Cellular:** deferred pending a separate modem, network-mode and power decision.
 
-Maps can consume the shared GNSS snapshot and the P5 session-scoped GNSS sample stream. Validate the stream on-device and complete P4 fix-loss/fallback/reacquisition checks before live Maps work, alongside the later map-data/routing decision. Cellular remains deferred pending a separate modem, network-mode and power decision.
-
-Broader RF exploration — additional devices, sensor networking, generic sub-GHz experimentation or digital voice — is not part of the first boiler-control integration. Revisit those capabilities separately after the Home Portal and target boiler integration are understood.
+Broader RF exploration — additional devices, sensor networking, generic sub-GHz experimentation or digital voice — remains outside the first target-specific boiler integration.
 
 ## 9. Architectural principles
 
@@ -292,11 +292,12 @@ Broader RF exploration — additional devices, sensor networking, generic sub-GH
 
 ## 10. Current agreed implementation order
 
-1. Implement the Home Portal as the authoritative home control plane and shared state service; use the existing Pi touchscreen as the household interface.
-2. Integrate the existing boiler/thermostat system through the Pi's CC1101 adapter as the first device capability.
-3. Implement the Gadget Smart Home client behind the existing launcher tile, using the Home API over the home LAN.
-4. Add secure away-from-home Gadget access to that same Home API. Initially the Gadget needs a Wi-Fi uplink (such as a phone hotspot); cellular remains deferred.
-5. Complete P4 GNSS device validation and P5 tracking-stream device validation (Arduino Verify, fix-loss/fallback/reacquisition, session start/stop, cadence and movement filtering) before live Maps work. Confirm the received NFC module's exact identity before NFC implementation; keep the integrated IR upgrade separate.
+1. Continue the target-specific CC1101 receive investigation in the separate Home Portal project. Run the agreed continuous, direction-labelled DAY/NIGHT capture and establish framing/field semantics before any transmission.
+2. Once the protocol is established, implement the minimum safe boiler/thermostat adapter on the Pi and expose truthful command/observation outcomes through the existing Home Portal command/state model.
+3. Design and implement a secured LAN access boundary for the Home API, then build the ESP32 Gadget Home/Smart Home client behind the existing launcher tile. The Pi remains the home authority; the Gadget remains independently authoritative for its personal domain.
+4. Add secure away-from-home access to that same Home API. Initially the Gadget needs a Wi-Fi uplink (such as a phone hotspot); cellular remains deferred.
+5. Keep the completed GNSS/Maps MVP stable. Maps hardware validation is complete; no further Maps MVP implementation is currently required. Later offline maps/routing/geocoding and a production map-provider review are separate future decisions.
+6. Continue Phase 1 structural/module-boundary follow-ups and a comparison against the Phase 0 memory baseline. Confirm the received NFC module's exact identity before NFC implementation; keep the integrated IR upgrade separate.
 
 This sequencing does not make the Pi the authority over the Gadget's personal domain. It makes the Pi the authority for registered home devices and shared home state.
 

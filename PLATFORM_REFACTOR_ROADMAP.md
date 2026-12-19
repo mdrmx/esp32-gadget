@@ -5,7 +5,7 @@
 **Last reviewed:** 2026-12-18  
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 is complete with follow-up measurements and fault-path checks retained. Phase 1 remains in progress for broader module-structure and memory-baseline follow-ups. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete. Phase 4 application lifecycle/launcher, Weather/Remote ownership and location coordination are merged. Phase 5 decoded NEC learning is complete via PR #75. GNSS hardware, NMEA parsing, P2 demand management, P3 Serial1 provider, P4 source/freshness arbitration and P5 tracking-demand integration are merged (PRs #77–#81). PR #82 has merged the first Maps consumer into `main` at `315ceb5bea7fff7c98b7a31873aaeb162cb1b7c9`: it registers ID `map`, reads the shared location snapshot and tracking publisher, provides explicit live-tracking start/stop, and displays source/GNSS/sample freshness. Review fixes use displayed-state comparisons, staged dirty-region rendering and a single bounded bitmap transfer per incremental update; full-screen redraws are limited to app entry/resume/explicit restoration. The tracking control is above the bottom gesture band and UP samples count toward drag slop. All 18 strict C++11 workflow stages passed on the final pre-merge code/test head ([run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601)). All 11 inline review threads are resolved. The user confirms the current physical Maps smoke validation passes: the Start Tracking control responds on-device and the in-car test showed stable live coordinate updates following vehicle movement. Small Maps text contrast was also improved: status text now uses ink on paper, and the active Stop button uses ink on the lighter burnt-orange fill. The absence of Serial output on Start is expected because the button handler does not emit diagnostics. More exhaustive cadence/threshold and session-lifecycle checks remain optional follow-up rather than PR blockers. The first raster-tile slice is implemented on branch `phase7/07-raster-map-tile-foundation`: one 256px MapTiler Cloud Streets tile, PNGdec reuse, a bounded PSRAM cache and a background HTTP worker so the main loop continues draining GNSS UART. All 18 strict C++11 host workflow stages pass on the latest branch head ([run 50291591922](https://github.com/mdrmx/esp32-gadget/actions/runs/50291591922)); firmware compilation and physical tile display checks remain outstanding. MapTiler Free is restricted to non-commercial use and research/development, requires the user's own API key and includes MapTiler branding; this is a prototype provider, not a production commitment. Pan/zoom, persistent offline storage, routing and geocoding remain out of scope. Reassess actual memory/performance after all gadget features are integrated. The WPI430 stays powered and continuously read because no power-enable line is wired. P4 source arbitration has been exercised on hardware through fallback → Google Wi-Fi → GNSS → Google Wi-Fi after GNSS staleness. The Home Portal / CC1101 boiler gateway remains separate; NFC model confirmation, integrated IR upgrade, cellular and broad RF/audio exploration remain later work.
+**Current roadmap status:** Phase 0 is complete with selected fault-path and memory follow-ups retained. Phase 1 remains in progress for broader module-boundary cleanup and a Phase 0 memory comparison. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete, with discrete TLS/failure-injection/runtime-profile follow-ups. Phase 4's application lifecycle, launcher, Weather/Remote ownership, shared location coordination and three registered applications (Weather, Remote Control and Maps) are merged. Phase 5 decoded NEC learning is complete. GNSS provider, P2/P3/P4/P5 location services and the Maps raster/viewport MVP are complete through merged PRs #77–#84; the user confirms all Maps hardware acceptance checks pass. Phase 6 Home Portal platform and household kiosk are deployed on the Raspberry Pi in the separate mdrmx/home-portal repository; target-specific CC1101 boiler protocol investigation is active, while the Gadget Home client and secure LAN/remote integration remain to be built. NFC and integrated IR hardware upgrades, cellular, broad RF exploration and audio/multimedia remain deferred.
 
 ---
 
@@ -31,7 +31,7 @@ The ESP32 Gadget is the user's portable personal controller — a **skeleton key
 
 The Raspberry Pi Home Portal is a separate, stationary, household-facing gateway to the user's home systems. It provides the shared family touchscreen interface and home-scoped device integrations. It does not own, supervise or define the limits of the ESP32 Gadget and must not acquire access to the gadget's private domain by default.
 
-The Raspberry Pi 3B+ is now running (user-confirmed on 2026-12-02), with the official Raspberry Pi touchscreen attached and the CC1101 module already owned. The exact OS/version and touchscreen validation have not yet been recorded. The first Home Portal device integration is the existing thermostat/boiler RF system through the CC1101 attached to the Pi.
+The Raspberry Pi 3B+ is running Debian GNU/Linux 13.8 (Trixie, ARM64) with Node.js 26.14.0; the official 800 × 480 DSI touchscreen and touch input are validated. The separate Home Portal service and household kiosk are deployed and run under systemd. The production API is intentionally loopback-bound at 127.0.0.1:8787. The first Home Portal device integration is the existing thermostat/boiler RF system through the CC1101 attached to the Pi; receive-side protocol analysis is underway, but no command protocol is yet verified.
 
 The connected ecosystem supports multiple valid routes: direct gadget-to-device communication where suitable, and gateway-mediated control where a stationary integration is needed. The Home Portal is the household gateway to home things, not a universal intermediary for every device and not a parent system for the personal gadget.
 
@@ -343,18 +343,16 @@ The final structure may differ. Do not create empty placeholder modules simply t
 
 ### Current agreed implementation priority
 
-The numbered workstreams below follow this execution order:
+The following sequence reflects the current state across the Gadget and the separate Home Portal project:
 
-1. **Maps application foundation merged.** PR #82 merged into `main` at `315ceb5bea7fff7c98b7a31873aaeb162cb1b7c9`. It registers the Map tile, consumes the shared location snapshot and P5 publisher, exposes explicit tracking start/stop and shows source/GNSS/sample freshness. All 18 strict C++11 workflow stages passed on the final code/test head ([run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601)). The user confirms the physical Start control and in-car live-coordinate smoke test pass.
-2. **Raster-tile first slice implemented on this branch.** One MapTiler Cloud Streets 256px tile is fetched by a low-priority worker, checked and retained in a one-tile PSRAM cache, then decoded through the existing PNGdec renderer. The latest 18-stage strict C++11 workflow passes ([run 50291591922](https://github.com/mdrmx/esp32-gadget/actions/runs/50291591922)). Firmware compilation and Waveshare validation remain outstanding. MapTiler Cloud Free is a non-commercial/prototyping provider only and needs the user's own API key.
-3. **Next Maps slice:** build/flash and validate the single-tile path on the device; then add adjacent tiles and basic pan/zoom. Defer routing, geocoding, persistent offline maps and performance optimisation until the complete feature set can be profiled.
-3. **Continue the Raspberry Pi Home Portal and CC1101 boiler gateway as a separate home-domain workstream.** Use the already-owned Raspberry Pi 3B+, official touchscreen and CC1101 module.
-4. **Confirm the received NFC module's exact model and revision** before selecting its interface/library. The integrated IR upgrade remains a separate hardware decision.
-5. **Keep cellular, broad RF exploration and audio/multimedia expansion separate and deferred** until explicitly reprioritised.
+1. **Continue Phase 6B target-specific CC1101 investigation.** The Home Portal repository records a 433.920 MHz OOK capture baseline and 11 direction-labelled heat-demand ON/OFF captures. Candidate A/B words are complementary and alternate within each transition train; bit 32 correlates with demand direction in the current captures but may still be a state field or a parity/checksum effect. Framing, bit order, checksum and semantics are not confirmed. The next agreed experiment is a continuous recording across explicitly marked DAY → NIGHT → DAY → NIGHT transitions. Do not transmit guessed frames.
+2. **Implement the boiler adapter only after the RF evidence supports a defensible protocol.** Preserve the original thermostat/boiler safety arrangements and distinguish command acceptance, transmission, acknowledgement and observed/confirmed state.
+3. **Build the ESP32 Gadget Home/Smart Home client after the Home API network boundary is ready.** The Pi Home Portal API currently listens on 127.0.0.1:8787; secured LAN access, secure remote ingress and the Gadget client are still required. Both local and away-from-home access must use the same home-state and command model.
+4. **Keep Phase 1 follow-ups visible:** finish broader logical-module cleanup and compare current memory behaviour against the Phase 0 baseline. Phase 2/3 are complete; TLS verification, provider-failure injection and fuller runtime memory profiling remain separately recorded follow-ups.
+5. **Keep hardware-dependent additions separate:** confirm the received NFC module's exact model/revision before selecting its interface/library; treat the integrated IR transceiver as an upgrade to the completed NEC MVP.
+6. **Keep cellular, broader RF exploration, audio/multimedia and Maps navigation extensions deferred.** The current Maps MVP is complete and hardware-validated; do not expand it without a new product requirement.
 
-The Home Portal architecture is defined in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md). The Home Portal does not become the authority over the personal gadget; family-facing access remains limited to home capabilities.
-
-The phases below provide the detailed scope and acceptance criteria. Keep work reviewable, independently testable and recoverable.
+The Home Portal architecture and its current implementation are documented in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md) and the separate [Home Portal Roadmap](https://github.com/mdrmx/home-portal/blob/main/docs/HOME_PORTAL_ROADMAP.md). The Home Portal does not become the authority over the personal Gadget; home-scoped device control remains Pi-owned.
 
 ### Phase 0 — Codebase audit and baseline
 
@@ -676,94 +674,100 @@ Keep normal Remote operation transmit-only. Do not add raw timing capture, arbit
 
 ### Phase 6 — Raspberry Pi Home Portal, household interface and remote home control
 
-**Status: NEXT MAJOR WORKSTREAM — the Raspberry Pi 3B+ is running (user-confirmed 2026-12-02). Home Portal software, household UI, home-state service, device adapters and Gadget connectivity remain to be implemented. Exact OS/version and touchscreen validation are still to be recorded.**
+**Status: HOME PORTAL PLATFORM AND HOUSEHOLD KIOSK DEPLOYED; CC1101 BOILER PROTOCOL INVESTIGATION IN PROGRESS; GADGET CLIENT AND SECURE NETWORK ACCESS NOT YET IMPLEMENTED.**
 
 This phase establishes the Pi as the **authoritative home control plane and shared home-state service**, with the attached touchscreen as the household's definitive interface and the ESP32 Gadget as an authenticated client. The existing boiler/thermostat RF system via CC1101 is the first device integration. This is not a generic RF experimentation phase.
 
-**Confirmed hardware and preparation:**
+**Confirmed platform and deployed Home Portal baseline:**
 
-- Raspberry Pi 3B+ — running, user-confirmed 2026-12-02.
-- Official Raspberry Pi touchscreen — attached; display/touch validation remains to be recorded.
-- CC1101 radio module — already owned.
-- Exact Raspberry Pi OS/distribution and version — not yet recorded.
-- Pi placement is intended to be near the thermostat/heating receiver, with the CC1101 and suitable antenna connected locally.
+- Raspberry Pi 3 Model B Rev 1.2.
+- Debian GNU/Linux 13.8 (Trixie), ARM64; Node.js 26.14.0 and npm 11.21.3.
+- Official DSI touchscreen at 800 × 480; display and FT5x06 touch input validated.
+- Home Portal Express/SQLite service deployed under the home-portal systemd service.
+- Household Chromium kiosk, server-side authenticated state/event bridge, stale-observation presentation and Labwc autostart deployed and reboot-validated.
+- Production API remains bound to 127.0.0.1:8787; it has not been opened to the LAN or public internet.
+- CC1101 is connected for receive-side investigation. The observed target transmission baseline is approximately 433.920 MHz OOK. The exact thermostat/receiver make/model and verified protocol semantics remain to be established.
+
+The Home Portal implementation lives in the separate [mdrmx/home-portal repository](https://github.com/mdrmx/home-portal). Its deployed foundation provides device/capability registration, separate desired and observed state, authenticated scoped API clients, persistent idempotent command lifecycle, a unified home-event journal with authenticated SSE replay/live delivery, a simulated adapter and the household kiosk. Its documented Pi validation includes the production systemd service, loopback listener and kiosk autostart; see the [Home Portal roadmap](https://github.com/mdrmx/home-portal/blob/main/docs/HOME_PORTAL_ROADMAP.md).
 
 **Product and authority boundary:** the Pi is the brain of the home. All home-scoped devices registered with it are controlled through the Pi's command service and represented in its shared home state. The home touchscreen is the family-facing definitive interface, usable whether or not the Gadget is present. The Gadget is a client of the same Home API. It remains independently authoritative for its personal domain and may communicate directly with personal/non-home devices that are not registered as home assets.
 
 **Phase 6A — Pi, Home Portal and authoritative home-state foundation:**
 
-- [x] Raspberry Pi boots and is running — user-confirmed 2026-12-02.
-- [ ] Record the exact Raspberry Pi OS/distribution and version.
-- [ ] Validate the official touchscreen display and touch input.
-- [ ] Establish reliable home-LAN networking and administrative access.
-- [ ] Establish service startup, restart and logging conventions.
-- [ ] Create a modular Home Portal service/application structure.
-- [ ] Define stable home-device identities and capability descriptions.
-- [ ] Implement the authoritative Home State Manager, including desired vs reported state, provenance, last-updated time, freshness and confirmation status.
-- [ ] Define the authenticated Home API for command, query and state subscription; the household touchscreen and Gadget must use the same API/state model.
-- [ ] Select and document an event/state distribution mechanism; MQTT, WebSocket or another option remains open until evaluated.
-- [ ] Implement the household touchscreen interface as the definitive family control surface, independent of the Gadget.
-- [ ] Ensure changes from the local UI, Gadget commands and device-originated/manual state observations converge on the same Pi-owned home state and are distributed to all connected clients.
-- [ ] Establish separate household-user and privileged Gadget identities with capability-level permissions.
-- [ ] Design secure remote ingress/tunnel to the same Home API. Do not expose the API directly to the public internet or use unauthenticated port forwarding.
-- [ ] Keep the Home Portal home-scoped; it does not own the Gadget's personal domain.
-- [ ] Route all Gadget commands for registered home devices through the Pi. Keep direct Gadget routes only for personal/non-home devices.
+- [x] Raspberry Pi boots and runs Debian 13.8 (Trixie, ARM64).
+- [x] Validate the official 800 × 480 touchscreen display and touch input.
+- [x] Establish the systemd service lifecycle, restart and logging conventions.
+- [x] Create the modular Node.js/Express Home Portal service with SQLite persistence.
+- [x] Define stable home-device identities and capability descriptions.
+- [x] Implement the authoritative Home State Manager, including separate desired/reported state, observation provenance, timestamp and freshness.
+- [x] Implement authenticated API clients, scoped bearer tokens, expiry/revocation and request limiting.
+- [x] Implement persistent command handling, idempotency and conservative handling of uncertain outcomes.
+- [x] Implement the unified persistent home-event journal and authenticated SSE replay/live delivery.
+- [x] Implement and deploy the household touchscreen interface, same-origin server-side state/event bridge and stale-observation labels.
+- [x] Configure kiosk autostart and verify launch/dashboard behaviour after reboot.
+- [x] Keep the production API loopback-only and the household UI credential server-side.
+- [ ] Expose the Home API to the home LAN through a deliberately secured access boundary for the Gadget.
+- [ ] Implement secure remote ingress to the same Home API; do not expose it directly to the public internet or use unauthenticated port forwarding.
 
 **Phase 6B — CC1101 and target boiler system:**
 
-- [ ] Identify exact thermostat and boiler receiver make/model.
-- [ ] Establish actual RF frequency and modulation; do not assume 433 MHz.
-- [ ] Confirm CC1101 breakout revision, crystal/frequency variant, antenna, power and logic requirements.
-- [ ] Enable Pi SPI and verify CC1101 identity/register access.
-- [ ] Confirm chip-select and required GDO signal connections.
-- [ ] Validate receive and protocol-observation paths before enabling transmission.
-- [ ] Establish packet timing, data rate, bandwidth, addressing, pairing and security features from evidence.
-- [ ] Check applicable UK frequency, output-power, antenna and duty-cycle conditions before transmitting.
-- [ ] Assess whether direct Pi control is sufficiently reliable; only consider a helper microcontroller if measured timing or receive constraints justify it.
-- [ ] Implement the minimum target-specific protocol adapter needed for the existing heating system.
-- [ ] Preserve the original thermostat, boiler receiver and manufacturer safety controls; do not bypass safety circuitry.
+- [ ] Identify the exact thermostat and boiler receiver make/model.
+- [x] Establish an observed target frequency of approximately 433.920 MHz.
+- [x] Establish an OOK receive/capture baseline and verify CC1101 identity (PARTNUM 0x00, VERSION 0x14).
+- [x] Capture multiple direction-labelled heat-demand ON/OFF transitions; the current investigation records 11 captures.
+- [ ] Complete the agreed continuous capture across several labelled DAY/NIGHT transitions.
+- [ ] Confirm frame boundary, bit order, payload structure, checksum/parity and command semantics. Candidate A/B words are provisional; bit 32 correlates with demand direction in the current capture set but may still be a state field or parity/checksum effect.
+- [ ] Confirm the final CC1101 breakout revision, crystal/frequency variant, antenna, supply/logic requirements and complete wiring record.
+- [ ] Validate the full receive path and timing before considering transmission.
+- [ ] Check applicable UK frequency, output-power, antenna and duty-cycle conditions before any transmission.
+- [ ] Only after evidence is sufficient, implement the minimum target-specific protocol adapter.
+- [ ] Retain the original thermostat, boiler receiver and manufacturer safety controls; do not bypass safety circuitry.
 
-**Phase 6C — Gadget Home client and local/remote end-to-end acceptance:**
+**Phase 6C — Gadget Home client and local acceptance:**
 
-- [ ] Register the Gadget-facing Home/Smart Home app behind the existing Smart Home launcher tile (the tile is currently artwork-only, not a working registered application).
+- [ ] Register the Gadget-facing Home/Smart Home app behind the existing Smart Home launcher tile (currently artwork-only).
+- [ ] Create a least-privilege Gadget client identity and connect it through the secured Home API LAN boundary.
 - [ ] Expose the boiler capability and later home devices through the Home Portal's authenticated Home API.
-- [ ] Connect the Gadget to the Home API over the home LAN when at home.
-- [ ] Connect the Gadget to the same Home API through secure remote ingress when away from home; do not implement a separate remote-only command/state path.
-- [ ] Validate the away-from-home route using an available Wi-Fi uplink (for example, a phone hotspot) while cellular remains unimplemented.
+- [ ] Validate command/state flow from the household UI and Gadget against the same Pi-owned home state.
 - [ ] Distinguish command accepted, RF transmitted, protocol acknowledged and state confirmed/observed.
 - [ ] Do not report confirmed boiler state when the underlying one-way protocol cannot prove it.
-- [ ] Handle Home Portal restart, API timeout and LAN/WAN loss gracefully.
-- [ ] Validate control from the Home Portal touchscreen.
-- [ ] Validate local control from the ESP32 Gadget through the Pi.
-- [ ] Validate remote/away-from-home control through the secured path to the same Pi Home API.
-- [ ] Confirm both the touchscreen and Gadget display the same updated Pi-owned home state after a command or device-originated state change.
+- [ ] Handle Home Portal restart, API timeout and LAN loss gracefully.
 - [ ] Confirm the Home Portal remains useful when the Gadget is absent.
 - [ ] Confirm the Gadget's personal functions remain independent when the Pi is unavailable.
 
-**Acceptance criteria:** the running Pi is identified/configured and its touchscreen is validated; Home Portal services start reliably; the Pi owns one authoritative home-state/command model used by the household UI and Gadget; home-device observations reconcile into that model; registered home commands always route through the Pi; local Gadget access works over the LAN; away-from-home Gadget access reaches the same API through secure authenticated ingress (initially over Wi-Fi/hotspot unless cellular is added); the CC1101 and target heating protocol are verified before transmission; status reporting reflects what can actually be confirmed; and original heating safety arrangements remain intact.
+**Phase 6D — Secure remote access:**
+
+- [ ] Provide a secure authenticated remote ingress path to the same Home API.
+- [ ] Validate away-from-home access through a Wi-Fi uplink (for example, a phone hotspot); cellular remains unimplemented and deferred.
+- [ ] Confirm household state and command semantics remain the same for local and remote Gadget use.
+
+**Acceptance criteria:** the Home Portal platform and household touchscreen are deployed independently of the Gadget; the target heating protocol is established before transmission; the Pi owns one authoritative home-state/command model; registered home commands route through the Pi; state reporting reflects what can actually be confirmed; the Gadget accesses the same API through secured local and remote paths; and the original heating safety arrangements remain intact.
 
 ### Phase 7 — GNSS provider integration
 
-**Status: P3 PROVIDER, P4 SOURCE/METADATA POLICY, P5 TRACKING-DEMAND INTEGRATION AND FIRST MAPS CONSUMER MERGED (PR #82)**
+**Status: GNSS/TRACKING FOUNDATION AND MAPS MVP COMPLETE (PRs #77–#84 MERGED); OPTIONAL QUANTITATIVE TRACKING-POLICY PROFILING AND FUTURE NAVIGATION FEATURES REMAIN SEPARATE.**
 
 The selected receiver is the Whadda WPI430 using a u-blox NEO-7M. Hardware bring-up is complete on the Waveshare ESP32-S3 Touch LCD 2: 3V3 supply, common ground, receiver TXD to GPIO44 (ESP32 RX), receiver RXD to GPIO43 (ESP32 TX), 9600 baud, 8N1. The receiver has no separately wired power-enable pin, so the provider remains powered and continuously drains its UART stream outside deterministic demo mode. See [GNSS Hardware Validation](docs/GNSS_HARDWARE_VALIDATION.md).
 
-- [x] Acquire the selected WPI430 / NEO-7M module.
-- [x] Verify supply, UART wiring and NMEA output on the Waveshare ESP32-S3.
-- [x] Obtain and record a sustained outdoor autonomous 3D fix in the raw-NMEA capture; the final coordinate was user-verified within 2–4 metres of ground truth. A separate integrated-firmware outdoor test on 2026-12-17 reported 53.528735, -2.267590 within approximately 2–3 metres.
+- [x] Acquire the selected WPI430 / NEO-7M module and verify supply, UART wiring and NMEA output.
+- [x] Obtain a sustained outdoor autonomous 3D fix; raw-NMEA coordinate was user-verified within 2–4 metres. Integrated firmware test on 2026-12-17 reported 53.528735, -2.267590 within approximately 2–3 metres.
 - [x] Complete the platform-neutral NMEA parser and strict C++11 host tests (PR #77).
 - [x] Implement the bounded P2 one-shot request and tracking-session contract (PR #78).
-- [x] Add the bounded Serial1 stream adapter/provider and main-loop publication of coherent RMC/GGA fixes (merged PR #79; user-confirmed Verify/upload and both GNSS-first and Wi-Fi-first runtime acquisition orders).
-- [x] Add typed GGA/GSA snapshot metadata for fix quality/type, satellites used and DOP, preserving separate timestamps and never converting DOP to metre accuracy (current P4 branch).
-- [x] Add source-priority and freshness arbitration: GNSS 5 seconds, network sources one hour; stale GNSS permits Wi-Fi/IP fallback and GNSS reacquisition regains priority (current P4 branch).
-- [x] Connect GNSS tracking capability and P2 session demand to a separate interval/movement-filtered sample stream; keep UART draining and the shared latest-known snapshot continuous (merged PR #81).
-- [x] Run P5 strict C++11 host CI — all 17 workflow stages passed on the final review-fixed PR head ([run 50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268)).
-- [x] Implement Maps as the first tracking consumer and merge PR #82. The app explicitly calls `startTracking()` / `stopTracking()` and releases its token on suspension; its final 18-stage strict C++11 workflow passed in [run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601).
-- [x] Confirm the Maps Start control responds on the Waveshare device and live coordinates update during the in-car smoke test.
-- [ ] Optional extended physical regression: measure 1,000 ms / 5 m filtering and exercise stationary operation, Stop/final-session release, freshness loss/recovery and suspend/resume.
-- [x] Run P4 host CI — all 16 strict C++11 workflow stages passed on the latest PR #80 code head.
-- [x] Integrated outdoor P4 runtime check — GNSS selected and user-verified to approximately 2–3 m of ground truth; Google Wi-Fi candidate was rejected while GNSS remained fresh.
-- [ ] Run Arduino Verify and complete physical P4 fix-loss/stale fallback, 2D/3D transition and GNSS reacquisition regression.
+- [x] Add the bounded Serial1 stream adapter/provider and main-loop publication of coherent RMC/GGA fixes (PR #79); GNSS-first and Wi-Fi-first acquisition orders validated.
+- [x] Add typed GGA/GSA snapshot metadata for fix quality/type, satellites used and DOP, preserving separate timestamps and never converting DOP to metre accuracy.
+- [x] Add source-priority and freshness arbitration: GNSS 5 seconds, network sources one hour; stale GNSS permits Wi-Fi/IP fallback and fresh GNSS regains priority (PR #80).
+- [x] Exercise source handover on-device, including configured fallback / Google Wi-Fi / GNSS and network fallback after GNSS staleness.
+- [x] Connect GNSS tracking capability and P2 session demand to a separate interval/movement-filtered sample stream while keeping UART draining and the shared latest-known snapshot continuous (PR #81).
+- [x] Pass P5 strict C++11 host CI — all 17 workflow stages passed ([run 50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268)).
+- [x] Implement Maps as the first tracking consumer (PR #82); the app starts/stops sessions explicitly and releases its token on suspension. The 18-stage strict C++11 workflow passed ([run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601)).
+- [x] Add the MapTiler raster tile foundation and background worker (PR #83); the 18-stage strict C++11 workflow passed ([run 50291591922](https://github.com/mdrmx/esp32-gadget/actions/runs/50291591922)).
+- [x] Add the interactive tiled viewport, six-entry PSRAM LRU cache, pan, zoom 13–19, live follow, recenter and full-frame Wi-Fi-modal restoration (PR #84).
+- [x] Pass final PR #84 strict C++11 host CI ([run 50390541136](https://github.com/mdrmx/esp32-gadget/actions/runs/50390541136)).
+- [x] Confirm the user-reported Waveshare device regressions: Wi-Fi settings restoration, tile-boundary panning, zoom/tile/cache behaviour, outdoor follow/recenter and extended runtime without observed memory pressure, rendering artefacts or stalled tile requests.
+- [ ] Optional extended tracking-policy measurement: quantitatively instrument the 1,000 ms / 5 m publication thresholds, stationary operation, final-session release, freshness loss/recovery and suspend/resume. This is not an outstanding Maps MVP acceptance gate.
+- [ ] Optional follow-up: exercise GNSS 2D/3D/no-fix transitions under controlled conditions if those states need additional product-level evidence.
+
+Maps MVP scope is closed. MapTiler Cloud Free remains a non-commercial/prototyping provider choice requiring a user key and attribution. Production provider review, persistent offline storage, routing and geocoding remain future decisions, not part of this completed phase.
 
 ### Phase 8 — NFC reader/writer application
 
@@ -809,34 +813,23 @@ Additional RF devices, generic sub-GHz scanning, sensor networking, digital voic
 
 The A7670E Cat-1 / GNSS HAT has been discussed as a candidate, but cellular integration remains a separate future decision. Revisit modem purchase, regional band support, networking mode, TLS, power delivery and battery suitability when cellular is explicitly reprioritised.
 
-### Deferred — Maps / route-planning application
+### Maps MVP complete — future navigation extensions deferred
 
-**Status: FIRST APP SLICE MERGED IN PR #82 — PROVIDER-NEUTRAL LOCATION/TRACKING UI; BASEMAP NOT STARTED**
+**Status: MAPS MVP IMPLEMENTED, MERGED AND HARDWARE-VALIDATED (PRs #82–#84).**
 
-PR #81 merged the session-scoped GNSS tracking publisher and its 17-stage strict C++11 test suite. PR #82 merged the first provider-neutral Maps consumer at `315ceb5bea7fff7c98b7a31873aaeb162cb1b7c9`: it registers the existing `map` launcher tile, consumes the shared location snapshot and tracking publisher, and exposes explicit tracking start/stop with source, GNSS and freshness diagnostics. The 18-stage strict C++11 workflow passed in [run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601); the user confirms the physical Start control and in-car live-coordinate smoke test pass. At that merge, the screen stated the basemap was not configured. The follow-on raster-tile implementation is now on `phase7/07-raster-map-tile-foundation` and described in [Maps raster-tile MVP](docs/MAPS_RASTER_MVP.md).
+PR #82 introduced the provider-neutral Maps application as the first P5 tracking consumer. PR #83 added the first MapTiler raster tile. PR #84 completed the interactive tiled viewport and merged into main on 2026-12-19 at 8b300f4723359ba015fc1e049b9a952642c5f8b9.
 
-Tasks to investigate and implement:
+The delivered MVP includes:
+- Shared Location Service and tracking-publisher consumption; no app-owned GNSS UART, NMEA or network geolocation implementation.
+- MapTiler Cloud Streets raster XYZ PNG tiles at native 256 × 256 resolution.
+- 304 × 128 viewport, six-entry PSRAM LRU cache and low-priority single-flight HTTPS tile worker.
+- Touch drag-to-pan, zoom levels 13–19, live follow and recenter.
+- Region-limited redraw for map/tile updates and full Maps-frame restoration after Wi-Fi preferences closes.
+- Map attribution and user-owned local API-key handling; no key is committed.
 
-- Consume the shared Location Service.
-- Select an appropriate map tile / map data provider and follow its usage and attribution rules.
-- Implement a memory-conscious map renderer and viewport.
-- Add route retrieval through a suitable routing service.
-- Evaluate address/place search and route selection.
-- Draw route geometry and the user's location.
-- Present concise route distance, estimated time and turn instructions appropriate to the small screen.
-- Cache data responsibly and define behaviour when offline.
-- Reuse app launcher, connectivity, location, input, scroll and UI components.
+The final PR #84 strict C++11 workflow passed in [run 50390541136](https://github.com/mdrmx/esp32-gadget/actions/runs/50390541136). The user confirms that Wi-Fi overlay restoration, tile-boundary panning, zoom/tile/cache behaviour, outdoor follow/recenter and extended runtime all pass on the Waveshare device. No further Maps MVP device validation remains outstanding. See [Maps raster-tile MVP](docs/MAPS_RASTER_MVP.md).
 
-Potential routing and geocoding services discussed include OSRM or GraphHopper, and Nominatim or Photon. No provider is selected yet. Confirm service limits, licensing, costs, coverage and connectivity requirements before committing.
-
-**Acceptance criteria:**
-
-- Maps works through shared platform services, not its own Wi-Fi/modem implementation.
-- The user can view their position, search/select a destination and display a route.
-- Route and map rendering fit device memory and display constraints.
-- Location accuracy and freshness are represented honestly.
-- Network failure and unavailable map data have clear fallback behaviour.
-- Required map-data attribution and provider policies are respected.
+**Future scope deliberately not included:** persistent/offline regional maps, routing, route geometry, geocoding, address/place search and turn-by-turn guidance. Reassess provider terms before commercial/public distribution; the current MapTiler Cloud Free choice is for non-commercial prototyping and requires attribution and a user-owned key.
 
 ## 7. Validation and regression principles
 
@@ -908,17 +901,23 @@ Do not resolve these by guesswork simply to make progress. Record the evidence a
 
 ## 10. Handover instructions for future development sessions
 
-### Current handover — 2026-12-18 (PR #82 merged — first Maps application consumer)
+### Current handover — 2026-12-19 (PR #84 merged — Maps MVP complete)
 
-PR #81 is merged into `main` at `564b74cc7ea387b3ae802ff6383a2e2c6454fe59`. PR #82, [Add Maps app as the GNSS tracking consumer](https://github.com/mdrmx/esp32-gadget/pull/82), is merged into `main` at `315ceb5bea7fff7c98b7a31873aaeb162cb1b7c9`.
+The latest main commit is PR #84's merge commit 8b300f4723359ba015fc1e049b9a952642c5f8b9. The sequence of Maps work is:
 
-The first Maps consumer registers application ID `map`, reads the shared `LocationSnapshotStore` and read-only `LocationTrackingPublisher`, and does not access Serial1, NMEA parsing, Wi-Fi scanning or geolocation HTTP. It starts a Balanced tracking session only on START LIVE TRACKING (1,000 ms interval, 5 m minimum movement); STOP and app suspension release the token, and resume starts stopped. It displays selected location/source/freshness, provider-reported accuracy where supplied, separately time-bounded GGA/GSA status, live sample and freshness. At the PR #82 merge the basemap was explicitly marked not configured; the raster-tile follow-on is now tracked separately below.
+- PR #82 — [Add Maps app as the GNSS tracking consumer](https://github.com/mdrmx/esp32-gadget/pull/82), merge commit 315ceb5bea7fff7c98b7a31873aaeb162cb1b7c9.
+- PR #83 — [Add first raster tile basemap to Maps](https://github.com/mdrmx/esp32-gadget/pull/83), merge commit 0cc304594b95e2a698e645468369e8d24aaa7b11.
+- PR #84 — [Add interactive tiled Maps viewport and fix Wi-Fi overlay restoration](https://github.com/mdrmx/esp32-gadget/pull/84), merge commit 8b300f4723359ba015fc1e049b9a952642c5f8b9.
 
-The Maps host suite covers app identity/configuration, tap-vs-drag filtering, explicit session start/stop, first sample visibility, suspend/release/resume, provider-unavailable handling and freshness expiry. It explicitly asserts Balanced accuracy, a 1,000 ms update interval and a 5 m movement threshold after Start, and checks location-only and GNSS-only dirty-region selection. The display-comparison regressions use the renderer's exact text formats (`%.5f` coordinates, `%.0f` provider radius and `%.1f` PDOP), including signed-zero and halfway-rounding cases. All 18 strict C++11 workflow stages pass in [run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601).
+Maps is the third registered application after Weather and Remote Control. It uses platform-owned location and tracking services, MapTiler Streets raster XYZ tiles, a 304 × 128 viewport and a six-entry PSRAM LRU cache. It supports drag-to-pan, zoom 13–19, follow mode, recenter and the full-frame Wi-Fi preferences restoration path. Tile I/O remains on the low-priority single-flight worker; cache ownership, PNG decoding and display writes remain on the main loop.
 
-The user confirms the current physical Maps smoke validation passes: the Start Tracking control responds on-device, and the in-car test showed stable live coordinates following vehicle movement. No console output on Start is expected because the button handler does not emit Serial diagnostics; no drive log was captured.
+The PR #84 final head passed the strict C++11 host workflow ([run 50390541136](https://github.com/mdrmx/esp32-gadget/actions/runs/50390541136)). The user confirms the complete device regression: Wi-Fi preferences restoration; tile-boundary panning; zoom, tile loading and cache behaviour; outdoor follow/recenter; and extended runtime without observed memory pressure, rendering artefacts or stalled tile requests. Maps MVP validation is closed. Provider and scope boundaries are documented in [docs/MAPS_RASTER_MVP.md](docs/MAPS_RASTER_MVP.md).
 
-**Status:** PR #82 validation is complete. Additional measured cadence/5 m threshold, stationary, stop/release, suspend/resume and stale/reacquisition scenarios may be added as an extended device regression. The single-tile raster MVP is now implemented on `phase7/07-raster-map-tile-foundation`; its host suite passes, while firmware build/device validation remain outstanding. See `docs/MAPS_RASTER_MVP.md` for provider, key and test details. Pan/zoom, persistent offline storage, routing and geocoding remain deferred.
+**The next major Gadget/home-system workstream is Phase 6B, not further Maps development.** The separate [Home Portal project](https://github.com/mdrmx/home-portal) has its Node/Express/SQLite service, persistent state/command/event model, authenticated API and household kiosk deployed on the Raspberry Pi. Its API currently remains loopback-bound at 127.0.0.1:8787. Target-specific CC1101 receive investigation is in progress at approximately 433.920 MHz OOK; 11 direction-labelled captures produce provisional A/B words, but frame boundaries, bit order, checksum and semantics are not established. The next agreed experiment is a continuous labelled DAY/NIGHT capture. Do not transmit guessed frames.
+
+After the boiler protocol is established, implement the minimum Pi-side device adapter, then the secured LAN access boundary and the Gadget Home/Smart Home client. Secure remote access must reach the same Home API; cellular remains deferred. NFC exact-model confirmation and the integrated IR transceiver upgrade remain separate hardware-dependent decisions.
+
+Phase 1 also remains open for broader module-boundary cleanup and a comparison against the Phase 0 memory baseline. Phase 2 and 3 are complete, with TLS verification, provider-failure injection and fuller runtime memory profiling retained as follow-ups. Keep new work reviewable and branch/PR-based; directly commit to main only for explicitly requested documentation-only maintenance.
 
 ### Historical handover — 2026-12-18 (PR #81 merged; Maps application was next)
 
@@ -1147,16 +1146,16 @@ When resuming work after a context reset:
 
 | Phase | Description | Status |
 |---|---|---|
-| 0 | Codebase audit and baseline | Complete — source/runtime/build audits, hardware baselines, regression checklist, module plan and Arduino `src/` compile spike recorded; follow-up fault-path tests carried forward |
-| 1 | Project structure and shared foundations | In progress — PRs #27–#51 plus the Remote Control ownership boundary PR #76 are merged; broad logical-module cleanup and the Phase 0 memory comparison remain follow-ups |
-| 2 | Wi-Fi management and shared connectivity | Complete — PRs #52–#58 merged; provider-failure injection, TLS verification and runtime memory profiling remain separate follow-ups |
-| 3 | Reusable UI and interaction components | Complete — PRs #59–#61 merged; scroll-state, range calculation and selector renderer are in the main baseline |
-| 4 | Application Manager and shared platform services | Core lifecycle, launcher, P1 location service, Weather/Remote ownership, Remote preset workflow and final Remote app-domain boundary merged through PR #76; later tracking and Maps work remain hardware/data dependent |
-| 5 | IR Remote MVP completion | Complete — PR #75 merged at `07a8730`; host CI, Arduino build/upload and all nine physical acceptance checks passed |
-| 6 | Raspberry Pi Home Portal and CC1101 boiler gateway | Next major workstream — Pi 3B+, official touchscreen and CC1101 already owned; confirm OS imaging and first-boot state |
-| 7 | GNSS provider integration | P3 provider and P4 source policy merged through PRs #79–#80; P5 demand-filtered tracking stream implemented on feature branch, all 17 host stages passed, device validation pending |
-| 8 | NFC reader/writer application | Deferred — Seeed Grove PN532 is the current purchase candidate |
-| 9 | Integrated IR transceiver hardware upgrade | Deferred — Adafruit ADA5990 is the current purchase candidate |
+| 0 | Codebase audit and baseline | Complete — source/runtime/build audits, hardware baselines, regression checklist and Arduino src/ compile spike recorded; selected fault-path and memory follow-ups remain |
+| 1 | Project structure and shared foundations | In progress — shared foundations and PRs #27–#51 plus Remote Control ownership boundary PR #76 are merged; broader logical-module cleanup and Phase 0 memory comparison remain |
+| 2 | Wi-Fi management and shared connectivity | Complete — PRs #52–#58 merged; TLS verification, provider-failure injection and integrated runtime profiling remain discrete follow-ups |
+| 3 | Reusable UI and interaction components | Complete — PRs #59–#61 merged |
+| 4 | Application Manager and shared platform services | Core platform/app lifecycle, launcher, Weather/Remote ownership, shared location and three registered apps (Weather, Remote Control, Maps) are merged |
+| 5 | IR Remote MVP completion | Complete — PR #75 merged; strict C++11 CI, Arduino build/upload and nine physical acceptance checks passed |
+| 6 | Raspberry Pi Home Portal and CC1101 boiler gateway | In progress — Home Portal API/state/command/event foundation and household kiosk deployed on Pi; CC1101 receive investigation active; target protocol, device adapter, Gadget client and secure network access remain |
+| 7 | GNSS provider, tracking and Maps MVP | Complete — PRs #77–#84 merged; user confirms all Maps MVP hardware validation passes. Quantitative tracking-policy profiling and navigation extensions are optional/deferred |
+| 8 | NFC reader/writer application | Deferred — exact received module model/revision must be confirmed before selecting interface/library |
+| 9 | Integrated IR transceiver hardware upgrade | Deferred — Adafruit ADA5990 remains a candidate upgrade to the completed NEC MVP |
 
 The roadmap document itself is a planning and handover artefact. Its creation does not count as completion of Phase 0.
 
@@ -1554,3 +1553,6 @@ This closes hardware bring-up, not software integration. The platform-neutral NM
 
 
 - **2026-12-18 — Version 5.81:** Implemented the first raster Maps slice on `phase7/07-raster-map-tile-foundation`: WGS84-to-XYZ coordinate conversion, one bounded PSRAM PNG tile, a background MapTiler Cloud request worker, existing PNGdec/display rendering, map dirty-region updates and strict C++11 host regressions. MapTiler Cloud Free is recorded as a non-commercial/prototyping provider choice requiring the user's own API key and MapTiler/OpenStreetMap attribution; it is not a production-provider decision. The 18-stage strict C++11 host workflow passes on branch head `e5b232afd6f3c7ace108562b887b5a2530bb10c0` ([run 50291591922](https://github.com/mdrmx/esp32-gadget/actions/runs/50291591922)). Firmware compilation and physical Waveshare tile validation remain outstanding. Pan/zoom, persistent offline maps, routing and geocoding remain deferred. No merge to `main` was performed.
+
+
+- **2026-12-19 — Version 5.82:** Reconciled the documentation after PRs #82–#84 merged. Recorded PR #84 merge commit 8b300f4723359ba015fc1e049b9a952642c5f8b9, final strict C++11 workflow pass ([run 50390541136](https://github.com/mdrmx/esp32-gadget/actions/runs/50390541136)) and user-confirmed device acceptance for Wi-Fi settings restoration, tile-boundary panning, zoom/tile/cache behaviour, outdoor follow/recenter and extended runtime. Updated the Maps MVP, Phase 4 application/location records, GNSS validation record, README and current handover; Maps MVP is now marked complete while offline maps, routing/geocoding and provider production review remain deferred. Reconciled Phase 6 to the deployed Home Portal foundation/kiosk and current CC1101 receive investigation, while keeping the boiler protocol, Gadget Home client and secure LAN/remote path outstanding. This is a documentation-only update; no firmware, source, test or script files are changed.

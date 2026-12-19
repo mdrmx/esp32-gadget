@@ -1,5 +1,7 @@
 # GNSS hardware validation — Whadda WPI430 / u-blox NEO-7M
 
+> **Current status (2026-12-19):** The GNSS provider, source arbitration and tracking publisher are merged. Maps is now a functional raster-map application, not only a tracking diagnostic screen. PRs #82–#84 are merged and the user confirms the Wi-Fi overlay, tile navigation/cache, outdoor follow/recenter and extended-runtime device checks pass. This supersedes earlier entries below that describe Maps as having no basemap or only an initial tracking smoke test; those entries remain historical records of the state at the time.
+
 **Status (updated 2026-12-18):** WPI430 hardware bring-up and P1–P5 GNSS software integration are complete through merged PRs #77–#81. The integrated outdoor source-arbitration test produced a user-verified position within about 2–3 m of ground truth and exercised fallback → Google Wi-Fi → GNSS → Google Wi-Fi after GNSS became stale. PR #82 has merged the first Maps tracking consumer into `main` at `315ceb5bea7fff7c98b7a31873aaeb162cb1b7c9`. Its latest 18-stage strict C++11 workflow passed ([run 50282742601](https://github.com/mdrmx/esp32-gadget/actions/runs/50282742601)). The user confirms the current Maps physical smoke validation passes: the Start Tracking control responds on the Waveshare device, and the in-car test showed stable live coordinates following vehicle movement. No laptop/Serial Monitor log was captured during the drive. The absence of console output when pressing Start is expected: the Maps button handler does not currently emit Serial diagnostics. The merged Maps application's initial physical smoke-test acceptance is complete; detailed cadence/threshold measurement and extended stop, suspend/resume and loss/reacquisition testing remain possible follow-up regression work, not blockers for this PR.
 **Validated:** 2026-12-16 to 2026-12-18  
 **Target:** Waveshare ESP32-S3 Touch LCD 2  
@@ -174,3 +176,20 @@ This is accepted as a successful physical smoke test of the current Maps PR scop
 **Console output:** no Serial Monitor message is expected when pressing Start. The Maps input handler calls the tracking demand manager and updates the UI, but does not currently emit a diagnostic Serial line. The absence of console output is not evidence that the button failed.
 
 **Evidence limitation:** the laptop was not connected during the drive, so no Serial Monitor or diagnostic log was captured. The observation does not independently measure the exact 1,000 ms sample interval, 5 m movement threshold, positional error or first-sample latency. The user confirms the current physical smoke-test acceptance passes; detailed stationary, stop/release, suspend/resume and GNSS loss/reacquisition scenarios can be added as an extended regression later, but are not blockers for PR #82.
+
+
+## 13. Maps raster MVP — hardware validation complete (2026-12-19)
+
+The Maps consumer introduced in PR #82 has been extended by PR #83 (raster tile foundation) and PR #84 (interactive tiled viewport). All three PRs are merged into main. The Maps application now displays MapTiler Streets raster tiles, supports panning across tile boundaries, zoom levels 13–19, live follow and recentering, and retains the shared GNSS tracking/location ownership boundaries.
+
+The user confirms the following Waveshare ESP32-S3 Touch LCD 2 checks pass:
+
+- Opening and closing Wi-Fi settings restores the complete Maps frame; no stale settings UI remains over the tracking control.
+- Panning across tile boundaries loads the needed tiles.
+- Zoom changes, tile fetching and cache behaviour work correctly.
+- Follow mode and recentering work during an outdoor walk.
+- Extended map runtime shows no observed memory pressure, rendering artefacts or stalled tile requests.
+
+The final PR #84 strict C++11 host workflow also passed in [run 50390541136](https://github.com/mdrmx/esp32-gadget/actions/runs/50390541136).
+
+This closes Maps MVP hardware acceptance. The tests are practical on-device checks rather than a numeric heap/largest-block/PSRAM profile; detailed quantitative memory profiling remains a wider platform follow-up. Routing, geocoding, offline tile storage and production map-provider selection are not part of this MVP.
