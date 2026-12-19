@@ -302,9 +302,4 @@ Broader RF exploration — additional devices, sensor networking, generic sub-GH
 This sequencing does not make the Pi the authority over the Gadget's personal domain. It makes the Pi the authority for registered home devices and shared home state.
 
 
-1. Build the Raspberry Pi Home Portal and integrate the CC1101 boiler gateway as its first real device integration. The ESP32 Remote Control application-ownership boundary is complete; Phase 1 remains in progress for broader module-structure and memory follow-ups.
-2. Close the remaining P4 and P5 GNSS device validation using the integrated WPI430 provider and tracking sample stream. Confirm the received NFC module's exact model/revision before selecting its implementation. Keep the integrated IR upgrade as a separate hardware decision.
-3. Resume Maps only after GNSS integration and map-data decisions.
-4. Keep cellular and broader RF / audio expansion as separate future decisions.
-
-This order does not start a generic RF test phase ahead of the boiler integration. The first radio work is specifically scoped to the existing boiler/thermostat system and is part of the Home Portal workstream.
+The preceding implementation order supersedes the older handover list below. Maps is now complete through PRs #82–#84 and has passed all user-confirmed hardware checks. The current next work is the Phase 6 CC1101 receive investigation, followed by safe protocol implementation, the secured Home API LAN boundary and the Gadget Home client. This remains a target-specific boiler investigation, not a generic RF test phase.

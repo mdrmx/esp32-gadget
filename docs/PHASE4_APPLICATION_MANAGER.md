@@ -304,16 +304,8 @@ All UI roles use those four supplied colours; generic cards and panels use the p
 **2026-12-01 — Incremental Remote Control feedback redraw:** The user confirmed the transmit-only fix restores all touch input and that all 15 on-screen commands successfully control the TV. They reported that each button press still repaints the entire screen. The cause was confirmed in the callback path: `RemoteControlApp::handleTap()` called the same full redraw used on app entry, and `drawRemoteControlScreen()` began with `fillScreen(BG)`. The callback now distinguishes full redraw from state update. Initial entry/explicit refresh retains the complete render; ordinary taps and highlight expiry update only the affected button cells. The shared header and unrelated buttons are untouched, and the sent-command footer has since been removed. The user subsequently confirmed the incremental redraw issue is resolved on hardware. Version 5.42 records the next refinement: a 120 ms post-release highlight and no footer/status line.
 
 
-## Updated implementation sequence — 2026-12-02
+## Historical implementation sequence — 2026-12-02 (superseded 2026-12-19)
 
-1. **Build the authoritative Raspberry Pi Home Portal.** Implement the shared home-state/command services and family touchscreen first, then integrate the CC1101 boiler/thermostat capability. The Pi is running; record OS/version and validate touch input.
-2. **Implement the Gadget Home/Smart Home client and secure remote access.** The Gadget must use the same Home API on the LAN and over authenticated remote ingress; initially away-from-home operation needs a Wi-Fi uplink such as a phone hotspot because cellular remains deferred.
-3. Choose the Maps basemap/data-rendering strategy before implementing tiles or routing. Keep P4 GNSS fix-loss/stale-fallback/reacquisition regression as a separate device-validation task. Confirm the received NFC module model/revision before NFC work; keep the integrated IR upgrade separate.
+This section previously recorded the immediate implementation plan following the Remote Control ownership work. It is retained as a dated record, not as the current task list. The Pi Home Portal foundation and household kiosk are now deployed; its CC1101 boiler protocol investigation remains active. The Maps raster/viewport MVP is also complete and hardware-validated through PRs #82–#84.
 
-
-
-1. **Build the Raspberry Pi Home Portal and boiler gateway.** The final Remote Control application-ownership boundary is complete and merged in PR #76. Use the already-owned Pi 3B+, attached official touchscreen and CC1101. Confirm current OS imaging / first-boot state. The Home Portal is the household-facing home gateway; the ESP32 Gadget remains the user's portable personal skeleton key and is not governed by the Pi. Boiler control is the first device integration, not a generic RF-scanner phase.
-2. **Continue hardware-dependent gadget work as purchases arrive:** NFC (Seeed Grove PN532) and integrated IR upgrade (Adafruit ADA5990). The WPI430 GNSS receiver has been purchased, integrated and outdoor-validated.
-3. **Choose Maps basemap/routing/geocoding providers separately.** Cellular, broader RF experimentation and audio/multimedia remain deferred.
-
-The exact architecture and Home Portal / CC1101 acceptance checklist are in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md) and the canonical [Platform Refactor Roadmap](../PLATFORM_REFACTOR_ROADMAP.md). The Pi OS image, target thermostat/receiver model, CC1101 breakout variant and RF frequency/protocol must be recorded during bring-up; do not assume 433 MHz or enable transmission before those are verified.
+Use the [canonical Platform Refactor Roadmap](../PLATFORM_REFACTOR_ROADMAP.md) and [Personal Gadget / Home Portal architecture](PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md) for the current priorities and acceptance criteria.
