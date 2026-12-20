@@ -213,7 +213,7 @@ The first real home-device integration remains the existing thermostat / boiler 
 - Official DSI touchscreen at 800 × 480; display and touch input are verified.
 - Home Portal runs as the home-portal systemd service. The Chromium household kiosk launches through Labwc autostart.
 - Production Home Portal API listener: 127.0.0.1:8787. It has not been opened to the LAN or public internet.
-- CC1101 radio module attached to the Pi for receive-side investigation.
+- CC1101 radio module was attached to the Pi and used for the initial receive-side investigation. Phase 6 is currently paused; no further capture/protocol work or transmission is authorised unless the user explicitly reopens it.
 
 See the separate [Home Portal repository](https://github.com/mdrmx/home-portal) and its [Home Portal Roadmap](https://github.com/mdrmx/home-portal/blob/main/docs/HOME_PORTAL_ROADMAP.md) for detailed service, kiosk and RF investigation records.
 
