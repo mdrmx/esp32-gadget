@@ -1,0 +1,237 @@
+# Device UX and Power Management — agreed next stage
+
+**Status:** Agreed next implementation stage; design documented, not implemented.  
+**Agreed:** 2026-12-20  
+**Hardware baseline:** Waveshare ESP32-S3 Touch LCD 2, current prototype (V1).  
+**Firmware baseline:** Maps MVP merged and hardware-validated through PRs #82–#84.
+
+This is an intervening platform/UX stage before the next hardware-focused feature work. It does not reopen the paused Home Portal/boiler work, activate NFC, or change the current prototype hardware.
+
+## 1. Goals and scope
+
+Improve the Gadget's everyday usability and battery experience across all applications:
+
+1. Manual display brightness, inactivity blackout and tap-to-wake.
+2. Automatic brightness using the user's photoresistor, with manual/automatic modes.
+3. A launcher-accessible Settings application for display, typography and network settings.
+4. Consistent global font-size preferences.
+5. A shared battery monitor and compact battery/charging indicator in the top header.
+
+Deliver this incrementally. Keep the current Waveshare board and all existing working applications as the regression baseline.
+
+## 2. Verified baseline and hardware constraints
+
+### Current device and power path
+
+- The current board is the Waveshare ESP32-S3 Touch LCD 2: ESP32-S3R8, 2-inch 240 × 320 ST7789 display, CST816D capacitive touch, 8MB PSRAM and 16MB flash.
+- The user reports a 2,000mAh single-cell battery connected directly to the board's 3.7V MX1.25 battery connector.
+- The Adafruit PowerBoost 1000C is no longer part of the prototype power path. Do not use the earlier PowerBoost/5V arrangement as a current assumption.
+- Waveshare documents onboard lithium-battery charging/power circuitry. The official V1 schematic shows an ETA6098 charger and a battery-voltage sensing divider labelled `BAT_ADC`. The V2 schematic also shows battery-status/charge-detection circuitry. The exact board revision and MCU GPIO mapping must be confirmed against the physical board before the firmware uses any of these signals.
+- Do not add an external battery divider until the existing onboard sensing circuit, signal routing and scaling have been checked. Calibrate measurements against a multimeter.
+
+References: [Waveshare ESP32-S3-Touch-LCD-2 documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2), [V1 schematic](https://files.waveshare.com/wiki/ESP32-S3-LCD-2/ESP32-S3-Touch-LCD-2-SchDoc.pdf), [V2 schematic](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-2/ESP32-S3-Touch-LCD-2_V2.pdf).
+
+### Current firmware observations
+
+- `src/hardware/DisplayManager.h` owns the physical display and currently defines `LCD_BL = 1`. During initialisation it configures the pin as an output and drives it HIGH. It does not currently expose brightness/PWM control or an inactivity policy.
+- `src/ui/HeaderRenderer.h` draws the app title, clock and Wi-Fi indicator. Its Wi-Fi indicator has a reserved visual region and an expanded touch target; the new battery display must preserve the Wi-Fi hit target and avoid making the battery icon interactive.
+- `src/ui/TextRenderer.h` accepts per-call text sizes, but application renderers also contain fixed sizes and geometry. A global font setting therefore needs a coordinated renderer/layout update, not only one change to `TextRenderer`.
+- The platform already owns Wi-Fi preferences and connection management. Settings must reuse that existing path rather than create a second network manager.
+- `ApplicationManager` currently has a fixed capacity of four registered applications. Weather, Remote Control and Maps are registered; Settings would be the fourth. The agreed design is to increase the bounded capacity to eight to leave room for future applications without dynamic allocation.
+- The launcher currently has a fixed six-item visual catalogue. Settings adds another entry; the catalogue geometry/navigation must be revised and tested on the 320 × 240 panel.
+
+Known external pin uses relevant to the audit include IR receiver GPIO6, IR transmitter GPIO18, GNSS Serial1 RX GPIO44 and TX GPIO43. The current firmware's backlight pin is GPIO1. The battery-sense mapping and a free ADC1 input for the photoresistor are not yet confirmed. Do not assume a pin based on another Waveshare board or board revision.
+
+## 3. Display power management
+
+### Ownership
+
+Keep low-level backlight control in the display/hardware boundary. Add a small platform-owned power-policy/controller boundary that consumes settings, touch activity and time. Applications must not manage the backlight themselves.
+
+### Required behaviour
+
+- Expose a bounded manual brightness setting through a PWM-capable backlight control path.
+- Keep the last non-zero brightness so it can be restored after blackout.
+- Track the last meaningful user interaction and apply a configurable inactivity timeout.
+- On timeout, turn the backlight off without deep-sleeping the ESP32 or powering down touch.
+- Keep platform services and foreground application updates running while the backlight is off. GNSS acquisition, connectivity, clock and other existing platform work must not be suspended by this feature.
+- The first touch after blackout wakes the display and restores the remembered brightness. Consume the wake touch/gesture so it cannot also activate an underlying app control.
+- Prevent repeated wake events while the screen is already awake from resetting unrelated input state.
+
+Initial implementation should be limited to backlight blackout, not ESP32 deep sleep, display reset or full peripheral power-down. This keeps wake deterministic and protects current Maps/Weather/network behaviour.
+
+### Acceptance
+
+- Brightness changes predictably across its supported range, including low settings without visible flicker.
+- The configured timeout is honoured using rollover-safe elapsed-time arithmetic.
+- Wake restores the previous brightness.
+- The wake touch is consumed and does not press a control underneath it.
+- The clock, connectivity, GNSS and foreground app continue operating during blackout.
+- Existing touch gestures, launcher navigation and Wi-Fi modal restoration remain correct.
+
+## 4. Adaptive brightness and photoresistor
+
+The user has a photoresistor available for testing. The sensor has not yet been integrated and its divider/pin assignment is deliberately open.
+
+### Hardware audit
+
+- Select an unused ADC1-capable GPIO after checking the board schematic, external headers and all active peripherals.
+- Build a suitable voltage divider for the photoresistor. Keep the ESP32 ADC input within its permitted range; never expose it to battery voltage or a 5V signal.
+- Record the resistor value, wiring, board revision, ADC attenuation/range and sensor placement.
+- Prefer ADC1 where practical because Wi-Fi concurrency can complicate ADC2 use on ESP32-family devices.
+
+### Policy
+
+- Sample at a modest rate; do not read the ADC continuously in the hot display/touch loop.
+- Filter readings to reduce noise and short-lived shadows/reflections.
+- Map calibrated sensor values to a bounded brightness range. The mapping should not assume a linear lux response from a bare photoresistor.
+- Use hysteresis and gradual brightness transitions to avoid flicker or continual oscillation around thresholds.
+- Provide Manual and Automatic modes. In Automatic mode, configurable minimum/maximum brightness limits should constrain the mapped result.
+- Provide a diagnostic view or calibration readout showing raw and filtered ADC values to make sensor placement and divider tuning practical.
+
+### Acceptance
+
+Test in darkness, normal indoor light, bright indoor light and outdoors. Confirm stable response, sensible minimum/maximum output and no distracting brightness hunting. Re-check with the sensor installed in its intended enclosure position.
+
+## 5. Settings application
+
+### Application and launcher
+
+- Add a registered application with stable ID `settings`, using the existing `Application` lifecycle and `ApplicationManager`.
+- Increase `ApplicationManager::MaxApplications` from four to eight while preserving its fixed-capacity, no-dynamic-allocation design. Add host coverage for registration capacity, duplicate IDs and launcher selection.
+- Add Settings to the launcher catalogue. The visual catalogue must accommodate the existing six entries plus Settings and retain a spare position for a future app. Choose the final compact grid/scroll arrangement after checking it on the physical 320 × 240 display; do not reduce touch targets below usable sizes merely to fit the existing two-row geometry.
+- Settings must retain its selected page/scroll position when suspended and resumed.
+
+### Pages
+
+**Display**
+- Manual/automatic brightness mode.
+- Manual brightness level.
+- Automatic brightness minimum and maximum.
+- Screen inactivity timeout / blackout enable.
+- A clear indication of current mode and live brightness.
+
+**Text**
+- Small, Standard and Large global text preferences.
+- Standard is the default and must preserve the current baseline appearance.
+
+**Network**
+- Reuse the existing platform-owned Wi-Fi preferences interface and `ConnectivityManager`.
+- Do not create a second profile store, scanner, connection state machine or credential path.
+- Closing the Wi-Fi interface from Settings must restore Settings, not the launcher or the previously foregrounded application.
+- Preserve existing saved-profile, scan, connection and failure-recovery behaviour.
+
+### Persistent settings
+
+Add a small platform-neutral device-settings model and a Preferences/NVS adapter in a dedicated namespace. Use a bounded, versioned record with integrity validation and fail-safe handling, following the existing storage patterns.
+
+Persist only device-wide settings here: display policy, brightness bounds, inactivity timeout and typography scale. Do not duplicate Wi-Fi credentials, Remote presets or other domain-specific stores. A corrupt/unsupported record must not silently overwrite previously stored values; define safe defaults and a recoverable reset path.
+
+### Acceptance
+
+- Settings is selectable from the launcher and survives normal app suspend/resume.
+- Settings values persist across restart and are validated on load.
+- Network opens the existing Wi-Fi preferences flow and returns to Settings.
+- Launcher entries remain correctly registered/selectable, including unimplemented placeholder tiles remaining non-selectable.
+- Existing Weather, Remote, Maps and Wi-Fi behaviour remains unchanged with default settings.
+
+## 6. Shared typography
+
+Introduce a small shared typography configuration with three named scales: Small, Standard and Large. It should map semantic text roles (for example title, body, secondary label and prominent value) to the existing renderer sizes.
+
+Do not simply multiply every `setTextSize()` call by a global factor. Several renderers have hand-positioned text, fixed row/card dimensions, text clipping and touch geometry. The work must:
+
+- Identify and replace hard-coded text-size choices in shared UI and application renderers with role-based values.
+- Keep application renderers responsible for their own geometry and content density.
+- Adapt card/list/control layouts where the selected size requires it.
+- Preserve current appearance at Standard.
+- Keep touch targets and essential status information legible at all sizes.
+
+The first implementation should cover shared header, launcher, Settings and common UI, then Weather, Remote, Maps and Wi-Fi preferences. Add renderer tests for measurements, clipping, alignment and bounds; run visual regressions at all three sizes.
+
+## 7. Battery monitor and header indicator
+
+### Hardware approach
+
+Start with the onboard `BAT_ADC` voltage-sense network shown in the Waveshare ESP32-S3 Touch LCD 2 schematic. First identify the user's exact board revision, trace the `BAT_ADC` net to its ESP32-S3 GPIO, confirm the divider ratio and determine whether the relevant status/charge-detect signals are available to firmware on that revision.
+
+Do not guess the ADC pin, copy pin assignments from another Waveshare product, or introduce an external divider before this audit. Check for contention with the existing IR/GNSS/backlight pin assignments and any exposed accessory wiring.
+
+### First firmware capability
+
+- Add a platform-owned battery snapshot/service. It should expose validity, measured cell voltage, estimated state of charge and charging state where the board provides a verified signal.
+- Sample at a bounded cadence and smooth readings. Record/handle the effect of load and charging state.
+- Calibrate voltage scaling against a multimeter and verify the measured range across USB charging, battery-only use and different operating loads.
+- Render a compact battery glyph and percentage in the shared top header. Preserve the existing clock and Wi-Fi status/hit target.
+- Show an explicit unknown/unavailable state rather than inventing a percentage when the measurement is invalid.
+
+A voltage-derived percentage is an estimate, not a fuel-gauge reading. Cell chemistry, load, temperature and voltage recovery affect the mapping. Calibrate a sensible state-of-charge curve for the actual cell and describe it as approximate.
+
+### Runtime remaining
+
+Do not report hours/minutes remaining from voltage alone. A defensible time-to-empty estimate needs measured current/energy consumption and a representative discharge/runtime profile across screen brightness, Wi-Fi, GNSS and application activity. Current measurement or a characterised power model can be considered later; it is not a prerequisite for the first percentage/charging indicator.
+
+### Acceptance
+
+- Compare ADC-derived battery voltage with a multimeter at several charge levels.
+- Check battery-only, USB-connected/charging and fully charged behaviour.
+- Test at different brightness levels and with Wi-Fi/GNSS activity.
+- Confirm charging status only when the hardware signal has been traced and validated.
+- Check header fit, title truncation, clock placement, Wi-Fi indicator and touch hit-target preservation.
+- Verify that battery sampling does not produce visible flicker, touch latency or unnecessary redraws.
+
+## 8. Prioritised delivery sequence
+
+| Order | Slice | Main deliverable | Key validation |
+|---:|---|---|---|
+| 0 | Hardware/interface audit | Confirm board revision, backlight PWM path, `BAT_ADC` mapping/status signals, photoresistor divider and available GPIOs | Schematic-to-board check, pin-conflict review, safe electrical limits |
+| 1 | Display power controller | Manual PWM brightness, timeout blackout, tap-to-wake | Physical brightness/wake/gesture tests; platform services remain active |
+| 2 | Ambient brightness | Photoresistor sampling, calibration, filtering, hysteresis and auto/manual policy | Dark/indoor/outdoor sensor tests |
+| 3 | Settings foundation and app | Persistent device settings, Settings registration, launcher entry and existing Wi-Fi preferences reuse | Host tests, restart persistence, app/modal lifecycle and physical launcher regression |
+| 4 | Shared typography | Small/Standard/Large role-based text sizing and layout adjustments | Renderer host tests and full visual regression at every scale |
+| 5 | Battery monitor/header | Onboard battery ADC integration, charge status if validated, percentage/icon | Meter comparison, load tests, charging tests and header regression |
+
+Keep each slice reviewable and independently testable. Use strict C++11 host tests for platform-neutral policy/storage/rendering components, then Arduino Verify/upload and physical-device acceptance.
+
+## 9. Whole-device regression requirements
+
+After relevant changes, validate:
+
+- Weather current conditions, hourly list/graph, scroll/gesture behaviour and refresh.
+- Remote Control commands, preset editor and NEC learning.
+- Maps pan/zoom, tile loading/cache, follow/recenter and live location.
+- Launcher opening/selection and return/resume behaviour.
+- Wi-Fi saved profiles, scanning, password entry, connection/recovery and overlay restoration.
+- Settings page navigation, suspend/resume and persisted values.
+- Display awake/blackout/wake transitions during each application and while Wi-Fi preferences is open.
+- Font scale in every application, shared header, launcher and modal.
+- Battery indicator under battery-only, charging and different runtime loads.
+- Memory/PSRAM, main-loop responsiveness and long-run stability.
+
+## 10. Explicit non-goals and sequencing
+
+- No replacement of the current ESP32-S3 Touch LCD 2 hardware for this stage.
+- No PowerBoost 1000C in the current power architecture.
+- No deep sleep or full ESP32/peripheral power-down in the first blackout implementation.
+- No new battery/fuel-gauge hardware unless the onboard sensing path proves unusable.
+- No unverified pin assignments or ADC voltage exposure.
+- No claim of remaining runtime in hours/minutes until the power profile is measured.
+- No NFC, boiler/Home Portal, generic RF or LoRa companion implementation as part of this stage.
+- Phase 6 remains paused unless the user explicitly reopens it. NFC and other hardware additions remain deferred until this UX stage is complete and a subsequent workstream is agreed.
+
+## 11. References and source-of-truth files
+
+- [Waveshare ESP32-S3-Touch-LCD-2 product documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2)
+- [Waveshare ESP32-S3-Touch-LCD-2 V1 schematic](https://files.waveshare.com/wiki/ESP32-S3-LCD-2/ESP32-S3-Touch-LCD-2-SchDoc.pdf)
+- [Waveshare ESP32-S3-Touch-LCD-2 V2 schematic](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-2/ESP32-S3-Touch-LCD-2_V2.pdf)
+- `src/hardware/DisplayManager.h`
+- `src/ui/HeaderRenderer.h`
+- `src/ui/TextRenderer.h`
+- `src/apps/ApplicationManager.h`
+- `src/apps/ApplicationLauncherController.h`
+- `src/ui/ApplicationLauncherRenderer.h`
+- `src/ui/WiFiSettingsRenderer.h`
+- `src/services/PreferencesWiFiProfileStorage.h`
+- `src/services/PreferencesRemotePresetStorage.h`
+
+The manufacturer documents and schematic are hardware references; the user's actual board revision and the firmware's currently assigned pins must be checked before implementation.
