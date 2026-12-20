@@ -347,3 +347,9 @@ This change targets the ESP32 core's `NetworkClient` / `NetworkClientSecure` TCP
 The PR #57 section above records the Google Wi-Fi scanner as a Phase 2 capability and correctly describes its internal network fallback order: Google Wi-Fi → IP geolocation → configured coordinates. That remains the order within the network lookup worker. It is no longer the complete platform-wide source hierarchy: the WPI430 / NEO-7M Serial1 provider is integrated (PR #79), and PR #80 gives a fresh GNSS fix higher priority than Google Wi-Fi, IP geolocation and configured fallback.
 
 The network lookup may still complete after GNSS has published a fix. Its candidate can be rejected by platform arbitration, and a reverse-geocoded place name is accepted only if it still belongs to the exact selected fix. See [Phase 4 Location Coordination](PHASE4_LOCATION_COORDINATION.md) and [GNSS Hardware Validation](GNSS_HARDWARE_VALIDATION.md).
+
+## Future companion voice transport boundary — deferred Phase 10
+
+The proposed [Companion Voice Transport Architecture](COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md) is separate from this completed Phase 2 Wi-Fi connectivity work. The existing Gadget `ConnectivityManager` owns the current device's network-interface lifecycle and Wi-Fi association boundary; it is not a future multi-bearer voice-session selector.
+
+The deferred companion proposal keeps LoRa as the permanent transport for text, location, SOS and device data, while voice may select among BLE-discovered/local Wi-Fi, cellular IP PTT and an independently assessed direct-radio bearer. A future `VoiceTransportManager` and bearer adapters would need their own explicit design. Do not extend Phase 2 or modify the existing ConnectivityManager for this concept before Phase 10 is explicitly activated and the boundaries are reviewed.
