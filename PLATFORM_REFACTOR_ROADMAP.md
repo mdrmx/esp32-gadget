@@ -1,7 +1,7 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.85
+**Version:** 5.86
 **Last reviewed:** 2026-12-20
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
@@ -66,7 +66,7 @@ This section captures the state observed when the roadmap was created. It is a s
 - 320 × 240 landscape UI using an ST7789 display.
 - CST816 capacitive touch controller.
 - Current user-reported power arrangement: a 2,000mAh single-cell battery is connected directly to the Waveshare board's 3.7V MX1.25 battery connector. The Adafruit PowerBoost 1000C is no longer used.
-- The board provides onboard battery charging/power circuitry. Waveshare's ESP32-S3 Touch LCD 2 V1 schematic shows an ETA6098 charger and a battery-voltage sensing divider labelled `BAT_ADC`; the V2 schematic additionally shows battery-status/charge-detection circuitry. Confirm the physical board revision and trace the exact MCU GPIO/status signals before using them in firmware.
+- The board provides onboard battery charging/power circuitry. Both Waveshare ESP32-S3 Touch LCD 2 schematics show an ETA6098 charger and a `BAT_ADC` divider, but the resistor values differ: V1 shows R19/R20 as 100K/100K and V2 as 200K/100K. V2 also adds battery-status/charge-detection nets. Confirm the physical board revision, trace `BAT_ADC` and status signals to the MCU GPIOs, and verify the divider before using them in firmware. The source currently labels GPIO1 `LCD_BL`, but the V1 schematic's GPIO table labels IO1 `LCD_RST`; the V2 schematic shows a separate `LCD_BL` net. Reconcile this source/schematic difference against the installed revision before attempting PWM.
 
 Do not assume an external 5V boost stage or an external battery divider. The direct-battery arrangement is based on the user's report; the circuit details are from the manufacturer schematics. See [Waveshare ESP32-S3-Touch-LCD-2 documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2) and [Device UX and Power Management](docs/DEVICE_UX_POWER_MANAGEMENT.md).
 
@@ -346,7 +346,7 @@ The final structure may differ. Do not create empty placeholder modules simply t
 
 The immediate next workstream is the platform-wide **Device UX and Power Management** stage. It is an agreed design/documentation plan, not yet implemented. It deliberately comes before NFC or any resumed Home Portal/boiler work.
 
-1. **Complete the hardware/interface audit.** Confirm the actual Touch LCD 2 hardware revision; verify the current backlight PWM path; trace the onboard `BAT_ADC` and any charge-status signals to their MCU GPIOs; and select a free ADC1-capable input and safe divider for the photoresistor. Check every allocation against the current backlight, IR receiver/transmitter, GNSS and other connected hardware.
+1. **Complete the hardware/interface audit.** Confirm the actual Touch LCD 2 hardware revision; reconcile the firmware's `LCD_BL = 1` label against the schematic's `LCD_RST` / `LCD_BL` nets and verify a usable PWM backlight-control path; trace onboard `BAT_ADC` and any charge-status signals to their MCU GPIOs and confirm the revision-specific divider ratio; and select a free ADC1-capable input and safe divider for the photoresistor. Check every allocation against the current IR receiver/transmitter, GNSS and other connected hardware.
 2. **Implement display power management.** Add manual backlight brightness control, configurable inactivity blackout and tap-to-wake. Blackout should switch off the backlight only; touch and platform services remain active, and the wake tap is consumed rather than forwarded to the app.
 3. **Integrate adaptive brightness.** Add the photoresistor with bounded sampling, filtering, hysteresis, calibration and manual/automatic modes.
 4. **Build the Settings application and persistent device settings.** Add the Display, Text and Network pages; reuse the existing platform-owned Wi-Fi settings flow; extend the fixed-capacity ApplicationManager from four to eight slots; and revise the fixed launcher catalogue to accommodate Settings while preserving usable touch targets.
@@ -931,7 +931,7 @@ These questions should be resolved through Phase 0 or the phase where the releva
 7. Application launcher design and app state-persistence policy.
 8. Shared framebuffer strategy and memory budget.
 9. Map tile, routing and geocoding providers, including their terms and operational limits.
-10. Exact Touch LCD 2 board revision and MCU GPIO mapping for `BAT_ADC`, charge-status detection and backlight PWM; confirm photoresistor ADC1 pin availability against connected peripherals.
+10. Exact Touch LCD 2 board revision; reconciliation of software `LCD_BL` / schematic `LCD_RST` / `LCD_BL` assignments; verified PWM backlight-control GPIO; `BAT_ADC` MCU GPIO and revision-specific divider ratio; V2 charge-status signal mapping; and photoresistor ADC1 pin availability against connected peripherals.
 11. Battery state-of-charge calibration for the actual cell; time-to-empty remains open until current/energy consumption is measured.
 
 Do not resolve these by guesswork simply to make progress. Record the evidence and decision in the relevant PR or update this document.
@@ -1200,6 +1200,8 @@ The roadmap document itself is a planning and handover artefact. Its creation do
 ## 12. Change history
 
 - **2026-12-20 — Version 5.85:** Added the agreed Device UX and Power Management stage as the next implementation workstream before further hardware-focused features. Recorded display brightness/blackout/wake, photoresistor adaptive brightness, Settings application and persistent preferences, global typography and battery-status UI. Corrected the current battery arrangement to direct connection to the board's 3.7V MX1.25 battery connector with no PowerBoost, and documented the manufacturer's onboard `BAT_ADC` path as the first battery-monitoring candidate pending revision/GPIO verification. Updated the current priority, handover and status table; reconciled the Phase 6 paused state and historical active-priority text. Documentation-only; no source, firmware, tests or scripts changed.
+
+- **2026-12-20 — Version 5.86:** Refined the hardware audit after comparing the Waveshare ESP32-S3 Touch LCD 2 V1/V2 schematics with current firmware: recorded the revision-specific `BAT_ADC` divider values, V2 charge-status nets, and the unresolved `LCD_BL` software-label versus schematic `LCD_RST` / `LCD_BL` mapping. Backlight PWM and battery GPIO assumptions remain explicitly unverified until the installed revision is identified and traced. Documentation-only; no source, firmware, tests or scripts changed.
 
 - **2026-12-02 — Version 5.64:** Updated the Home Portal product and authority model following confirmation that the Raspberry Pi 3B+ is running. The Pi is now explicitly the authoritative coordinator and shared state service for registered home devices; the household touchscreen and ESP32 Gadget use the same Home API. All registered home-device commands route through the Pi. Added local-LAN and secure away-from-home access requirements, while retaining Wi-Fi/hotspot as the first Gadget uplink assumption because cellular remains deferred. Added desired-vs-reported state, device-originated observation, household/Gadget state synchronisation and remote-access acceptance requirements. Corrected Phase 6 to record Pi bring-up complete while leaving OS/version and touchscreen validation outstanding.
 
