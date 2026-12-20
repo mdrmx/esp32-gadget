@@ -198,7 +198,7 @@ During one of those operations, the loop cannot process touch input until that c
 
 **Security limitation:** this implementation does not enable NVS encryption or ESP32 flash encryption. It stores Wi-Fi passphrases in the device's NVS partition; confidentiality at rest depends on the board's flash-encryption configuration. No credentials are printed to serial or included in tracked configuration files.
 
-**Not included:** Wi-Fi scan/selection/password-entry UI, manager-owned retry/backoff, profile roaming policy and a cellular backend. Those remain separate follow-up slices.
+**Scope at the PR #54 profile-store milestone (historical):** Wi-Fi scan/selection/password-entry UI, manager-owned retry/backoff, profile roaming policy and a cellular backend were not part of that slice. The first two were subsequently delivered in merged PRs #55–#56; profile roaming and a cellular backend remain outside the current implementation.
 
 ## 10. Follow-up slice 4 — on-device Wi-Fi network management
 
