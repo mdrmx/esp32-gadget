@@ -1,5 +1,8 @@
 # Phase 0 — Weather firmware regression checklist
 
+> **Current status (2026-12-20):** This document retains the historical Phase 0 and PR-by-PR regression evidence. The Maps MVP is complete and hardware-validated through PRs #82–#84; the earlier PR #82-only sections below are historical. The user confirms Wi-Fi overlay restoration, tile-boundary panning, zoom/tile/cache behaviour, outdoor follow/recenter and extended runtime on the Waveshare device. No Maps MVP hardware acceptance blocker remains. Exact 1 s / 5 m tracking-policy measurements and an instrumented session lifecycle soak remain optional quantitative follow-ups, not blockers. The integrated P4 source-arbitration round trip is also recorded as device-validated above.
+
+
 **Purpose:** preserve the existing Weather dashboard while platform responsibilities are extracted.  
 **Reference implementation:** `main` at PR #35 merge commit `fbd87e9b73b4a21e4b2579a7e2d0c15708e410cb`.  
 **Hardware:** Waveshare ESP32-S3 Touch LCD 2, 320 × 240 landscape.  
@@ -599,21 +602,18 @@ The subsequent indoor receiver logs showed GGA quality 0/1, GSA fix type 1/2/3, 
 - [x] First review-fix validation: the strict C++11 workflow passed all 17 stages (run [50160900813](https://github.com/mdrmx/esp32-gadget/actions/runs/50160900813)).
 - [x] Additional review validation: interval-boundary duplicate suppression, stale-gap detection without intermediate publisher polling, movement-threshold-change reconsideration, short-latitude precision and antimeridian-crossing regressions all pass; the final 17-stage workflow passed on the merged head (run [50178427268](https://github.com/mdrmx/esp32-gadget/actions/runs/50178427268)).
 
-### Device validation still required
+### Historical P5 device-validation checklist — remaining quantitative items optional
 
-**Dependency status:** Maps was merged into `main` in PR #82 at `315ceb5bea7fff7c98b7a31873aaeb162cb1b7c9`. It registers ID `map`, calls `startTracking()` / `stopTracking()` through its own session token and reads `platformLocationTrackingPublisher()`. The user has confirmed the physical Maps smoke validation passes: the Start control responds, and the in-car test showed live coordinates following vehicle movement. The remaining items below are extended P5 device regression, not blockers to the merged Maps foundation.
+**Historical dependency note:** PR #82 introduced Maps as the first tracking consumer; PRs #83–#84 subsequently completed the raster basemap and interactive viewport. The user has confirmed the complete Maps MVP hardware validation, recorded in [Maps raster-tile MVP](MAPS_RASTER_MVP.md) and the [GNSS hardware validation record](GNSS_HARDWARE_VALIDATION.md). The checks below are optional quantitative profiling of the tracking policy and session lifecycle, not outstanding MVP acceptance requirements.
 
-- [ ] Run a clean Arduino Verify/upload after the Maps consumer is integrated.
-- [ ] Configure a tracking session; verify the first fresh GNSS sample is available without waiting for the normal interval.
-- [ ] Verify subsequent samples respect the merged update interval.
-- [ ] Verify minimum movement threshold filters small changes and that movement accumulates from the last published sample.
-- [ ] Add a second session with tighter requirements; verify merged options use the shortest interval and smallest movement threshold.
-- [ ] Release one of two sessions; verify the remaining session's relaxed options take effect.
-- [ ] Release the final session; verify the tracking stream becomes inactive and its sample is cleared, while the ordinary LocationSnapshotStore continues to receive GNSS fixes.
-- [ ] Observe GNSS fix loss and reacquisition; verify the tracking sample is reported as stale/unavailable during loss and resumes on a new fresh GNSS fix.
-- [ ] Confirm no receiver power cycling or UART pauses are expected; the WPI430 has no wired power-enable line.
+The following are optional follow-ups if measured tracking-policy evidence is later required:
 
-P4 Arduino Verify and the independent source-arbitration device regression (fix loss, network stale fallback and GNSS reacquisition) remain separate acceptance items.
+- [ ] Capture diagnostics to quantify the configured 1,000 ms update interval and 5 m movement threshold under controlled movement.
+- [ ] Exercise multiple simultaneous sessions with different intervals/thresholds and record aggregation/relaxation behaviour on hardware.
+- [ ] Exercise explicit Stop, final-session release, suspend/resume and GNSS loss/reacquisition with a diagnostic capture.
+- [ ] Run a longer tracking soak and compare internal heap, largest free block, PSRAM and worker stack against the recorded baseline.
+
+The user has already confirmed the Maps MVP's outdoor follow/recenter and extended-runtime hardware checks. The WPI430 has no wired power-enable line, so no receiver power cycling or UART pause is expected. These optional measurements must not be represented as unverified Maps MVP acceptance blockers.
 
 
 ## PR #82 — Maps application as the first GNSS tracking consumer (merged 2026-12-18)
