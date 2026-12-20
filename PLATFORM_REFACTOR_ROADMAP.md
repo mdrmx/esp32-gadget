@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.84
+**Version:** 5.85
 **Last reviewed:** 2026-12-20
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 is complete with selected fault-path and memory follow-ups retained. Phase 1 remains in progress for broader module-boundary cleanup and a Phase 0 memory comparison. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete, with discrete hardening follow-ups. Phase 4's application lifecycle, launcher, Weather/Remote ownership, shared location coordination and three registered applications (Weather, Remote Control and Maps) are merged. Phase 5 decoded NEC learning is complete. GNSS provider, tracking services and the Maps raster/viewport MVP are complete through merged PRs #77–#84 and hardware-validated. Phase 6 Home Portal platform and household kiosk remain deployed, but Phase 6 work is paused by explicit user direction; do not resume it until the user reopens it. NFC and integrated IR hardware upgrades remain deferred. Phase 10 is a low-priority, user-triggered investigation only. Its proposed architecture keeps LoRa as the permanent text/location/SOS data plane and selects voice among local BLE-discovered Wi-Fi, cellular IP PTT and an independently authorised direct-radio tier. This architecture is documented but not implemented or hardware-selected.
+**Current roadmap status:** Phase 0 is complete with selected fault-path and memory follow-ups retained. Phase 1 remains in progress for broader module-boundary cleanup and a Phase 0 memory comparison. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete, with discrete hardening follow-ups. Phase 4's application lifecycle, launcher, Weather/Remote ownership, shared location coordination and three registered applications (Weather, Remote Control and Maps) are merged. Phase 5 decoded NEC learning is complete. GNSS provider, tracking services and the Maps raster/viewport MVP are complete through merged PRs #77–#84 and hardware-validated. **The next agreed implementation stage is Device UX and Power Management**, documented but not yet implemented; it precedes further hardware-focused work. Phase 6 Home Portal platform and household kiosk remain deployed, but Phase 6 work is paused by explicit user direction; do not resume it until the user reopens it. NFC and integrated IR hardware upgrades remain deferred. Phase 10 is a low-priority, user-triggered investigation only. Its proposed architecture keeps LoRa as the permanent text/location/SOS data plane and selects voice among local BLE-discovered Wi-Fi, cellular IP PTT and an independently authorised direct-radio tier. This architecture is documented but not implemented or hardware-selected.
 
 ---
 
@@ -65,9 +65,10 @@ This section captures the state observed when the roadmap was created. It is a s
 - Waveshare ESP32-S3 Touch LCD 2.
 - 320 × 240 landscape UI using an ST7789 display.
 - CST816 capacitive touch controller.
-- Existing power arrangement reported by the user: 2,000mAh single-cell battery, Adafruit PowerBoost 1000C, with its 5V output powering the Waveshare board.
+- Current user-reported power arrangement: a 2,000mAh single-cell battery is connected directly to the Waveshare board's 3.7V MX1.25 battery connector. The Adafruit PowerBoost 1000C is no longer used.
+- The board provides onboard battery charging/power circuitry. Waveshare's ESP32-S3 Touch LCD 2 V1 schematic shows an ETA6098 charger and a battery-voltage sensing divider labelled `BAT_ADC`; the V2 schematic additionally shows battery-status/charge-detection circuitry. Confirm the physical board revision and trace the exact MCU GPIO/status signals before using them in firmware.
 
-The battery and power details are user-reported hardware context, not values inferred from the firmware. Reconfirm the exact battery rating and PowerBoost wiring before designing cellular power.
+Do not assume an external 5V boost stage or an external battery divider. The direct-battery arrangement is based on the user's report; the circuit details are from the manufacturer schematics. See [Waveshare ESP32-S3-Touch-LCD-2 documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2) and [Device UX and Power Management](docs/DEVICE_UX_POWER_MANAGEMENT.md).
 
 ### Existing Weather application features
 
@@ -343,16 +344,17 @@ The final structure may differ. Do not create empty placeholder modules simply t
 
 ### Current agreed implementation priority
 
-The following sequence reflects the current state across the Gadget and the separate Home Portal project:
+The immediate next workstream is the platform-wide **Device UX and Power Management** stage. It is an agreed design/documentation plan, not yet implemented. It deliberately comes before NFC or any resumed Home Portal/boiler work.
 
-1. **Continue Phase 6B target-specific CC1101 investigation.** The Home Portal repository records a 433.920 MHz OOK capture baseline and 11 direction-labelled heat-demand ON/OFF captures. Candidate A/B words are complementary and alternate within each transition train; bit 32 correlates with demand direction in the current captures but may still be a state field or a parity/checksum effect. Framing, bit order, checksum and semantics are not confirmed. The next agreed experiment is a continuous recording across explicitly marked DAY → NIGHT → DAY → NIGHT transitions. Do not transmit guessed frames.
-2. **Implement the boiler adapter only after the RF evidence supports a defensible protocol.** Preserve the original thermostat/boiler safety arrangements and distinguish command acceptance, transmission, acknowledgement and observed/confirmed state.
-3. **Build the ESP32 Gadget Home/Smart Home client after the Home API network boundary is ready.** The Pi Home Portal API currently listens on 127.0.0.1:8787; secured LAN access, secure remote ingress and the Gadget client are still required. Both local and away-from-home access must use the same home-state and command model.
-4. **Keep Phase 1 follow-ups visible:** finish broader logical-module cleanup and compare current memory behaviour against the Phase 0 baseline. Phase 2/3 are complete; TLS verification, provider-failure injection and fuller runtime memory profiling remain separately recorded follow-ups.
-5. **Keep hardware-dependent additions separate:** confirm the received NFC module's exact model/revision before selecting its interface/library; treat the integrated IR transceiver as an upgrade to the completed NEC MVP.
-6. **Keep cellular, broader RF exploration, audio/multimedia and Maps navigation extensions deferred.** The current Maps MVP is complete and hardware-validated; do not expand it without a new product requirement.
+1. **Complete the hardware/interface audit.** Confirm the actual Touch LCD 2 hardware revision; verify the current backlight PWM path; trace the onboard `BAT_ADC` and any charge-status signals to their MCU GPIOs; and select a free ADC1-capable input and safe divider for the photoresistor. Check every allocation against the current backlight, IR receiver/transmitter, GNSS and other connected hardware.
+2. **Implement display power management.** Add manual backlight brightness control, configurable inactivity blackout and tap-to-wake. Blackout should switch off the backlight only; touch and platform services remain active, and the wake tap is consumed rather than forwarded to the app.
+3. **Integrate adaptive brightness.** Add the photoresistor with bounded sampling, filtering, hysteresis, calibration and manual/automatic modes.
+4. **Build the Settings application and persistent device settings.** Add the Display, Text and Network pages; reuse the existing platform-owned Wi-Fi settings flow; extend the fixed-capacity ApplicationManager from four to eight slots; and revise the fixed launcher catalogue to accommodate Settings while preserving usable touch targets.
+5. **Add global typography preferences.** Support Small, Standard and Large through shared semantic text roles and renderer-specific layout adjustments. Standard must preserve the current appearance.
+6. **Add battery monitoring and the header indicator.** Prefer the onboard `BAT_ADC` circuit after board-revision/GPIO verification. Show an approximate charge percentage and charging state only when the signal is verified. Do not display hours/minutes remaining until current consumption and runtime have been measured.
+7. **After this stage, agree the next hardware-focused workstream explicitly.** Phase 6 remains paused unless the user reopens it; NFC and integrated IR upgrades remain deferred; Phase 10 remains low-priority and user-triggered. Phase 1 structural/memory work and Phase 2 hardening remain separate follow-ups.
 
-The Home Portal architecture and its current implementation are documented in [docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md](docs/PERSONAL_GADGET_HOME_PORTAL_ARCHITECTURE.md) and the separate [Home Portal Roadmap](https://github.com/mdrmx/home-portal/blob/main/docs/HOME_PORTAL_ROADMAP.md). The Home Portal does not become the authority over the personal Gadget; home-scoped device control remains Pi-owned.
+The complete agreed scope and acceptance criteria are in [Device UX and Power Management](docs/DEVICE_UX_POWER_MANAGEMENT.md). The stage uses the existing Waveshare ESP32-S3 Touch LCD 2; no board replacement or new fuel-gauge module is assumed.
 
 ### Phase 0 — Codebase audit and baseline
 
@@ -929,14 +931,16 @@ These questions should be resolved through Phase 0 or the phase where the releva
 7. Application launcher design and app state-persistence policy.
 8. Shared framebuffer strategy and memory budget.
 9. Map tile, routing and geocoding providers, including their terms and operational limits.
+10. Exact Touch LCD 2 board revision and MCU GPIO mapping for `BAT_ADC`, charge-status detection and backlight PWM; confirm photoresistor ADC1 pin availability against connected peripherals.
+11. Battery state-of-charge calibration for the actual cell; time-to-empty remains open until current/energy consumption is measured.
 
 Do not resolve these by guesswork simply to make progress. Record the evidence and decision in the relevant PR or update this document.
 
 ## 10. Handover instructions for future development sessions
 
-### Current handover — 2026-12-19 (Maps MVP complete; Phase 6 paused; Phase 10 investigation parked)
+### Current handover — 2026-12-20 (Device UX stage agreed; Maps MVP complete; Phase 6 paused; Phase 10 parked)
 
-The latest main commit is PR #84's merge commit 8b300f4723359ba015fc1e049b9a952642c5f8b9. The sequence of Maps work is:
+The latest firmware feature merge remains PR #84 at `8b300f4723359ba015fc1e049b9a952642c5f8b9`. Subsequent `main` changes in this handover are documentation-only; no firmware, source, tests or scripts were changed. The sequence of Maps work is:
 
 - PR #82 — [Add Maps app as the GNSS tracking consumer](https://github.com/mdrmx/esp32-gadget/pull/82), merge commit 315ceb5bea7fff7c98b7a31873aaeb162cb1b7c9.
 - PR #83 — [Add first raster tile basemap to Maps](https://github.com/mdrmx/esp32-gadget/pull/83), merge commit 0cc304594b95e2a698e645468369e8d24aaa7b11.
@@ -948,7 +952,7 @@ The PR #84 final head passed the strict C++11 host workflow ([run 50390541136](h
 
 **Phase 6 is paused by explicit user direction.** The separate [Home Portal project](https://github.com/mdrmx/home-portal) retains its deployed Node/Express/SQLite service, persistent state/command/event model and household kiosk on the Raspberry Pi. Its API remains loopback-bound at 127.0.0.1:8787. The CC1101 receive investigation and all remaining boiler/Gadget integration work are on hold until the user explicitly reopens Phase 6. Do not treat the older Phase 6 implementation sequence as the current next task.
 
-No next major implementation workstream has been selected. Phase 10 remains a low-priority, user-triggered investigation. Its proposed architecture keeps text/location/SOS on LoRa at all times and automatically selects voice from local BLE-discovered Wi-Fi, cellular IP PTT or a pre-authorised direct-radio tier. Privacy and festival spectrum coexistence are explicit requirements. The proposal is documented in [docs/LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md](docs/LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md) and [docs/COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md](docs/COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md); no implementation or hardware selection is authorised. Phase 1 structural/memory follow-ups remain recorded but are not automatically promoted to active work.
+The next agreed implementation stage is Device UX and Power Management, with the design and acceptance criteria in [docs/DEVICE_UX_POWER_MANAGEMENT.md](docs/DEVICE_UX_POWER_MANAGEMENT.md). It is approved but not implemented. Phase 10 remains a low-priority, user-triggered investigation. Its proposed architecture keeps text/location/SOS on LoRa at all times and automatically selects voice from local BLE-discovered Wi-Fi, cellular IP PTT or a pre-authorised direct-radio tier. Privacy and festival spectrum coexistence are explicit requirements. The proposal is documented in [docs/LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md](docs/LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md) and [docs/COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md](docs/COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md); no implementation or hardware selection is authorised. Phase 1 structural/memory follow-ups remain recorded but are not automatically promoted to active work.
 
 Phase 1 also remains open for broader module-boundary cleanup and a comparison against the Phase 0 memory baseline. Phase 2 and 3 are complete, with TLS verification, provider-failure injection and fuller runtime memory profiling retained as follow-ups. Keep new work reviewable and branch/PR-based; directly commit to main only for explicitly requested documentation-only maintenance.
 
@@ -1185,14 +1189,17 @@ When resuming work after a context reset:
 | 3 | Reusable UI and interaction components | Complete — PRs #59–#61 merged |
 | 4 | Application Manager and shared platform services | Core platform/app lifecycle, launcher, Weather/Remote ownership, shared location and three registered apps (Weather, Remote Control, Maps) are merged |
 | 5 | IR Remote MVP completion | Complete — PR #75 merged; strict C++11 CI, Arduino build/upload and nine physical acceptance checks passed |
-| 6 | Raspberry Pi Home Portal and CC1101 boiler gateway | In progress — Home Portal API/state/command/event foundation and household kiosk deployed on Pi; CC1101 receive investigation active; target protocol, device adapter, Gadget client and secure network access remain |
+| 6 | Raspberry Pi Home Portal and CC1101 boiler gateway | Paused by explicit user direction — Home Portal foundation/kiosk remain deployed; CC1101, boiler adapter, Gadget client and secure network work are on hold until reopened |
 | 7 | GNSS provider, tracking and Maps MVP | Complete — PRs #77–#84 merged; user confirms all Maps MVP hardware validation passes. Quantitative tracking-policy profiling and navigation extensions are optional/deferred |
+| UX | Device UX and Power Management | Agreed immediate next stage — design documented, not implemented; see `docs/DEVICE_UX_POWER_MANAGEMENT.md` |
 | 8 | NFC reader/writer application | Deferred — exact received module model/revision must be confirmed before selecting interface/library |
 | 9 | Integrated IR transceiver hardware upgrade | Deferred — Adafruit ADA5990 remains a candidate upgrade to the completed NEC MVP |
 
 The roadmap document itself is a planning and handover artefact. Its creation does not count as completion of Phase 0.
 
 ## 12. Change history
+
+- **2026-12-20 — Version 5.85:** Added the agreed Device UX and Power Management stage as the next implementation workstream before further hardware-focused features. Recorded display brightness/blackout/wake, photoresistor adaptive brightness, Settings application and persistent preferences, global typography and battery-status UI. Corrected the current battery arrangement to direct connection to the board's 3.7V MX1.25 battery connector with no PowerBoost, and documented the manufacturer's onboard `BAT_ADC` path as the first battery-monitoring candidate pending revision/GPIO verification. Updated the current priority, handover and status table; reconciled the Phase 6 paused state and historical active-priority text. Documentation-only; no source, firmware, tests or scripts changed.
 
 - **2026-12-02 — Version 5.64:** Updated the Home Portal product and authority model following confirmation that the Raspberry Pi 3B+ is running. The Pi is now explicitly the authoritative coordinator and shared state service for registered home devices; the household touchscreen and ESP32 Gadget use the same Home API. All registered home-device commands route through the Pi. Added local-LAN and secure away-from-home access requirements, while retaining Wi-Fi/hotspot as the first Gadget uplink assumption because cellular remains deferred. Added desired-vs-reported state, device-originated observation, household/Gadget state synchronisation and remote-access acceptance requirements. Corrected Phase 6 to record Pi bring-up complete while leaving OS/version and touchscreen validation outstanding.
 
