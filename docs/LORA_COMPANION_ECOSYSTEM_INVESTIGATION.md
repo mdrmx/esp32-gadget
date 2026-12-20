@@ -1,134 +1,142 @@
 # Phase 10 — LoRa companion ecosystem investigation
 
 **Status:** DEFERRED — LOW PRIORITY, USER-TRIGGERED INVESTIGATION ONLY  
-**Recorded:** 2026-12-19  
+**Recorded:** 2026-12-20  
 **Implementation status:** No implementation, hardware purchase or network/protocol selection authorised.  
+**Architecture proposal:** [Companion Voice Transport Architecture](COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md)  
 **Relationship to current roadmap:** Independent future investigation. It does not reopen Maps, Phase 6 or any completed phase.
 
 ## 1. Purpose
 
 Explore whether the ESP32 Gadget could be the central interface for a small, private ecosystem of pocket-sized companion devices carried by friends at festivals, outdoor events and similar open environments.
 
-The companions would provide simple text messaging, location sharing, emergency signalling and dedicated push-to-talk voice. The main Gadget could show companion locations in its existing Maps application.
+The companions would provide simple text messaging, location sharing, SOS signalling and push-to-talk voice. The main Gadget could show companion locations in its existing Maps application.
 
-This entry records an idea and an investigation boundary. It is not an active development phase. Begin work only after the user explicitly asks to trigger this investigation.
+The agreed concept is a **tiered voice-bearer architecture with a permanent LoRa data plane**. LoRa always carries text and companion data. Voice automatically selects an available local, wide-area or direct-radio path. The design must consider privacy, busy venue spectrum and reliable fallback, not just nominal range.
+
+This entry records a proposed architecture and an investigation boundary. It is not an active development phase. Begin work only after the user explicitly asks to trigger this investigation.
 
 ## 2. User-approved product direction
 
-The following preferences were confirmed on 2026-12-19:
+The following preferences were confirmed on 2026-12-19 and refined on 2026-12-20:
 
 - **Form factor:** pocket-sized companion.
-- **Voice:** dedicated push-to-talk voice capability is required; do not assume LoRa itself will carry voice.
-- **Network:** hybrid architecture — direct device communication first, with optional relaying.
-- **Location:** adaptive location reporting, balancing movement, freshness, radio airtime and battery life. No fixed reporting interval has been selected.
-- **Initial group size:** small group, approximately 3–10 people.
-- **Data messaging:** simple text messages are an intended capability.
+- **Initial group size:** small group, approximately 3–10 people, with future multi-group scalability considered.
+- **Data and text:** always carried over LoRa, independent of the selected voice transport.
+- **Location:** adaptive reporting, balancing movement, freshness, airtime, group size and battery life.
+- **Voice:** half-duplex push-to-talk with automatic voice-transport selection.
+- **Voice tier 1 — local:** BLE discovery and session negotiation; Wi-Fi carries encrypted audio between nearby group members without internet.
+- **Voice tier 2 — cellular:** 4G/5G IP voice through a group communications service when local Wi-Fi is unavailable or unsuitable.
+- **Voice tier 3 — independent radio:** direct encrypted digital half-duplex radio when local and cellular paths are unavailable, but only under a preconfigured and validated UK operating profile.
+- **Spectrum and privacy:** avoid uncoordinated transmissions in festival environments. Cryptographic group privacy is required; shared licence-exempt channels are not presumed private or interference-free.
 
 The main ESP32 Gadget remains the richer mapping and coordination interface. Companion devices should be simpler and independently battery-powered.
 
-## 3. Functional scope to investigate
+## 3. Permanent LoRa data plane
 
-### 3.1 LoRa data plane
-
-Investigate a private sub-GHz LoRa data network for:
+LoRa remains the data and text transport in every operating mode:
 
 - Short text messages.
-- GNSS position observations.
+- GNSS location observations and location-sharing state.
 - SOS/emergency events and acknowledgements.
-- Device presence, battery state and basic diagnostics.
-- Delivery acknowledgements, duplicate suppression and bounded retries.
-- Optional relay of messages when direct coverage is insufficient.
+- Device presence, battery level and basic diagnostics.
+- Group/data-network control messages.
+- Delivery acknowledgements, duplicate suppression, sequence numbers and bounded retries.
+- Optional relaying of data messages, subject to protocol, airtime and regulatory investigation.
 
-LoRa is the data bearer, not the proposed voice bearer. Packet size, airtime, adaptive reporting and UK radio restrictions must shape the protocol.
+Adaptive location reporting must account for movement, freshness, battery, link quality, group size and legal airtime constraints. SOS and delivery acknowledgements should receive higher priority than routine telemetry.
 
-### 3.2 Dedicated voice plane
+The LoRa network is a shared radio medium. Encryption protects message contents, but does not prevent interference, collisions, jamming or denial of service. The airtime/capacity model must be measured; a small initial group does not establish scalability to hundreds of users.
 
-Investigate a separate, suitable radio system for half-duplex push-to-talk voice. The technology, frequency, channel plan, module, codec and audio path are all undecided.
+**Do not route ordinary text or location traffic over Wi-Fi or cellular as a silent fallback.** Those transports are reserved for voice in this proposed architecture. Loss of LoRa must be presented as a data-network outage rather than hidden by changing the agreed data path.
 
-A microphone, speaker and audio codec alone do not provide a voice radio link. Likewise, an SX1262 LoRa data radio should not be treated as the continuous voice channel.
+## 4. Tiered voice transport
 
-Review UK licensing, equipment conformity, permitted power, antenna and channel-use requirements before selecting any voice hardware or operating configuration.
+Voice is independent of the LoRa data plane. The proposed priority order is:
 
-### 3.3 Companion device
+1. **Local Wi-Fi voice:** BLE discovers and authenticates nearby group members and coordinates session setup. Wi-Fi carries encrypted voice over a local IP network without requiring internet. The network formation model remains open.
+2. **Cellular IP voice:** 4G LTE is the initial wide-area candidate; 5G is optional. Encrypted PTT audio is forwarded through a group communications service. An onboard cellular modem and SIM/eSIM per companion are candidates, subject to cost, size, power, antennas and carrier assessment.
+3. **Independent digital radio voice:** direct half-duplex digital audio when local Wi-Fi and cellular IP are unsuitable. CC1101 continuous streaming with a low-bitrate codec such as Codec2 is an experimental candidate, not an approved design. A different appropriately authorised digital radio subsystem may be needed.
 
-A future pocket companion may include:
+BLE is for discovery/session coordination, not the voice stream. Do not assume LE Audio support on the selected ESP32 hardware. The current ESP32-S3 Gadget and prospective ESP32-C5 companion both support Wi-Fi; 2.4 GHz is the common initial interoperability candidate, although festival Wi-Fi congestion must be measured.
 
-- ESP32-class controller.
-- LoRa transceiver and correctly matched regional antenna.
-- GNSS receiver and antenna.
-- Small display or other status feedback.
-- Physical PTT and SOS controls.
-- Microphone, speaker and audio interface for the separate voice system.
-- Rechargeable battery, charging/protection and battery telemetry.
+The cellular group service should coordinate PTT floor control, group membership and media forwarding. Prefer end-to-end encrypted media so the service forwards ciphertext without the group decryption keys.
 
-The final enclosure, display size, buttons, battery capacity and antenna arrangement remain open.
+The proposed `VoiceTransportManager` selects the best viable bearer using authenticated peer reachability and measured packet loss, latency, jitter, radio quality, cellular service health, power policy and group compatibility. Use hysteresis and a minimum hold time to avoid transport flapping. Peer discovery or an RSSI reading alone does not prove a path is good enough for voice.
 
-## 4. Proposed network and software boundaries
+Start with one common bearer for the active group. Mixed-bearer routing — for example, one participant on Wi-Fi, one on cellular and another on direct radio — is a later capability. Do not claim seamless mid-sentence handover until tested; the initial system may switch at PTT boundaries or experience a short interruption.
 
-Start the investigation with direct peer-to-peer communication. Consider relaying as an optional later capability, rather than requiring every companion to participate in a full mesh from the outset.
+If no compliant and usable voice path exists, report voice as unavailable. The LoRa data plane continues independently whenever its link is available.
 
-Do not select Meshtastic, MeshCore, LoRaWAN or a custom protocol without a comparative assessment. The eventual choice must fit the intended group model, peer identity, privacy, message delivery and integration requirements.
+See [Companion Voice Transport Architecture](COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md) for the proposed tiers, service boundaries, selection policy and security invariants.
 
-The main Gadget may coordinate group setup and provide the principal map view, but the architecture should avoid making a single point of failure out of the Gadget for basic companion-to-companion communication.
+## 5. Spectrum coexistence, privacy and security
 
-Remote location data should remain distinct from the Gadget's own local location:
+Festival deployment is a design constraint, not an afterthought.
 
-- The existing platform location coordinator continues to represent the Gadget's own position.
-- Remote peers have separate identity and location records.
-- Each peer observation carries its own device ID, sequence/revision, GNSS observation time, local receive time, coordinate, available accuracy metadata, battery status and link information.
-- Maps consumes the remote-peer collection without replacing or corrupting the local LocationSnapshotStore or GNSS source arbitration.
-- Stale or last-known positions must be visibly distinguished from current reports.
+- Do not treat PMR446 or another shared licence-exempt channel as the default product voice network. Shared spectrum does not provide exclusive access, and conventional privacy/squelch codes are not cryptographic privacy.
+- Do not transmit on festival production, security, medical, steward or emergency-service assignments.
+- Do not implement autonomous "find a quiet frequency and transmit" behaviour.
+- Tier 3 remains disabled unless an explicit UK-compliant regional profile is selected and validated for frequency, power, bandwidth, antenna, duty cycle/channel access, equipment conformity and site-specific coordination.
+- Investigate venue spectrum coordination and appropriately licensed digital-radio options for managed deployments.
+- Local Wi-Fi is also shared spectrum and may be congested; choose it only when measured voice quality is adequate.
+- Cellular uses operator-managed licensed spectrum but can be congested or unavailable at major events.
+- Encrypt voice end-to-end before it enters any bearer. Use authenticated group membership, protected key provisioning, per-session/packet nonces or sequence numbers, replay protection, key rotation and device revocation.
+- Encrypt and authenticate LoRa messages independently of the voice bearer.
+- Location sharing is consent-based; the UI must distinguish current, stale and last-known peer positions.
+- Encryption does not hide radio activity or prevent interference. SOS delivery is best-effort and is not a guaranteed rescue service.
 
-Security investigation must cover authenticated group membership, encryption, replay/duplicate protection, device loss/revocation and location-sharing consent. SOS delivery and location display must not be represented as guaranteed rescue or safety services.
+## 6. Companion hardware candidates
 
-## 5. Preliminary hardware candidates
-
-These are investigation candidates only, not purchase recommendations or approved designs. Confirm the exact board revision, frequency variant, antenna, schematic, pin use, SDK support and UK operating configuration before committing to any hardware.
+These are investigation candidates only, not purchase recommendations or approved designs. Confirm exact board revision, radio variant, antenna, pin use, SDK support, power arrangement and UK operating configuration before committing to hardware.
 
 | Candidate | Relevant characteristics | Main trade-off |
 |---|---|---|
-| **Waveshare ESP32-C5-LCD-1.47-M** (user-proposed, SKU 34960) | ESP32-C5, 1.47-inch 172 × 320 display, Wi-Fi 6, Bluetooth LE and IEEE 802.15.4. | No onboard LoRa or GNSS. A LoRa radio, GNSS, audio hardware and controls would all be additional components. Useful as a display/controller experiment, but expansion may undermine the compact-device goal. |
-| **Heltec WiFi LoRa 32 V4 / V4-R8** | ESP32-S3 and SX1262 LoRa, small OLED, battery interface/management, external GNSS interface. The R8 version lists 8 MB PSRAM and 16 MB flash; the R2 variant has less PSRAM. Board dimensions are approximately 51.7 × 25.4 × 10.7 mm. | Strong all-round LoRa/UI prototype. GNSS is an additional module. Check the exact RF variant: product specifications list different frequency/power options, and advertised maximum power must not be assumed legal for UK operation. |
-| **Heltec Wireless Tracker V2** | ESP32-S3, SX1262 and UC6580 multi-constellation GNSS integrated; battery charging/management; approximately 52 × 25.4 × 10.26 mm. | Strongest compact starting point for location and LoRa data experiments. The published feature list does not specify an integrated user display, PTT controls or audio system, so those would need separate design work. |
-| **LILYGO T3-S3 V1.3** | ESP32-S3, selectable LoRa module variants including SX1262, 0.96-inch OLED, microSD and expansion connectors; approximately 66 × 36 × 14 mm. | Display and LoRa are integrated, but GNSS and audio are not. Order the appropriate 868 MHz SX1262 variant for UK investigation; validate battery charging/power circuitry before selecting it as a battery-powered companion. |
-| **Waveshare ESP32-S3-LCD-1.47** | ESP32-S3R8 with 1.47-inch 172 × 320 display, 8 MB PSRAM and 16 MB flash. | More memory and the familiar ESP32-S3 platform compared with the C5 board, but still requires external LoRa, GNSS, audio and battery circuitry. Useful for a modular UI-led prototype. |
-| **LILYGO T-LoRa Pager** | ESP32-S3, optional SX1262/LR1121 radio variants, GNSS, 2.33-inch display, keyboard, audio codec, speaker/audio interfaces, battery charger and fuel gauge. | The most integrated reference platform, but approximately 106 × 89 × 23 mm, so it is considerably larger than the intended pocket satellite. Its audio components do not themselves provide a separate voice radio link; verify microphone implementation and exact radio variant. Better as a bench/reference platform than an assumed final enclosure. |
+| **Waveshare ESP32-C5-LCD-1.47-M** (user-proposed, SKU 34960) | ESP32-C5 and 1.47-inch 172 × 320 display, Wi-Fi 6, Bluetooth LE and IEEE 802.15.4. | No onboard LoRa, GNSS or cellular. Needs external data radio, GNSS and audio/radio subsystems. |
+| **Heltec WiFi LoRa 32 V4 / V4-R8** | ESP32-S3, SX1262 LoRa, small OLED, battery interface/management and GNSS expansion. R8 version lists 8 MB PSRAM and 16 MB flash. | Useful LoRa/UI prototype; GNSS and all voice tiers need additional design. Verify exact RF variant and UK configuration. |
+| **Heltec Wireless Tracker V2** | ESP32-S3, SX1262 and UC6580 multi-constellation GNSS, battery charging/management. | Compact LoRa + GNSS data proof-of-concept; display, PTT, audio, cellular and voice RF remain external. |
+| **LILYGO T3-S3 V1.3** | ESP32-S3, selectable LoRa variants including SX1262, 0.96-inch OLED, microSD and expansion connectors. | Display and LoRa integration; GNSS and voice hardware external. Confirm 868 MHz variant and battery circuit. |
+| **Waveshare ESP32-S3-LCD-1.47** | ESP32-S3R8 with 1.47-inch 172 × 320 display, 8 MB PSRAM and 16 MB flash. | Familiar controller/display platform but needs LoRa, GNSS, cellular and voice-radio subsystems. |
+| **LILYGO T-LoRa Pager** | ESP32-S3, optional SX1262/LR1121 variants, GNSS, 2.33-inch display, keyboard, audio codec, speaker interfaces, battery charger and fuel gauge. | Useful integrated reference platform, but larger than the intended pocket satellite. Audio components are not themselves a separate voice radio. |
 
-### Preliminary assessment
+No candidate is selected. The final companion may need multiple radio interfaces and antennas, so the physical size, coexistence, isolation, battery and antenna layout must be evaluated together rather than as a sum of modules.
 
-- For a compact LoRa + GNSS data proof-of-concept, the **Heltec Wireless Tracker V2** is a useful candidate.
-- For a display-equipped LoRa prototype, the **Heltec WiFi LoRa 32 V4** or **LILYGO T3-S3** are worth comparing.
-- For a UI-led design using the same display size as the proposed C5 board, the **Waveshare ESP32-S3-LCD-1.47** is an alternative controller platform, but it still needs a LoRa module.
-- The **T-LoRa Pager** is useful to study for its combined GNSS, screen and audio subsystem, despite its size.
-- The proposed **ESP32-C5-LCD-1.47-M** remains a viable UI experiment, but is not an integrated LoRa satellite.
+## 7. Main Gadget, software and Maps boundaries
 
-No candidate is selected. No hardware should be purchased solely on the basis of this preliminary list.
+- The main ESP32 Gadget remains the richer UI, group coordinator and Maps display.
+- Companion devices remain independently useful, pocket-sized and battery-powered.
+- LoRa data handling remains independent of voice transport selection.
+- Voice-bearer selection belongs in a distinct future voice service, not in Maps or the existing location coordinator.
+- The existing Gadget `ConnectivityManager` currently owns the Gadget Wi-Fi connection boundary. It is not automatically the future voice-bearer selector.
+- The Gadget's own location continues to use `LocationSnapshotStore` and existing GNSS source arbitration.
+- Remote peers have a separate bounded collection of records: device identity, sequence/revision, GNSS observation timestamp, local receive timestamp, coordinate, available accuracy, battery and link status.
+- Maps may render peer locations as an additional layer. Remote positions must not overwrite, masquerade as or influence the Gadget's local location fix.
+- For the initial group, direct device-to-device paths should be preferred when healthy. Later investigation can add group routing across mixed bearers while keeping end-to-end encryption intact.
 
-## 6. Investigation questions and deliverables
+## 8. Investigation sequence and deliverables
 
-When explicitly triggered, produce a short technical feasibility assessment covering:
+When explicitly triggered, assess the proposed layers in this order:
 
-1. UK 863–870 MHz rules, relevant sub-band restrictions, duty-cycle or channel-access requirements, permitted power/ERP, antenna constraints and suitable certified modules.
-2. Direct-link and optional relay topology for 3–10 people; practical range and reliability tests with devices body-worn and in pockets.
-3. Existing LoRa stacks versus a minimal custom group protocol, including identity, provisioning, encryption, acknowledgements, retries and replay protection.
-4. Adaptive location policy: movement thresholds, update cadence, stale handling, SOS priority, airtime budget and battery-life estimates.
-5. Dedicated PTT voice options, their UK regulatory position, audio codec/interface, channel access, range and coexistence with LoRa.
-6. Candidate-board comparison, exact revisions, GPIO/peripheral conflicts, GNSS/antenna placement, power and charging, size, enclosure and realistic bill of materials.
-7. A clear integration boundary for remote peers in the existing Maps application, keeping local GNSS ownership unchanged.
-8. A staged prototype plan and measurable acceptance criteria.
+1. **10A — Local BLE discovery and Wi-Fi voice:** authenticated peer discovery, local network formation, encrypted PTT audio, 2.4 GHz coexistence, latency/jitter/packet-loss tests and interoperability with the current ESP32-S3 Gadget.
+2. **10B — Cellular IP PTT:** 4G modem and SIM/eSIM options, optional 5G, antenna/power/thermal design, carrier costs, PTT group service, end-to-end encryption and realistic congested-network testing.
+3. **10C — Independent RF voice:** CC1101 continuous streaming and Codec2 feasibility, actual voice quality/latency/range, bit errors and link budget; UK spectrum/equipment assessment; comparison with appropriately authorised digital-radio alternatives.
+4. **10D — Automatic bearer selection:** availability probes, quality thresholds, group compatibility, hysteresis, fallback/recovery, PTT continuity and user-visible status.
+5. **10E — Mixed-bearer group routing:** private voice groups spanning local Wi-Fi, cellular and authorised radio without exposing plaintext to relays.
+6. **10F — Complete companion integration:** LoRa data-plane airtime, GNSS cadence, multiple antennas, coexistence, battery runtime, enclosure, cost, equipment conformity and venue deployment model.
 
-The deliverable is an evidence-based architecture recommendation and prototype proposal. It does not automatically authorise hardware purchases or implementation.
+The deliverable is an evidence-based architecture recommendation, measured prototype proposal and staged acceptance criteria. It does not automatically authorise hardware purchases or implementation.
 
-## 7. Activation and non-goals
+## 9. Activation and non-goals
 
 **Activation condition:** the user explicitly decides to start the investigation.
 
 Until then:
 
-- Keep this workstream deferred and low priority.
-- Do not create a feature branch, implement firmware, modify Maps or add radio protocol code.
-- Do not purchase hardware or commit to a radio/network stack.
-- Do not let this entry displace the user's selected active work.
-- Keep Phase 6 paused unless the user separately reopens it.
+- Keep Phase 10 deferred and low priority.
+- Do not create a feature branch, implement firmware, modify Maps or add transport-selection code.
+- Do not purchase LoRa, cellular or voice-radio hardware.
+- Do not select a codec, RF frequency, radio module, network protocol or hosted service.
+- Do not let Phase 10 displace the user's selected work.
+- Keep Phase 6 paused unless separately reopened.
 
-The initial investigation is not a commitment to a production device, a public mesh network, emergency-service replacement, or a commercial product.
+This is a proposed architecture, not a commitment to a production device, guaranteed communications, emergency-service replacement or commercial deployment.
