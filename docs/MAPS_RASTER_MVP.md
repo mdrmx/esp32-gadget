@@ -81,3 +81,5 @@ The runtime test is a practical stability check; no numeric peak heap/largest-bl
 - Address/place search and geocoding.
 - Provider replacement or commercial licensing review.
 - Broader memory/performance re-profiling with the complete Gadget feature set.
+- Future multi-device companion positions may be displayed as a separate remote-peer overlay using the platform-owned peer-location collection described in [Phase 4 Location Coordination](PHASE4_LOCATION_COORDINATION.md). This is not part of the accepted Maps MVP and must not alter the Gadget's local location marker or acquisition lifecycle.
+- Companion voice transport and LoRa data networking are deferred Phase 10 investigations; Maps remains a consumer of location data, not a radio or voice-session owner. See [Companion Voice Transport Architecture](COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md).
