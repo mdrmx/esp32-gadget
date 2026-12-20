@@ -275,3 +275,17 @@ PR #83 added the raster basemap; PR #84 completed the tiled viewport and interac
 The PR #82 strict C++11 workflow passed all 18 stages (run 50282742601). The PR #84 final strict C++11 workflow passed (run 50390541136). The user confirms all Maps-specific device tests pass: preferences overlay restoration, tile-boundary panning, zoom/tile/cache behaviour, outdoor follow and recentering, and extended runtime without observed memory pressure, rendering artefacts or stalled tile requests. Maps MVP validation is complete.
 
 The platform continues to acquire GNSS continuously because the WPI430 has no wired power-enable line. A tracking session changes publication demand; it does not power-cycle the receiver or throttle UART ingestion.
+
+## 14. Future remote peer locations — deferred Phase 10
+
+The proposed [LoRa companion ecosystem](LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md) may eventually add positions from other people's companion devices to Maps. This is future scope only; no remote-peer location service or radio integration is implemented by the completed Phase 4/7 work.
+
+Preserve the current location ownership contract:
+
+- `LocationSnapshotStore` and the existing GNSS/network source arbitration continue to represent the Gadget's own local position only.
+- A remote companion's position must never be published as a local GNSS/network fix or influence local source priority, freshness or tracking-session state.
+- A future platform-owned peer-location service should maintain a separate bounded collection keyed by authenticated device identity. Each record should include sequence/revision, GNSS observation time, local receive time, coordinate, provider-supplied accuracy where available, battery and link status.
+- Maps may consume that collection as a separate overlay and must visibly distinguish fresh, stale and last-known remote observations from the Gadget's own marker.
+- LoRa remains the permanent data transport for peer locations and text regardless of the currently selected voice bearer.
+
+See [Companion Voice Transport Architecture](COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md) for the proposed data/voice separation and future service boundaries. This section does not reopen the completed Maps MVP or authorise Phase 10 implementation.
