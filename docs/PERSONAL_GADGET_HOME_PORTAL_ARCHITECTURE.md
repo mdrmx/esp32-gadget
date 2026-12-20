@@ -301,4 +301,4 @@ Broader RF exploration — additional devices, sensor networking, generic sub-GH
 
 The Home Portal remains authoritative for home-scoped devices if Phase 6 is resumed; this sequencing does not make the Pi the authority over the Gadget's personal domain.
 
-The preceding implementation order supersedes the older handover list below. Maps is now complete through PRs #82–#84 and has passed all user-confirmed hardware checks. The current next work is the Phase 6 CC1101 receive investigation, followed by safe protocol implementation, the secured Home API LAN boundary and the Gadget Home client. This remains a target-specific boiler investigation, not a generic RF test phase.
+The preceding implementation order supersedes the dated 2026-12-02 handover below. That earlier handover placed the CC1101 boiler investigation next; Phase 6 was subsequently paused by explicit user direction. It is retained as historical context only and does not represent current priority. See the canonical [Platform Refactor Roadmap](../PLATFORM_REFACTOR_ROADMAP.md) for the current Gadget workstream.
