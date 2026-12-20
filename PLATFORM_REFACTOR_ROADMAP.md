@@ -1,11 +1,11 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.83
-**Last reviewed:** 2026-12-19
+**Version:** 5.84
+**Last reviewed:** 2026-12-20
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
-**Current roadmap status:** Phase 0 is complete with selected fault-path and memory follow-ups retained. Phase 1 remains in progress for broader module-boundary cleanup and a Phase 0 memory comparison. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete, with discrete hardening follow-ups. Phase 4's application lifecycle, launcher, Weather/Remote ownership, shared location coordination and three registered applications (Weather, Remote Control and Maps) are merged. Phase 5 decoded NEC learning is complete. GNSS provider, tracking services and the Maps raster/viewport MVP are complete through merged PRs #77–#84 and hardware-validated. Phase 6 Home Portal platform and household kiosk remain deployed, but Phase 6 work is paused by explicit user direction; do not resume it until the user reopens it. NFC and integrated IR hardware upgrades remain deferred. Phase 10 LoRa companion ecosystem is a low-priority, user-triggered investigation only; no hardware, protocol or implementation is selected.
+**Current roadmap status:** Phase 0 is complete with selected fault-path and memory follow-ups retained. Phase 1 remains in progress for broader module-boundary cleanup and a Phase 0 memory comparison. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete, with discrete hardening follow-ups. Phase 4's application lifecycle, launcher, Weather/Remote ownership, shared location coordination and three registered applications (Weather, Remote Control and Maps) are merged. Phase 5 decoded NEC learning is complete. GNSS provider, tracking services and the Maps raster/viewport MVP are complete through merged PRs #77–#84 and hardware-validated. Phase 6 Home Portal platform and household kiosk remain deployed, but Phase 6 work is paused by explicit user direction; do not resume it until the user reopens it. NFC and integrated IR hardware upgrades remain deferred. Phase 10 is a low-priority, user-triggered investigation only. Its proposed architecture keeps LoRa as the permanent text/location/SOS data plane and selects voice among local BLE-discovered Wi-Fi, cellular IP PTT and an independently authorised direct-radio tier. This architecture is documented but not implemented or hardware-selected.
 
 ---
 
@@ -803,23 +803,36 @@ Preferred simple assembled-board candidate discussed: Adafruit ADA5990, combinin
 - [ ] Confirm touch responsiveness and all existing application regressions.
 - [ ] Keep raw timing learning and additional IR protocol families as separate decisions.
 
-### Phase 10 — LoRa companion ecosystem investigation
+### Phase 10 — LoRa companion ecosystem and tiered voice investigation
 
 **Status: DEFERRED — LOW PRIORITY; USER-TRIGGERED INVESTIGATION ONLY.**
 
-Explore a small private ecosystem of pocket-sized ESP32 companion devices for an initial group of approximately 3–10 people. The user-approved direction is:
+Explore a small private ecosystem of pocket-sized ESP32 companion devices for an initial group of approximately 3–10 people. The refined user-approved architecture has two independent communications planes:
 
-- LoRa for simple text messages, GNSS position reports, device status and SOS/acknowledgement events.
-- A separate, dedicated push-to-talk voice radio; LoRa is not the continuous voice bearer.
-- Hybrid networking: direct communication first, with optional relays investigated later.
-- Adaptive location reporting to balance movement, freshness, airtime and battery life.
-- Integration with the existing Maps application through a separate remote-peer location model; do not replace the Gadget's local LocationSnapshotStore or GNSS provider arbitration.
+**Permanent LoRa data plane**
 
-The user's proposed Waveshare ESP32-C5-LCD-1.47-M is recorded as a display/controller candidate, not an integrated LoRa board. Preliminary alternatives include Heltec WiFi LoRa 32 V4, Heltec Wireless Tracker V2, LILYGO T3-S3, Waveshare ESP32-S3-LCD-1.47 and LILYGO T-LoRa Pager. These are research candidates only; no board, radio variant, antenna, protocol or voice technology has been selected.
+- All text messages, GNSS position reports, SOS events/acknowledgements, presence and device-status data always use LoRa.
+- Adaptive location reporting balances movement, freshness, battery, link quality, group size and legal airtime constraints.
+- Optional LoRa data-message relaying may be investigated separately.
+- Data/text do not silently fall back to Wi-Fi or cellular when LoRa is unavailable.
 
-When the user explicitly activates this investigation, assess UK radio requirements, direct/relay topology, existing LoRa stacks versus a custom protocol, identity/encryption/replay protection, adaptive location airtime and battery budget, GNSS performance, dedicated voice options, hardware size/power/antenna integration and the Maps remote-peer boundary. Deliver a feasibility assessment and prototype proposal. Do not purchase hardware or implement firmware as an automatic consequence of this roadmap entry.
+**Tiered voice plane**
 
-**Activation gate:** no work starts until the user explicitly says to trigger Phase 10. This investigation is independent of Phase 6 and must not displace the user's chosen active work. See [LoRa Companion Ecosystem Investigation](docs/LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md).
+1. **Local voice:** BLE for nearby peer discovery and session negotiation; Wi-Fi carries encrypted audio over a local network without internet. Use 2.4 GHz as the initial common-band candidate for compatibility with the existing ESP32-S3 Gadget, but measure festival congestion.
+2. **Cellular voice:** 4G LTE IP push-to-talk, with 5G optional, through a group communications service. The service coordinates sessions and forwards end-to-end encrypted media. Onboard modem and SIM/eSIM per companion remain candidates, not decisions.
+3. **Independent radio voice:** direct encrypted digital half-duplex radio if local Wi-Fi and cellular paths are unavailable. CC1101 continuous streaming plus Codec2 is an experimental candidate; other properly authorised digital-radio arrangements may be more suitable.
+
+A future `VoiceTransportManager` should select a usable bearer based on authenticated peer reachability, measured loss/latency/jitter, cellular health, radio quality, group compatibility and power policy. Use hysteresis to avoid flapping. Start with one common bearer per group; mixed-bearer routing is later work. If no safe/compliant bearer exists, voice is unavailable while LoRa data continues where possible.
+
+**Festival coexistence and privacy are design requirements.** Do not assume PMR446 or another shared licence-exempt channel is private or free from interference. Do not transmit on venue/security/medical/emergency assignments or autonomously scan and transmit on an apparently quiet frequency. Tier 3 must remain disabled until its UK regulatory, equipment-conformity and site-specific operating profile is validated. Encrypt voice end-to-end across all bearers and authenticate group membership independently of RF reachability.
+
+The user's proposed Waveshare ESP32-C5-LCD-1.47-M and preliminary alternatives (Heltec WiFi LoRa 32 V4, Heltec Wireless Tracker V2, LILYGO T3-S3, Waveshare ESP32-S3-LCD-1.47 and LILYGO T-LoRa Pager) remain research candidates only. No board, radio variant, modem, antenna, codec, server or protocol is selected.
+
+The main Gadget remains the richer user interface and Maps display. Its local `LocationSnapshotStore` and GNSS arbitration continue to represent the Gadget itself. Remote companions require a separate platform-owned peer-location collection; Maps may render it as a separate overlay without replacing the local position. The existing Gadget `ConnectivityManager` is not automatically the future voice selector.
+
+When the user explicitly activates this investigation, assess local Wi-Fi discovery/media, cellular PTT, direct-radio feasibility and UK rules, automatic selection/failover, mixed-bearer group routing, end-to-end privacy, LoRa airtime, power, antennas, battery, enclosure and venue deployment. Deliver a measured feasibility and prototype proposal. Do not purchase hardware or implement firmware automatically.
+
+The detailed proposal is in [LoRa Companion Ecosystem Investigation](docs/LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md) and [Companion Voice Transport Architecture](docs/COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md). Phase 10 remains deferred and does not displace the user's selected work; Phase 6 remains separately paused.
 
 ### Deferred — broader RF exploration
 
@@ -935,7 +948,7 @@ The PR #84 final head passed the strict C++11 host workflow ([run 50390541136](h
 
 **Phase 6 is paused by explicit user direction.** The separate [Home Portal project](https://github.com/mdrmx/home-portal) retains its deployed Node/Express/SQLite service, persistent state/command/event model and household kiosk on the Raspberry Pi. Its API remains loopback-bound at 127.0.0.1:8787. The CC1101 receive investigation and all remaining boiler/Gadget integration work are on hold until the user explicitly reopens Phase 6. Do not treat the older Phase 6 implementation sequence as the current next task.
 
-No next major implementation workstream has been selected. The user has added [Phase 10 — LoRa companion ecosystem investigation](docs/LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md) as a low-priority, user-triggered investigation. It explores pocket companions for LoRa text/location/SOS data, adaptive updates, optional relaying and a separate dedicated PTT voice system. It is not active; do not start hardware purchases or implementation until explicitly triggered. Phase 1 structural/memory follow-ups remain recorded but are not automatically promoted to active work.
+No next major implementation workstream has been selected. Phase 10 remains a low-priority, user-triggered investigation. Its proposed architecture keeps text/location/SOS on LoRa at all times and automatically selects voice from local BLE-discovered Wi-Fi, cellular IP PTT or a pre-authorised direct-radio tier. Privacy and festival spectrum coexistence are explicit requirements. The proposal is documented in [docs/LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md](docs/LORA_COMPANION_ECOSYSTEM_INVESTIGATION.md) and [docs/COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md](docs/COMPANION_VOICE_TRANSPORT_ARCHITECTURE.md); no implementation or hardware selection is authorised. Phase 1 structural/memory follow-ups remain recorded but are not automatically promoted to active work.
 
 Phase 1 also remains open for broader module-boundary cleanup and a comparison against the Phase 0 memory baseline. Phase 2 and 3 are complete, with TLS verification, provider-failure injection and fuller runtime memory profiling retained as follow-ups. Keep new work reviewable and branch/PR-based; directly commit to main only for explicitly requested documentation-only maintenance.
 
@@ -1577,4 +1590,6 @@ This closes hardware bring-up, not software integration. The platform-neutral NM
 
 - **2026-12-19 — Version 5.82:** Reconciled the documentation after PRs #82–#84 merged. Recorded PR #84 merge commit 8b300f4723359ba015fc1e049b9a952642c5f8b9, final strict C++11 workflow pass ([run 50390541136](https://github.com/mdrmx/esp32-gadget/actions/runs/50390541136)) and user-confirmed device acceptance for Wi-Fi settings restoration, tile-boundary panning, zoom/tile/cache behaviour, outdoor follow/recenter and extended runtime. Updated the Maps MVP, Phase 4 application/location records, GNSS validation record, README and current handover; Maps MVP is now marked complete while offline maps, routing/geocoding and provider production review remain deferred. Reconciled Phase 6 to the deployed Home Portal foundation/kiosk and current CC1101 receive investigation, while keeping the boiler protocol, Gadget Home client and secure LAN/remote path outstanding. This is a documentation-only update; no firmware, source, test or script files are changed.
 
-- **2026-12-19 — Version 5.83:** Recorded Phase 6 as paused by explicit user direction and removed it as the assumed next workstream. Added Phase 10, a low-priority, user-triggered LoRa companion ecosystem investigation, with a dedicated investigation brief covering pocket companions, LoRa text/location/SOS, adaptive updates, optional relaying, separate PTT voice, preliminary hardware candidates and UK regulatory review. Updated README and current handover. This is documentation-only; no firmware, source, test, script or other code files were changed.
+- **2026-12-19 — Version 5.83:** Recorded Phase 6 as paused by explicit user direction and removed it as the assumed next workstream. Added Phase 10 as a low-priority, user-triggered LoRa companion investigation. Documentation-only; no code files changed.
+
+- **2026-12-20 — Version 5.84:** Refined Phase 10 around the user's tiered voice proposition. LoRa remains the permanent transport for text, location, SOS and device data. Voice may select local BLE-discovered Wi-Fi, cellular IP PTT or an independently validated direct-radio tier; automatic quality-based selection, hysteresis, end-to-end group encryption, mixed-bearer future routing and festival spectrum coexistence are recorded. Added a dedicated voice-transport architecture note and clarified remote-peer location and connectivity boundaries in the relevant development documents. Documentation-only; no firmware, source, test, script or other code files were changed.
