@@ -3,7 +3,7 @@
 **Decision status:** Agreed architectural direction  
 **Recorded:** 2026-12-02  
 **Scope:** ESP32 Gadget, Raspberry Pi Home Portal and the connected device ecosystem  
-**Implementation status (2026-12-19):** The separate [Home Portal repository](https://github.com/mdrmx/home-portal) has its Express/SQLite service, device/capability registry, desired/observed state, authenticated clients, persistent command queue, unified event journal/SSE stream and household kiosk deployed on the Raspberry Pi. The Pi is running Debian GNU/Linux 13.8 (Trixie, ARM64) with Node.js 26.14.0; the official 800 × 480 DSI touchscreen and touch input are validated, and the systemd service/kiosk autostart work. The API deliberately remains bound to 127.0.0.1:8787; authenticated LAN exposure, secure remote ingress and the ESP32 Gadget client are not yet implemented. CC1101 receive-side investigation for the existing thermostat is in progress at 433.920 MHz OOK, but the protocol and command semantics remain provisional and no guessed transmission is permitted.
+**Implementation status (updated 2026-12-20):** The separate [Home Portal repository](https://github.com/mdrmx/home-portal) has its Express/SQLite service, device/capability registry, desired/observed state, authenticated clients, persistent command queue, unified event journal/SSE stream and household kiosk deployed on the Raspberry Pi. The Pi is running Debian GNU/Linux 13.8 (Trixie, ARM64) with Node.js 26.14.0; the official 800 × 480 DSI touchscreen and touch input are validated, and the systemd service/kiosk autostart work. The API deliberately remains bound to 127.0.0.1:8787; authenticated LAN exposure, secure remote ingress and the ESP32 Gadget client are not yet implemented. **Phase 6 is paused by explicit user direction.** The CC1101 receive-side investigation has an observed 433.920 MHz OOK capture baseline and provisional candidate analysis, but no verified protocol or command semantics; no further investigation or guessed transmission is authorised until Phase 6 is explicitly reopened. The next Gadget work is the separately documented Device UX and Power Management stage.
 
 ## 1. Purpose
 
@@ -235,7 +235,7 @@ See the separate [Home Portal repository](https://github.com/mdrmx/home-portal) 
 - [ ] Provide a deliberately secured LAN-access path for the Gadget; the current API listener remains loopback-only.
 - [ ] Implement secure remote ingress to the same Home API.
 
-**CC1101 and boiler target — receive-side investigation in progress**
+**CC1101 and boiler target — PAUSED BY USER DIRECTION**
 
 - [ ] Identify the exact thermostat and boiler receiver make/model.
 - [x] Establish an observed target transmission frequency of approximately 433.920 MHz.
@@ -249,7 +249,7 @@ See the separate [Home Portal repository](https://github.com/mdrmx/home-portal) 
 - [ ] Only after evidence is sufficient, implement the minimum target-specific protocol adapter.
 - [ ] Retain the original thermostat, boiler receiver and manufacturer safety controls; do not bypass safety circuitry.
 
-The latest merged Home Portal investigation record consolidates 11 direction-labelled captures. Candidate A/B words are complementary and alternate within each transition train; they are not separate ON/OFF labels. Candidate bit 32 tracks demand direction in the current sample set, but could still be a state field or a parity/checksum effect. No protocol family, frame boundary, bit order or checksum is confirmed. Do not transmit candidate values. The next agreed experiment is one continuous simultaneous-channel recording across several explicitly marked DAY → NIGHT → DAY → NIGHT changes, with physical action times and thermostat demand-symbol state recorded before and after each switch.
+The latest merged Home Portal investigation record consolidates 11 direction-labelled captures. Candidate A/B words are complementary and alternate within each transition train; they are not separate ON/OFF labels. Candidate bit 32 tracks demand direction in the current sample set, but could still be a state field or a parity/checksum effect. No protocol family, frame boundary, bit order or checksum is confirmed. Do not transmit candidate values. **When Phase 6 is explicitly reopened**, the previously agreed next experiment is one continuous simultaneous-channel recording across several explicitly marked DAY → NIGHT → DAY → NIGHT changes, with physical action times and thermostat demand-symbol state recorded before and after each switch.
 
 **ESP32 Gadget integration — not yet implemented**
 
@@ -270,7 +270,7 @@ The Home Portal platform, state/command/event foundation and household touchscre
 Hardware readiness as of 2026-12-19:
 
 - **GNSS and Maps:** the Whadda WPI430 / u-blox NEO-7M is integrated with the Waveshare ESP32-S3 over Serial1 (9600 baud, GPIO44 RX / GPIO43 TX). PRs #77–#80 deliver the NMEA parser, P2 demand contract, ESP32 provider and metadata/source arbitration; PR #81 adds demand-filtered tracking publication. The user-confirmed integrated outdoor position 53.528735, -2.267590 matched ground truth to approximately 2–3 metres. Maps is now a fully implemented and hardware-validated raster MVP through PRs #82–#84: panning, zoom, tile/cache behaviour, live follow/recenter, Wi-Fi modal restoration and extended-runtime checks all pass on the device. See GNSS Hardware Validation and Maps raster-tile MVP. The WPI430 has no wired power-enable line, so GNSS UART acquisition remains continuous.
-- **Home Portal / CC1101:** the Pi-hosted Home Portal foundation and household kiosk are deployed. CC1101 receive-side analysis is in progress at 433.920 MHz OOK. Eleven direction-labelled captures currently support provisional candidate words, not a decoded or verified protocol. Do not transmit candidate values. See the separate [Home Portal roadmap](https://github.com/mdrmx/home-portal/blob/main/docs/HOME_PORTAL_ROADMAP.md).
+- **Home Portal / CC1101:** the Pi-hosted Home Portal foundation and household kiosk are deployed. Phase 6 is paused by user direction. The existing 433.920 MHz OOK observations and eleven direction-labelled captures support provisional candidate words, not a decoded or verified protocol. Do not continue the investigation or transmit candidate values unless Phase 6 is explicitly reopened. See the separate [Home Portal roadmap](https://github.com/mdrmx/home-portal/blob/main/docs/HOME_PORTAL_ROADMAP.md).
 - **NFC:** an NFC module has been reported as received, but its exact model and revision remain unconfirmed in the project record. Confirm the actual module before selecting the interface and library.
 - **IR upgrade:** the Adafruit ADA5990 integrated IR transceiver remains a candidate upgrade to the completed NEC MVP, not a reopening of Phase 5.
 - **Cellular:** deferred pending a separate modem, network-mode and power decision.
@@ -288,18 +288,17 @@ Broader RF exploration — additional devices, sensor networking, generic sub-GH
 7. **Explicit capability permissions:** household and personal access are separate and intentional.
 8. **Truthful state:** accepted, transmitted, acknowledged and confirmed are distinct outcomes.
 9. **Safety preservation:** integrating controls must not bypass manufacturer safety arrangements.
-10. **Incremental delivery:** the ESP32 Remote Control application-ownership boundary is complete and validated. The WPI430 GNSS hardware is now validated and its platform provider is the current Gadget software workstream; the Home Portal foundation and first boiler/thermostat device integration remain a separate home-domain workstream.
+10. **Incremental delivery:** the ESP32 Remote Control application-ownership boundary, GNSS provider and Maps MVP are complete and validated. The next Gadget software stage is Device UX and Power Management; the Home Portal boiler integration remains a separate, paused home-domain workstream.
 
 ## 10. Current agreed implementation order
 
-1. Continue the target-specific CC1101 receive investigation in the separate Home Portal project. Run the agreed continuous, direction-labelled DAY/NIGHT capture and establish framing/field semantics before any transmission.
-2. Once the protocol is established, implement the minimum safe boiler/thermostat adapter on the Pi and expose truthful command/observation outcomes through the existing Home Portal command/state model.
-3. Design and implement a secured LAN access boundary for the Home API, then build the ESP32 Gadget Home/Smart Home client behind the existing launcher tile. The Pi remains the home authority; the Gadget remains independently authoritative for its personal domain.
-4. Add secure away-from-home access to that same Home API. Initially the Gadget needs a Wi-Fi uplink (such as a phone hotspot); cellular remains deferred.
-5. Keep the completed GNSS/Maps MVP stable. Maps hardware validation is complete; no further Maps MVP implementation is currently required. Later offline maps/routing/geocoding and a production map-provider review are separate future decisions.
-6. Continue Phase 1 structural/module-boundary follow-ups and a comparison against the Phase 0 memory baseline. Confirm the received NFC module's exact identity before NFC implementation; keep the integrated IR upgrade separate.
+1. **Complete Device UX and Power Management on the existing ESP32-S3 Touch LCD 2.** The agreed design covers manual brightness, inactivity blackout, tap-to-wake, photoresistor-driven adaptive brightness, a launcher-accessible Settings application, persistent device preferences, global font scales and battery status in the shared header. The design is documented in [Device UX and Power Management](DEVICE_UX_POWER_MANAGEMENT.md); implementation has not started. This stage does not replace the current hardware or add NFC/boiler features.
+2. **After that stage, agree the next hardware-focused workstream explicitly.** NFC remains deferred until the exact module model/revision and interface are confirmed. The integrated IR transceiver remains a separate candidate upgrade to the completed NEC MVP.
+3. **Keep Phase 6 paused.** Do not continue CC1101 investigation, implement the boiler adapter, open the Home API to the LAN, or build the Gadget Home client unless the user explicitly reopens Phase 6. The Pi Home Portal platform/kiosk remain deployed, and its API remains loopback-bound.
+4. **Keep completed GNSS and Maps stable.** The WPI430 provider, tracking integration and Maps MVP are merged and hardware-validated. Offline maps, routing, geocoding and production map-provider review are separate future decisions.
+5. **Keep Phase 1 structural/memory follow-ups and Phase 2 hardening separate.** They remain recorded follow-ups and are not automatically promoted ahead of the agreed Device UX stage.
+6. **Keep Phase 10 parked and user-triggered.** The LoRa companion/voice proposal does not displace the selected Gadget work.
 
-This sequencing does not make the Pi the authority over the Gadget's personal domain. It makes the Pi the authority for registered home devices and shared home state.
-
+The Home Portal remains authoritative for home-scoped devices if Phase 6 is resumed; this sequencing does not make the Pi the authority over the Gadget's personal domain.
 
 The preceding implementation order supersedes the older handover list below. Maps is now complete through PRs #82–#84 and has passed all user-confirmed hardware checks. The current next work is the Phase 6 CC1101 receive investigation, followed by safe protocol implementation, the secured Home API LAN boundary and the Gadget Home client. This remains a target-specific boiler investigation, not a generic RF test phase.
