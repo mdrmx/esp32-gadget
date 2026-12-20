@@ -210,7 +210,7 @@ PR #75 — [Add bounded, user-enabled NEC learning to Remote Control](https://gi
 
 - [PR #76 — Complete Remote Control application ownership boundary](https://github.com/mdrmx/esp32-gadget/pull/76) merged into `main` at `3fbc30effecdacc2aaf9e8a39741ee1880f199da`. `RemoteControlApp` now owns the preset store, runtime, editor, unsaved editor state, mapping resolution and lifecycle policy. The platform retains the Preferences adapter, IR services, hardware and renderer adapters.
 - The strict C++11 workflow passed all ten host-test stages in [run 46912321451](https://github.com/mdrmx/esp32-gadget/actions/runs/46912321451). The final review thread was resolved. The user confirms presets are editable and usable and the complete Remote UI works as intended on the Waveshare device.
-- This closes the Remote application-domain boundary. Phase 1 remains open only for broader module-structure and memory-baseline follow-ups; the next major implementation workstream is the Raspberry Pi Home Portal / CC1101 boiler integration.
+- This closes the Remote application-domain boundary. Phase 1 remains open only for broader module-structure and memory-baseline follow-ups. At the time of this 2026-12-02 progress note, the next major implementation workstream was identified as the Raspberry Pi Home Portal / CC1101 boiler integration; Phase 6 was subsequently paused by user direction. The current next Gadget workstream is Device UX and Power Management, as recorded in the canonical roadmap.
 
 
 ## Phase 7 — GNSS, tracking and Maps MVP
