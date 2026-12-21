@@ -1,0 +1,155 @@
+#include <stdint.h>
+#include <stdio.h>
+
+#include "src/services/AdaptiveBrightnessPolicy.h"
+
+namespace {
+
+int failures = 0;
+
+#define CHECK(condition) do { \
+  if (!(condition)) { \
+    fprintf(stderr, "FAIL line %d: %s\\n", __LINE__, #condition); \
+    ++failures; \
+  } \
+} while (0)
+
+void testBeginAndValidation() {
+  AdaptiveBrightnessPolicy policy;
+  CHECK(!policy.isStarted());
+  CHECK(!policy.begin(0, 0));
+  CHECK(!policy.begin(0, 101));
+  CHECK(policy.begin(100, 80));
+  CHECK(policy.mode() == AdaptiveBrightnessPolicy::Mode::Manual);
+  CHECK(policy.brightnessPercent() == 80);
+  CHECK(policy.manualBrightnessPercent() == 80);
+  CHECK(!policy.setManualBrightnessPercent(0));
+  CHECK(!policy.setManualBrightnessPercent(101));
+  CHECK(!policy.setAutomaticLimits(0, 100));
+  CHECK(!policy.setAutomaticLimits(90, 20));
+  CHECK(!policy.setCalibration(500, 500));
+  CHECK(!policy.setCalibration(1000, 1050));
+  CHECK(!policy.setCalibration(4000, 4096));
+}
+
+void testDarkAndBrightCalibrationEndpoints() {
+  AdaptiveBrightnessPolicy policy;
+  CHECK(policy.begin(0, 100, AdaptiveBrightnessPolicy::Mode::Automatic));
+  CHECK(policy.setAutomaticLimits(20, 90));
+  CHECK(policy.setCalibration(400, 3400));
+
+  CHECK(policy.update(100, true, 400));
+  CHECK(policy.hasReading());
+  CHECK(policy.filteredAdc() == 400);
+  CHECK(policy.targetBrightnessPercent() == 20);
+  CHECK(policy.brightnessPercent() == 98);
+
+  // Repeated full-scale samples move the filtered input to the bright clamp.
+  for (uint32_t now = 200; now <= 2200; now += 100) {
+    policy.update(now, true, 4095);
+  }
+  CHECK(policy.targetBrightnessPercent() == 90);
+}
+
+void testMidpointMappingAndSmoothing() {
+  AdaptiveBrightnessPolicy policy;
+  CHECK(policy.begin(0, 100, AdaptiveBrightnessPolicy::Mode::Automatic));
+  CHECK(policy.setAutomaticLimits(20, 100));
+  CHECK(policy.setCalibration(500, 3500));
+
+  CHECK(policy.update(100, true, 2000));
+  CHECK(policy.targetBrightnessPercent() == 60);
+  CHECK(policy.brightnessPercent() == 98);
+  CHECK(policy.update(200, false, 0));
+  CHECK(policy.brightnessPercent() == 96);
+
+  // A sudden dark sample is filtered rather than causing an immediate jump.
+  CHECK(policy.update(350, true, 500));
+  CHECK(policy.brightnessPercent() == 94);
+  CHECK(policy.filteredAdc() > 500);
+  CHECK(policy.targetBrightnessPercent() > 20);
+}
+
+void testManualModeAndAutomaticModeTransitions() {
+  AdaptiveBrightnessPolicy policy;
+  CHECK(policy.begin(0, 75));
+  CHECK(policy.setManualBrightnessPercent(55));
+  CHECK(policy.brightnessPercent() == 55);
+  CHECK(policy.setMode(AdaptiveBrightnessPolicy::Mode::Automatic));
+  CHECK(policy.update(100, true, 3500));
+  CHECK(policy.targetBrightnessPercent() == 100);
+  CHECK(policy.brightnessPercent() == 57);
+
+  CHECK(policy.setManualBrightnessPercent(42));
+  CHECK(policy.setMode(AdaptiveBrightnessPolicy::Mode::Manual));
+  CHECK(policy.brightnessPercent() == 42);
+  CHECK(!policy.update(1000, true, 250));
+  CHECK(policy.brightnessPercent() == 42);
+  CHECK(policy.manualBrightnessPercent() == 42);
+}
+
+void testLimitsAndCalibrationRecomputeTarget() {
+  AdaptiveBrightnessPolicy policy;
+  CHECK(policy.begin(0, 100, AdaptiveBrightnessPolicy::Mode::Automatic));
+  CHECK(policy.setCalibration(500, 3500));
+  CHECK(policy.update(100, true, 2000));
+  CHECK(policy.targetBrightnessPercent() == 60);
+
+  CHECK(policy.setAutomaticLimits(30, 70));
+  CHECK(policy.targetBrightnessPercent() == 50);
+  CHECK(policy.setCalibration(1000, 3000));
+  CHECK(policy.targetBrightnessPercent() == 50);
+  CHECK(!policy.setAutomaticLimits(80, 70));
+}
+
+void testHysteresisAndGradualOutput() {
+  AdaptiveBrightnessPolicy policy;
+  CHECK(policy.begin(0, 50, AdaptiveBrightnessPolicy::Mode::Automatic));
+  CHECK(policy.setAutomaticLimits(20, 100));
+  CHECK(policy.setCalibration(0, 4000));
+
+  CHECK(!policy.update(100, true, 1500));
+  const uint8_t initialTarget = policy.targetBrightnessPercent();
+  CHECK(initialTarget == 50);
+
+  CHECK(!policy.update(150, true, 1520));
+  CHECK(!policy.update(200, true, 1480));
+  CHECK(policy.targetBrightnessPercent() == initialTarget);
+
+  // Large movement changes the target, but output moves no faster than 2%/100ms.
+  CHECK(policy.update(350, true, 4000));
+  CHECK(policy.targetBrightnessPercent() > initialTarget);
+  const uint8_t before = policy.brightnessPercent();
+  CHECK(policy.update(450, false, 0));
+  CHECK(policy.brightnessPercent() == before + 2);
+  CHECK(!policy.update(549, false, 0));
+  CHECK(policy.update(550, false, 0));
+}
+
+void testAutomaticOutputRollover() {
+  AdaptiveBrightnessPolicy policy;
+  const uint32_t start = UINT32_MAX - 50U;
+  CHECK(policy.begin(start, 100, AdaptiveBrightnessPolicy::Mode::Automatic));
+  CHECK(policy.update(start + 100U, true, 0));
+  CHECK(policy.brightnessPercent() == 98);
+}
+
+}  // namespace
+
+int main() {
+  testBeginAndValidation();
+  testDarkAndBrightCalibrationEndpoints();
+  testMidpointMappingAndSmoothing();
+  testManualModeAndAutomaticModeTransitions();
+  testLimitsAndCalibrationRecomputeTarget();
+  testHysteresisAndGradualOutput();
+  testAutomaticOutputRollover();
+
+  if (failures != 0) {
+    fprintf(stderr, "%d adaptive brightness test(s) failed.\\n", failures);
+    return 1;
+  }
+
+  puts("AdaptiveBrightnessPolicy tests passed.");
+  return 0;
+}
