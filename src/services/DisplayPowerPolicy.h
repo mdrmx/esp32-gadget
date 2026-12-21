@@ -80,6 +80,13 @@ class DisplayPowerPolicy {
     }
 
     if (wakeTouchActive_) {
+      if (touchStarted) {
+        // A fresh controller DOWN edge proves this is a new contact. Recover
+        // even if the previous wake contact's UP sample was lost.
+        wakeTouchActive_ = false;
+        lastActivityMs_ = nowMs;
+        return false;
+      }
       if (touchReleased) wakeTouchActive_ = false;
       return true;
     }
