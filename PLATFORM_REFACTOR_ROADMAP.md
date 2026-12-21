@@ -1,7 +1,7 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.88
+**Version:** 5.89
 **Last reviewed:** 2026-12-21
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
@@ -69,7 +69,7 @@ This section captures the state observed when the roadmap was created. It is a s
 - The user's rear-side photograph shows the `Rev2.0` marking and matches the Waveshare ESP32-S3 Touch LCD 2 V2 PCB silkscreen and P1/P2 connector layout.
 - The V2 schematic maps `LCD_BL` to GPIO1. The circuit is active-high and drives an SS8050 NPN backlight switch through a 1kΩ base resistor; the firmware's existing `LCD_BL = 1` assignment is correct and the net is suitable for LEDC/PWM control. The panel-reset net maps to GPIO0 through an optional R16 (NC/0R); the firmware's `LCD_RST = -1` software-reset configuration is consistent with the Waveshare example.
 - The V2 schematic maps onboard `BAT_ADC` to GPIO5 (ADC1 channel 4). R19 = 200kΩ (VBAT side) and R20 = 100kΩ (ground side), nominally `VBAT ≈ VADC × 3`. GPIO5 is internal and not exposed on P1/P2; calibration against a multimeter is still required before a battery percentage is reported.
-- The V2 schematic includes `BAT_STATUS` / `CHG_DET` detection circuitry. A secondary V2 pinout cross-reference associates charge status with GPIO18. Since the current Gadget firmware uses GPIO18 for IR transmission, treat this as a potential pin conflict and do not enable charge-status reads until the net mapping and electrical interaction are confirmed. A future battery-status implementation may require relocating the IR transmitter.
+- The V2 schematic includes `BAT_STATUS` / `CHG_DET` detection circuitry. A secondary V2 pinout cross-reference associates charge status with GPIO18. The IR transmitter is reassigned to GPIO17 in branch `device-ux/ir-tx-gpio17`, leaving GPIO18 reserved for charge-status validation. GPIO17 is exposed on P1 and is the camera PWDN line; this allocation is valid only while the camera connector remains unpopulated. If a camera is fitted later, the IR transmitter must be reassigned. Physical emitter rewiring and charge-signal electrical validation remain outstanding.
 - GPIO2 (ADC1 channel 1, P1 pin 1) is the preferred photoresistor input while the camera connector remains unpopulated. GPIO2 is also allocated as CAM_D7 at the camera connector, so camera and photoresistor use are mutually exclusive. Use a 3.3V-safe divider.
 
 Do not assume an external 5V boost stage or an external battery divider. The direct-battery arrangement is based on the user's report; circuit details are from the manufacturer V2 schematic. See [Waveshare ESP32-S3-Touch-LCD-2 documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2) and [Device UX and Power Management](docs/DEVICE_UX_POWER_MANAGEMENT.md).
