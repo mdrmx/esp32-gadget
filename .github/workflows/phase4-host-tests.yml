@@ -43,6 +43,9 @@ jobs:
       - name: ApplicationManager
         run: sh scripts/test-application-manager.sh
 
+      - name: Display power policy
+        run: sh scripts/test-display-power-policy.sh
+
       - name: Maps application
         run: sh scripts/test-maps-app.sh
 
