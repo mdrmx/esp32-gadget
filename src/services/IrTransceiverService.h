@@ -12,9 +12,8 @@
 // polling cannot interfere with the shared touch/application loop.
 class IRTransceiverService {
  public:
-  enum : uint8_t {
-    TransmitterPin = IRHardwareConfig::IR_TRANSMITTER_OUTPUT_PIN
-  };
+  static constexpr int TransmitterPin =
+      IRHardwareConfig::IR_TRANSMITTER_OUTPUT_PIN;
 
   IRTransceiverService();
 
