@@ -26,22 +26,23 @@ Deliver this incrementally. Keep the current Waveshare board and all existing wo
 - The current board is the Waveshare ESP32-S3 Touch LCD 2: ESP32-S3R8, 2-inch 240 × 320 ST7789 display, CST816D capacitive touch, 8MB PSRAM and 16MB flash.
 - The user reports a 2,000mAh single-cell battery connected directly to the board's 3.7V MX1.25 battery connector.
 - The Adafruit PowerBoost 1000C is no longer part of the prototype power path. Do not use the earlier PowerBoost/5V arrangement as a current assumption.
-- Waveshare's V2 schematic shows the ETA6098 charger and onboard battery-voltage divider `BAT_ADC`. The V2 values are R19 = 200kΩ (VBAT side) and R20 = 100kΩ (ground side), giving a nominal divider factor of 3: `VBAT ≈ VADC × 3`. The schematic also includes `BAT_STATUS` / `CHG_DET` charge-detection circuitry. These signals must be traced to the MCU GPIOs and electrically validated on the installed board before firmware uses them.
-- The user's photograph matches the V2 / Rev2.0 PCB layout and its P1/P2 connector labelling. No explicit revision text is legible in the photograph, so the revision identification is recorded as a strong visual match, not a readable PCB revision inscription.
+- Waveshare's V2 schematic maps the onboard battery-voltage sense net `BAT_ADC` to ESP32-S3 GPIO5 (ADC1 channel 4). The divider is R19 = 200kΩ from VBAT and R20 = 100kΩ to GND, giving the nominal conversion `VBAT ≈ VADC × 3`. GPIO5 is an onboard ADC input and is not brought out on P1/P2.
+- The V2 schematic includes `BAT_STATUS` / `CHG_DET` charge-detection circuitry. A secondary V2 pinout cross-reference associates charge status with GPIO18. Because this firmware already uses GPIO18 for IR transmission, treat that status assignment as a potential pin conflict: do not read the status signal or change the IR pin until the net mapping and electrical interaction are confirmed against the V2 board.
+- The user's photograph clearly shows the `Rev2.0` PCB marking and matches the V2 P1/P2 connector layout. The installed board is therefore identified as V2 / Rev2.0.
 - Do not add an external battery divider. First use the onboard network, establish the ADC GPIO mapping, and calibrate the measured cell voltage against a multimeter.
 
 References: [Waveshare ESP32-S3-Touch-LCD-2 documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2), [V1 schematic](https://files.waveshare.com/wiki/ESP32-S3-LCD-2/ESP32-S3-Touch-LCD-2-SchDoc.pdf), [V2 schematic](https://files.waveshare.com/wiki/ESP32-S3-Touch-LCD-2/ESP32-S3-Touch-LCD-2_V2.pdf).
 
 ### Current firmware observations
 
-- `src/hardware/DisplayManager.h` currently defines `LCD_BL = 1`, configures GPIO1 as an output and drives it HIGH after display initialisation; it passes `LCD_RST = -1` to the display driver. The V2 schematic shows a revised, transistor-controlled backlight circuit and a separate `LCD_BL` net. The firmware's GPIO1 assignment has not yet been reconciled conclusively with the V2 schematic's MCU pin-assignment table. Do not change the pin or attach PWM until the exact `LCD_BL` GPIO is traced; the current constant is an unresolved firmware/hardware mapping, not a verified V2 assignment.
+- `src/hardware/DisplayManager.h` defines `LCD_BL = 1`, configures GPIO1 as an output and drives it HIGH after display initialisation. This is the correct V2 mapping: the V2 GPIO table maps IO1 to `LCD_BL`; the display circuit uses a 1kΩ base resistor and SS8050 NPN transistor to switch the LEDK backlight path. The control is active-high and suitable for LEDC/PWM dimming. The existing `LCD_RST = -1` agrees with the Waveshare example's software-reset configuration; the schematic shows the optional panel-reset connection through R16 (NC/0R) to GPIO0. Do not change the reset wiring or pin as part of brightness control.
 - `src/ui/HeaderRenderer.h` draws the app title, clock and Wi-Fi indicator. Its Wi-Fi indicator has a reserved visual region and an expanded touch target; the new battery display must preserve the Wi-Fi hit target and avoid making the battery icon interactive.
 - `src/ui/TextRenderer.h` accepts per-call text sizes, but application renderers also contain fixed sizes and geometry. A global font setting therefore needs a coordinated renderer/layout update, not only one change to `TextRenderer`.
 - The platform already owns Wi-Fi preferences and connection management. Settings must reuse that existing path rather than create a second network manager.
 - `ApplicationManager` currently has a fixed capacity of four registered applications. Weather, Remote Control and Maps are registered; Settings would be the fourth. The agreed design is to increase the bounded capacity to eight to leave room for future applications without dynamic allocation.
 - The launcher currently has a fixed six-item visual catalogue. Settings adds another entry; the catalogue geometry/navigation must be revised and tested on the 320 × 240 panel.
 
-Known external pin uses relevant to the audit include IR receiver GPIO6, IR transmitter GPIO18, GNSS Serial1 RX GPIO44 and TX GPIO43. The V2 P1/P2 headers expose GPIO2 and GPIO4; both are ESP32-S3 ADC1-capable candidates and neither is assigned by the current IR/GNSS firmware. GPIO2 is the preferred provisional photoresistor input for this build, provided the camera module remains disconnected (the camera connector shares GPIO resources). Keep the photoresistor divider entirely within 0–3.3V. This is a proposed allocation, not a firmware assignment or a measured electrical validation. The exact V2 `LCD_BL`, `BAT_ADC`, `BAT_STATUS` and `CHG_DET` MCU mappings remain to be confirmed from the schematic/board net trace before use.
+Known active pin uses include IR receiver GPIO6, IR transmitter GPIO18, GNSS Serial1 RX GPIO44 and TX GPIO43. The V2 mapping now confirms `LCD_BL` GPIO1 and `BAT_ADC` GPIO5. GPIO2 (ADC1 channel 1) is exposed at P1 pin 1 and is the preferred photoresistor input. It is assigned to the camera interface as CAM_D7, but the camera connector is visibly unpopulated in the user's photograph and the project does not currently use a camera. Reserve GPIO2 for the photoresistor only while that remains true. Keep the photoresistor divider entirely within 0–3.3V. The remaining unresolved issue is the V2 charge-status mapping: a secondary reference associates it with GPIO18, which is already occupied by IR TX.
 
 ## 3. Display power management
 
@@ -76,7 +77,7 @@ The user has a photoresistor available for testing. The sensor has not yet been 
 
 ### Hardware audit
 
-- Preferred provisional input: GPIO2 (ADC1-capable and exposed on the V2 P1 header). It is not used by the current IR receiver/transmitter or GNSS assignments. This allocation assumes the camera connector remains unpopulated; the camera interface shares GPIO2 and must be treated as mutually exclusive. Confirm the physical pin and 3.3V-safe divider before wiring.
+- Preferred input: GPIO2 (ADC1 channel 1), exposed as P1 pin 1. It is not used by current IR or GNSS firmware. It also carries camera signal CAM_D7, so it is available only while the camera connector remains unpopulated. The user's photograph shows the camera FPC connector empty. Treat the camera and photoresistor as mutually exclusive uses. Confirm the physical P1 pin orientation before wiring and keep the divider output within 0–3.3V.
 - Build a suitable voltage divider for the photoresistor. Keep the ESP32 ADC input within its permitted range; never expose it to battery voltage or a 5V signal.
 - Record the resistor value, wiring, board revision, ADC attenuation/range and sensor placement.
 - Prefer ADC1 where practical because Wi-Fi concurrency can complicate ADC2 use on ESP32-family devices.
@@ -154,7 +155,7 @@ The first implementation should cover shared header, launcher, Settings and comm
 
 ### Hardware approach
 
-Use the V2 onboard `BAT_ADC` network: R19 = 200kΩ and R20 = 100kΩ, nominally `VBAT ≈ VADC × 3`. The board photograph matches the V2 / Rev2.0 layout. The remaining audit item is tracing `BAT_ADC` to its MCU GPIO and validating the signal under battery-only and USB-connected conditions. The V2 schematic also contains `BAT_STATUS` / `CHG_DET` circuitry; their MCU routing and logic polarity still require confirmation. Do not infer charging state from USB presence alone.
+Use the V2 onboard `BAT_ADC` network on GPIO5 (ADC1 channel 4): R19 = 200kΩ and R20 = 100kΩ, nominally `VBAT ≈ VADC × 3`. The photograph confirms Rev2.0 and the schematic identifies the ADC pin. Physical calibration against a multimeter remains required before reporting a percentage. The V2 schematic includes `BAT_STATUS` / `CHG_DET` logic; a secondary pinout reference associates charge status with GPIO18, already used for IR TX. Treat this as an unresolved electrical conflict until the V2 net route and live behaviour are verified. Do not infer charging state from USB presence alone.
 
 Do not guess the ADC pin, copy pin assignments from another Waveshare product, or introduce an external divider before this audit. Check for contention with the existing IR/GNSS/backlight pin assignments and any exposed accessory wiring.
 
@@ -185,7 +186,7 @@ Do not report hours/minutes remaining from voltage alone. A defensible time-to-e
 
 | Order | Slice | Main deliverable | Key validation |
 |---:|---|---|---|
-| 0 | Hardware/interface audit | Identify V2 / Rev2.0 layout; record V2 battery divider; provisionally select GPIO2 ADC1 for photoresistor; finish exact `LCD_BL`, `BAT_ADC`, `BAT_STATUS` and `CHG_DET` MCU mapping and electrical checks | Photo/silkscreen match, schematic trace, pin-conflict review, multimeter/logic validation |
+| 0 | Hardware/interface audit | Identify V2 / Rev2.0; confirm `LCD_BL` GPIO1 / PWM path and `BAT_ADC` GPIO5 / ×3 divider; allocate photoresistor to GPIO2 ADC1 while camera is unused; resolve potential GPIO18 charge-status / IR-TX conflict | Schematic trace, pin-conflict review, brightness/PWM smoke test, battery-voltage meter comparison and charge-status validation |
 | 1 | Display power controller | Manual PWM brightness, timeout blackout, tap-to-wake | Physical brightness/wake/gesture tests; platform services remain active |
 | 2 | Ambient brightness | Photoresistor sampling, calibration, filtering, hysteresis and auto/manual policy | Dark/indoor/outdoor sensor tests |
 | 3 | Settings foundation and app | Persistent device settings, Settings registration, launcher entry and existing Wi-Fi preferences reuse | Host tests, restart persistence, app/modal lifecycle and physical launcher regression |
