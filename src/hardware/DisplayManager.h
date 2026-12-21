@@ -40,7 +40,17 @@ public:
     }
 
     pinMode(LCD_BL, OUTPUT);
-    digitalWrite(LCD_BL, HIGH);
+    backlightPwmAttached_ = ledcAttach(
+      LCD_BL,
+      BACKLIGHT_PWM_FREQUENCY_HZ,
+      BACKLIGHT_PWM_RESOLUTION_BITS);
+    if (backlightPwmAttached_) {
+      ledcWrite(LCD_BL, BACKLIGHT_PWM_MAX_DUTY);
+    } else {
+      // Preserve the original fully-on behaviour if LEDC setup fails. The
+      // controller can still black out and restore the display as GPIO output.
+      digitalWrite(LCD_BL, HIGH);
+    }
 
     width_ = display_->width();
     height_ = display_->height();
@@ -62,6 +72,25 @@ public:
 
   int width() const { return width_; }
   int height() const { return height_; }
+
+  bool backlightPwmAvailable() const { return backlightPwmAttached_; }
+
+  // Brightness is a percentage. Zero is reserved for display blackout;
+  // non-zero values are mapped to the 8-bit LEDC duty range.
+  bool setBacklightBrightnessPercent(uint8_t percent) {
+    if (display_ == nullptr || percent > 100) return false;
+
+    if (backlightPwmAttached_) {
+      const uint32_t duty =
+        (static_cast<uint32_t>(percent) * BACKLIGHT_PWM_MAX_DUTY + 50U) /
+        100U;
+      return ledcWrite(LCD_BL, duty);
+    }
+
+    // Graceful fallback: retain on/off control if PWM could not be attached.
+    digitalWrite(LCD_BL, percent == 0 ? LOW : HIGH);
+    return percent == 0 || percent == 100;
+  }
 
   // target() is the physical display normally and the transition canvas only
   // while a tab transition is being composed.
@@ -93,6 +122,9 @@ private:
     LCD_RST = -1,
     LCD_CS = 45,
     LCD_BL = 1,
+    BACKLIGHT_PWM_FREQUENCY_HZ = 5000,
+    BACKLIGHT_PWM_RESOLUTION_BITS = 8,
+    BACKLIGHT_PWM_MAX_DUTY = 1 << BACKLIGHT_PWM_RESOLUTION_BITS,
     LCD_ROTATION = 1,
     LCD_WIDTH = 240,
     LCD_HEIGHT = 320
@@ -108,6 +140,12 @@ private:
   void releaseResources() {
     renderTarget_ = nullptr;
     renderingTabTransition_ = false;
+
+    if (backlightPwmAttached_) {
+      ledcWrite(LCD_BL, 0);
+      ledcDetach(LCD_BL);
+      backlightPwmAttached_ = false;
+    }
 
     releaseCanvas(forecastCanvas_);
     releaseCanvas(weatherMetricsCanvas_);
@@ -158,4 +196,5 @@ private:
   int width_ = 320;
   int height_ = 240;
   bool renderingTabTransition_ = false;
+  bool backlightPwmAttached_ = false;
 };
