@@ -32,7 +32,9 @@
 #include "src/ui/WeatherConditionsRenderer.h"
 #include "src/hardware/DisplayManager.h"
 #include "src/hardware/Cst816Reader.h"
+#include "src/hardware/PhotoresistorReader.h"
 #include "src/services/DisplayPowerPolicy.h"
+#include "src/services/AdaptiveBrightnessPolicy.h"
 #include "src/services/TimeService.h"
 #include "src/services/ConnectivityBackend.h"
 #include "src/services/ConnectivityManager.h"
@@ -179,8 +181,17 @@ uint32_t lastPlatformClockRefreshMs = 0;
 // Owns the physical display, render target, dimensions and off-screen buffers.
 DisplayManager displayManager;
 DisplayPowerPolicy displayPowerPolicy;
+PhotoresistorReader photoresistorReader;
+AdaptiveBrightnessPolicy adaptiveBrightnessPolicy;
 static const uint32_t DISPLAY_INACTIVITY_TIMEOUT_MS = 60000UL;
 static const uint8_t DISPLAY_DEFAULT_BRIGHTNESS_PERCENT = 100;
+static const uint8_t DISPLAY_ADAPTIVE_MINIMUM_BRIGHTNESS_PERCENT = 20;
+static const uint8_t DISPLAY_ADAPTIVE_MAXIMUM_BRIGHTNESS_PERCENT = 100;
+static const uint16_t PHOTORESISTOR_DARK_ADC = 250;
+static const uint16_t PHOTORESISTOR_BRIGHT_ADC = 3500;
+static const AdaptiveBrightnessPolicy::Mode DISPLAY_DEFAULT_BRIGHTNESS_MODE =
+    AdaptiveBrightnessPolicy::Mode::Automatic;
+uint32_t lastPhotoresistorDiagnosticMs = 0;
 TextRenderer textRenderer(displayManager);
 WeatherConditionsRenderer weatherConditionsRenderer(textRenderer);
 HeaderRenderer headerRenderer(displayManager, textRenderer);
@@ -3156,14 +3167,70 @@ void applyDisplayBacklight() {
   }
 }
 
-// Shared entry point for a future Settings brightness control. Updating the
-// preference while blacked out changes the value restored on the next wake.
+// A manual brightness change selects Manual mode and retains that value for
+// the next switch back from Automatic mode.
 bool setDisplayBrightnessPercent(uint8_t brightnessPercent) {
+  if (!adaptiveBrightnessPolicy.setManualBrightnessPercent(brightnessPercent) ||
+      !adaptiveBrightnessPolicy.setMode(AdaptiveBrightnessPolicy::Mode::Manual) ||
+      !displayPowerPolicy.setBrightnessPercent(brightnessPercent)) {
+    return false;
+  }
+  if (!displayPowerPolicy.isAwake()) return true;
+  return displayManager.setBacklightBrightnessPercent(brightnessPercent);
+}
+
+// Shared entry point for the future Settings mode selector.
+bool setDisplayBrightnessMode(AdaptiveBrightnessPolicy::Mode mode) {
+  if (!adaptiveBrightnessPolicy.setMode(mode)) return false;
+  const uint8_t brightnessPercent =
+      adaptiveBrightnessPolicy.brightnessPercent();
   if (!displayPowerPolicy.setBrightnessPercent(brightnessPercent)) {
     return false;
   }
   if (!displayPowerPolicy.isAwake()) return true;
   return displayManager.setBacklightBrightnessPercent(brightnessPercent);
+}
+
+bool setDisplayAutomaticBrightnessLimits(
+    uint8_t minimumPercent,
+    uint8_t maximumPercent) {
+  return adaptiveBrightnessPolicy.setAutomaticLimits(
+      minimumPercent, maximumPercent);
+}
+
+bool setPhotoresistorCalibration(
+    uint16_t darkAdc,
+    uint16_t brightAdc) {
+  return adaptiveBrightnessPolicy.setCalibration(darkAdc, brightAdc);
+}
+
+void updateAdaptiveBrightness(uint32_t nowMs) {
+  uint16_t rawAdc = 0;
+  const bool hasNewSample = photoresistorReader.readIfDue(nowMs, rawAdc);
+  const bool brightnessChanged =
+      adaptiveBrightnessPolicy.update(nowMs, hasNewSample, rawAdc);
+
+  if (brightnessChanged) {
+    const uint8_t brightnessPercent =
+        adaptiveBrightnessPolicy.brightnessPercent();
+    displayPowerPolicy.setBrightnessPercent(brightnessPercent);
+    // If blacked out, update the retained level only. Wake restores this value.
+    if (displayPowerPolicy.isAwake()) applyDisplayBacklight();
+  }
+
+  if (hasNewSample &&
+      (lastPhotoresistorDiagnosticMs == 0 ||
+       static_cast<uint32_t>(nowMs - lastPhotoresistorDiagnosticMs) >= 2000UL)) {
+    lastPhotoresistorDiagnosticMs = nowMs;
+    Serial.printf(
+      "[LIGHT] raw=%u filtered=%u target=%u output=%u mode=%s\n",
+      static_cast<unsigned>(adaptiveBrightnessPolicy.lastRawAdc()),
+      static_cast<unsigned>(adaptiveBrightnessPolicy.filteredAdc()),
+      static_cast<unsigned>(adaptiveBrightnessPolicy.targetBrightnessPercent()),
+      static_cast<unsigned>(adaptiveBrightnessPolicy.brightnessPercent()),
+      adaptiveBrightnessPolicy.mode() == AdaptiveBrightnessPolicy::Mode::Automatic
+          ? "automatic" : "manual");
+  }
 }
 
 void pollTouch() {
@@ -4604,18 +4671,51 @@ bool locationWorkerReady = false;
 
   startWiFiConnection(millis());
 
+  const bool photoresistorReady = photoresistorReader.begin();
+  const AdaptiveBrightnessPolicy::Mode initialBrightnessMode =
+      photoresistorReady && displayManager.backlightPwmAvailable()
+          ? DISPLAY_DEFAULT_BRIGHTNESS_MODE
+          : AdaptiveBrightnessPolicy::Mode::Manual;
+  if (!adaptiveBrightnessPolicy.begin(
+        millis(),
+        DISPLAY_DEFAULT_BRIGHTNESS_PERCENT,
+        initialBrightnessMode) ||
+      !adaptiveBrightnessPolicy.setAutomaticLimits(
+        DISPLAY_ADAPTIVE_MINIMUM_BRIGHTNESS_PERCENT,
+        DISPLAY_ADAPTIVE_MAXIMUM_BRIGHTNESS_PERCENT) ||
+      !adaptiveBrightnessPolicy.setCalibration(
+        PHOTORESISTOR_DARK_ADC,
+        PHOTORESISTOR_BRIGHT_ADC)) {
+    Serial.println("[LIGHT] Adaptive brightness policy initialisation failed.");
+    while (true) delay(1000);
+  }
+
   if (!displayPowerPolicy.begin(
         millis(),
         DISPLAY_INACTIVITY_TIMEOUT_MS,
-        DISPLAY_DEFAULT_BRIGHTNESS_PERCENT)) {
+        adaptiveBrightnessPolicy.brightnessPercent())) {
     Serial.println("[DISPLAY] Power policy initialisation failed.");
     while (true) delay(1000);
   }
+
+  Serial.printf(
+    "[LIGHT] Photoresistor GPIO%d, 12-bit ADC1, sample interval %lu ms; mode %s.\\n",
+    PhotoresistorReader::SensorPin,
+    static_cast<unsigned long>(PhotoresistorReader::SampleIntervalMs),
+    adaptiveBrightnessPolicy.mode() == AdaptiveBrightnessPolicy::Mode::Automatic
+        ? "automatic" : "manual");
+  Serial.printf(
+    "[LIGHT] Calibration dark=%u bright=%u; brightness limits %u-%u%%.\\n",
+    static_cast<unsigned>(adaptiveBrightnessPolicy.darkAdc()),
+    static_cast<unsigned>(adaptiveBrightnessPolicy.brightAdc()),
+    static_cast<unsigned>(adaptiveBrightnessPolicy.minimumAutomaticBrightnessPercent()),
+    static_cast<unsigned>(adaptiveBrightnessPolicy.maximumAutomaticBrightnessPercent()));
+
   applyDisplayBacklight();
   Serial.printf(
     "[DISPLAY] Idle blackout enabled after %lu ms; brightness %u%%.\\n",
     static_cast<unsigned long>(DISPLAY_INACTIVITY_TIMEOUT_MS),
-    static_cast<unsigned>(DISPLAY_DEFAULT_BRIGHTNESS_PERCENT));
+    static_cast<unsigned>(adaptiveBrightnessPolicy.brightnessPercent()));
 }
 
 // =====================================================
@@ -4641,6 +4741,7 @@ void loop() {
   if (displayPowerPolicy.update(nowMs)) {
     applyDisplayBacklight();
   }
+  updateAdaptiveBrightness(nowMs);
   pollTouch();
   updatePlatformGnss(nowMs);
   updatePlatformLocation(nowMs);
