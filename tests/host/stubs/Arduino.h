@@ -148,5 +148,15 @@ private:
 #define HIGH 1
 #endif
 
+#ifndef LOW
+#define LOW 0
+#endif
+
 inline void pinMode(int, int) {}
 inline void digitalWrite(int, int) {}
+
+// Arduino-ESP32 3.x LEDC surface used by DisplayManager. Host tests supply
+// no-op implementations so renderer tests continue compiling without hardware.
+inline bool ledcAttach(uint8_t, uint32_t, uint8_t) { return true; }
+inline bool ledcWrite(uint8_t, uint32_t) { return true; }
+inline bool ledcDetach(uint8_t) { return true; }

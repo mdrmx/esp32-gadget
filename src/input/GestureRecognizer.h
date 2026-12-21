@@ -36,8 +36,11 @@ class GestureRecognizer {
     // even if the sample still reports a non-zero finger count.
     observation.touchPresent =
       sample.fingerCount > 0 && sample.event != 1;
+    // The CST816 event field explicitly marks a new DOWN (0). Honour that
+    // edge even if a previous UP sample was lost and touchWasPresent_ stayed
+    // true; downstream wake suppression and app input can then recover.
     observation.touchStarted =
-      observation.touchPresent && !touchWasPresent_;
+      observation.touchPresent && (!touchWasPresent_ || sample.event == 0);
     observation.touchReleased =
       !observation.touchPresent && touchWasPresent_;
 

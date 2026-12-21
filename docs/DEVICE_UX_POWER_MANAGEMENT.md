@@ -1,6 +1,6 @@
 # Device UX and Power Management — agreed next stage
 
-**Status:** Agreed next implementation stage; hardware/interface audit documented, firmware implementation not started.  
+**Status:** Step 1 hardware audit completed for the V2 / Rev2.0 display and battery-sense pins. Step 2 manual brightness/blackout/wake is implemented on feature branch `device-ux/01-display-power-management` in open PR #86. Both review threads are addressed/resolved and all 22 strict C++11 host suites pass (workflow run #406). Arduino Verify/upload and physical brightness/blackout/wake regression remain pending.  
 **Agreed:** 2026-12-20; hardware audit updated 2026-12-21.  
 **Hardware baseline:** Waveshare ESP32-S3 Touch LCD 2, V2 / Rev2.0 layout (identified from the user's board photograph and matched to Waveshare's V2 PCB layout).  
 **Firmware baseline:** Maps MVP merged and hardware-validated through PRs #82–#84.
@@ -27,7 +27,7 @@ Deliver this incrementally. Keep the current Waveshare board and all existing wo
 - The user reports a 2,000mAh single-cell battery connected directly to the board's 3.7V MX1.25 battery connector.
 - The Adafruit PowerBoost 1000C is no longer part of the prototype power path. Do not use the earlier PowerBoost/5V arrangement as a current assumption.
 - Waveshare's V2 schematic maps the onboard battery-voltage sense net `BAT_ADC` to ESP32-S3 GPIO5 (ADC1 channel 4). The divider is R19 = 200kΩ from VBAT and R20 = 100kΩ to GND, giving the nominal conversion `VBAT ≈ VADC × 3`. GPIO5 is an onboard ADC input and is not brought out on P1/P2.
-- The V2 schematic includes `BAT_STATUS` / `CHG_DET` charge-detection circuitry. A secondary V2 pinout cross-reference associates charge status with GPIO18. The IR transmitter is being moved to GPIO17 in branch `device-ux/ir-tx-gpio17`, leaving GPIO18 available for charge-status validation. Do not enable charge-status reads until the signal's level and polarity are confirmed on the physical board.
+- The V2 schematic includes `BAT_STATUS` / `CHG_DET` charge-detection circuitry. A secondary V2 pinout cross-reference associates charge status with GPIO18. PR #85 merged the IR transmitter reassignment to GPIO17; the user moved the emitter signal wire and has loaded the new firmware. The firmware appears to run normally, but IR transmission has deliberately not yet been tested; a dedicated IR regression is deferred. GPIO18 remains reserved for charge-status validation. Do not enable charge-status reads until its signal level and polarity are confirmed on the physical board.
 - The user's photograph clearly shows the `Rev2.0` PCB marking and matches the V2 P1/P2 connector layout. The installed board is therefore identified as V2 / Rev2.0.
 - Do not add an external battery divider. First use the onboard network, establish the ADC GPIO mapping, and calibrate the measured cell voltage against a multimeter.
 
@@ -35,7 +35,8 @@ References: [Waveshare ESP32-S3-Touch-LCD-2 documentation](https://docs.waveshar
 
 ### Current firmware observations
 
-- `src/hardware/DisplayManager.h` defines `LCD_BL = 1`, configures GPIO1 as an output and drives it HIGH after display initialisation. This is the correct V2 mapping: the V2 GPIO table maps IO1 to `LCD_BL`; the display circuit uses a 1kΩ base resistor and SS8050 NPN transistor to switch the LEDK backlight path. The control is active-high and suitable for LEDC/PWM dimming. The existing `LCD_RST = -1` agrees with the Waveshare example's software-reset configuration; the schematic shows the optional panel-reset connection through R16 (NC/0R) to GPIO0. Do not change the reset wiring or pin as part of brightness control.
+- `src/hardware/DisplayManager.h` maps `LCD_BL` to GPIO1. The V2 GPIO table maps IO1 to `LCD_BL`; the active-high signal drives an SS8050 NPN backlight switch through a 1kΩ base resistor. `LCD_RST = -1` retains the Waveshare software-reset arrangement; the schematic shows the optional panel-reset connection through R16 (NC/0R) to GPIO0. Do not change the reset wiring or pin as part of brightness control.
+- The Device UX implementation adds 5kHz, 8-bit LEDC backlight control to `DisplayManager`. If LEDC cannot attach, the display keeps a full-on GPIO fallback with on/off blackout support; intermediate brightness cannot be provided in that fallback mode.
 - `src/ui/HeaderRenderer.h` draws the app title, clock and Wi-Fi indicator. Its Wi-Fi indicator has a reserved visual region and an expanded touch target; the new battery display must preserve the Wi-Fi hit target and avoid making the battery icon interactive.
 - `src/ui/TextRenderer.h` accepts per-call text sizes, but application renderers also contain fixed sizes and geometry. A global font setting therefore needs a coordinated renderer/layout update, not only one change to `TextRenderer`.
 - The platform already owns Wi-Fi preferences and connection management. Settings must reuse that existing path rather than create a second network manager.
@@ -48,11 +49,20 @@ Known active pin uses include IR receiver GPIO6, relocated IR transmitter GPIO17
 
 ### Ownership
 
-Keep low-level backlight control in the display/hardware boundary. Add a small platform-owned power-policy/controller boundary that consumes settings, touch activity and time. Applications must not manage the backlight themselves.
+Keep low-level backlight control in `DisplayManager`. `DisplayPowerPolicy` is a small platform-neutral policy component; the sketch connects its state transitions to the display and feeds it the generic touch lifecycle observations. Applications do not manage the backlight themselves.
+
+### Current implementation — feature branch
+
+- `DisplayManager` attaches GPIO1 to LEDC at 5kHz / 8-bit resolution and exposes `setBacklightBrightnessPercent()` for 1–100% brightness. A zero duty is reserved for blackout, not stored as the manual brightness preference.
+- The default manual brightness remains 100% to preserve the existing display appearance. The platform exposes `setDisplayBrightnessPercent()` so the future Settings page can adjust it; a user-facing slider is intentionally deferred to the Settings application slice.
+- `DisplayPowerPolicy` defaults to a 60-second inactivity timeout. Its timeout is configurable, uses rollover-safe unsigned elapsed-time arithmetic and can be disabled with a zero timeout for controlled testing.
+- When blacked out, the ESP32, display controller, touch reader, foreground app, GNSS, connectivity, clock and other platform services remain running. Only the backlight duty is set to zero.
+- A touch while blacked out restores the remembered manual brightness and consumes that entire contact through release. It cannot activate a launcher item, Wi-Fi control or application button underneath it.
+- The policy has strict C++11 host tests for timeout boundaries, touch activity, wake-contact suppression, brightness updates during blackout, disabled timeout, missing-release recovery and `millis()` rollover. `GestureRecognizer` now also treats a fresh CST816 DOWN event as a new contact even if the preceding UP sample was missed, with its own host regression. All 22 strict C++11 host workflow stages pass in run [50916999222](https://github.com/mdrmx/esp32-gadget/actions/runs/50916999222). Arduino Verify/upload and physical validation are still pending.
 
 ### Required behaviour
 
-- Expose a bounded manual brightness setting through a PWM-capable backlight control path, but only after the installed board's controllable backlight input and electrical limits have been verified. If the current board revision does not expose a suitable control path, stop and assess options before proposing a hardware modification.
+- Expose a bounded manual brightness setting through the verified GPIO1 / LEDC backlight path. Keep the setting in the 1–100% range; reserve zero output for the blackout state.
 - Keep the last non-zero brightness so it can be restored after blackout.
 - Track the last meaningful user interaction and apply a configurable inactivity timeout.
 - On timeout, turn the backlight off without deep-sleeping the ESP32 or powering down touch.
@@ -66,8 +76,10 @@ Initial implementation should be limited to backlight blackout, not ESP32 deep s
 
 - Brightness changes predictably across its supported range, including low settings without visible flicker.
 - The configured timeout is honoured using rollover-safe elapsed-time arithmetic.
+- Manual brightness remains available through the platform setter and is restored unchanged after blackout; a user-facing Settings control is added in the later Settings slice.
 - Wake restores the previous brightness.
 - The wake touch is consumed and does not press a control underneath it.
+- If a CST816 UP sample is missed, a subsequent explicit DOWN event must recover touch dispatch rather than leaving the wake suppression latch active.
 - The clock, connectivity, GNSS and foreground app continue operating during blackout.
 - Existing touch gestures, launcher navigation and Wi-Fi modal restoration remain correct.
 
@@ -186,8 +198,8 @@ Do not report hours/minutes remaining from voltage alone. A defensible time-to-e
 
 | Order | Slice | Main deliverable | Key validation |
 |---:|---|---|---|
-| 0 | Hardware/interface audit | Identify V2 / Rev2.0; confirm `LCD_BL` GPIO1 / PWM path and `BAT_ADC` GPIO5 / ×3 divider; allocate photoresistor to GPIO2 ADC1 and IR TX to GPIO17 while camera is unused; validate GPIO18 charge-status signal electrically | Schematic trace, pin-conflict review, brightness/PWM smoke test, battery-voltage meter comparison and charge-status validation |
-| 1 | Display power controller | Manual PWM brightness, timeout blackout, tap-to-wake | Physical brightness/wake/gesture tests; platform services remain active |
+| 0 | Hardware/interface audit | Identify V2 / Rev2.0; confirm `LCD_BL` GPIO1 / PWM path and `BAT_ADC` GPIO5 / ×3 divider; allocate photoresistor to GPIO2 ADC1 and IR TX to GPIO17 while camera is unused; validate GPIO18 charge-status signal electrically | Schematic trace and pin-conflict review completed for display/battery ADC/IR reassignment; charge-status electrical validation remains pending |
+| 1 | Display power controller | Manual PWM brightness, 60-second default inactivity blackout, tap-to-wake and wake-touch consumption | Strict C++11 host suite; Arduino Verify/upload; physical brightness/blackout/wake/gesture tests; platform services remain active |
 | 2 | Ambient brightness | Photoresistor sampling, calibration, filtering, hysteresis and auto/manual policy | Dark/indoor/outdoor sensor tests |
 | 3 | Settings foundation and app | Persistent device settings, Settings registration, launcher entry and existing Wi-Fi preferences reuse | Host tests, restart persistence, app/modal lifecycle and physical launcher regression |
 | 4 | Shared typography | Small/Standard/Large role-based text sizing and layout adjustments | Renderer host tests and full visual regression at every scale |
