@@ -42,7 +42,7 @@ References: [Waveshare ESP32-S3-Touch-LCD-2 documentation](https://docs.waveshar
 - `ApplicationManager` currently has a fixed capacity of four registered applications. Weather, Remote Control and Maps are registered; Settings would be the fourth. The agreed design is to increase the bounded capacity to eight to leave room for future applications without dynamic allocation.
 - The launcher currently has a fixed six-item visual catalogue. Settings adds another entry; the catalogue geometry/navigation must be revised and tested on the 320 × 240 panel.
 
-Known active pin uses include IR receiver GPIO6, IR transmitter GPIO18, GNSS Serial1 RX GPIO44 and TX GPIO43. The V2 mapping now confirms `LCD_BL` GPIO1 and `BAT_ADC` GPIO5. GPIO2 (ADC1 channel 1) is exposed at P1 pin 1 and is the preferred photoresistor input. It is assigned to the camera interface as CAM_D7, but the camera connector is visibly unpopulated in the user's photograph and the project does not currently use a camera. Reserve GPIO2 for the photoresistor only while that remains true. Keep the photoresistor divider entirely within 0–3.3V. The remaining unresolved issue is the V2 charge-status mapping: a secondary reference associates it with GPIO18, which is already occupied by IR TX.
+Known active pin uses include IR receiver GPIO6, relocated IR transmitter GPIO17, GNSS Serial1 RX GPIO44 and TX GPIO43. The V2 mapping confirms `LCD_BL` GPIO1 and `BAT_ADC` GPIO5. GPIO18 is now reserved for the V2 charge-status signal; a secondary V2 pinout cross-reference associates charge status with this pin, but its electrical level/polarity still needs physical validation. GPIO17 is exposed on P1 and is CAM_PWDN when a camera is attached; the camera connector is empty on the current device, so it is available for IR TX in this build. If a camera is fitted later, the IR transmitter must be reassigned. GPIO2 (ADC1 channel 1) is exposed at P1 pin 1 and remains the preferred photoresistor input, also conditional on the camera remaining disconnected because it is CAM_D7. Keep the photoresistor divider entirely within 0–3.3V.
 
 ## 3. Display power management
 
@@ -155,7 +155,7 @@ The first implementation should cover shared header, launcher, Settings and comm
 
 ### Hardware approach
 
-Use the V2 onboard `BAT_ADC` network on GPIO5 (ADC1 channel 4): R19 = 200kΩ and R20 = 100kΩ, nominally `VBAT ≈ VADC × 3`. The photograph confirms Rev2.0 and the schematic identifies the ADC pin. Physical calibration against a multimeter remains required before reporting a percentage. The V2 schematic includes `BAT_STATUS` / `CHG_DET` logic; a secondary pinout reference associates charge status with GPIO18, already used for IR TX. Treat this as an unresolved electrical conflict until the V2 net route and live behaviour are verified. Do not infer charging state from USB presence alone.
+Use the V2 onboard `BAT_ADC` network on GPIO5 (ADC1 channel 4): R19 = 200kΩ and R20 = 100kΩ, nominally `VBAT ≈ VADC × 3`. The photograph confirms Rev2.0 and the schematic identifies the ADC pin. Physical calibration against a multimeter remains required before reporting a percentage. The V2 schematic includes `BAT_STATUS` / `CHG_DET` logic; a secondary V2 pinout reference associates charge status with GPIO18. IR TX has been moved to GPIO17 to leave GPIO18 available for that status function. Validate GPIO18's actual logic level and polarity on the physical board before enabling the charging indicator; do not infer charging state from USB presence alone.
 
 Do not guess the ADC pin, copy pin assignments from another Waveshare product, or introduce an external divider before this audit. Check for contention with the existing IR/GNSS/backlight pin assignments and any exposed accessory wiring.
 
@@ -186,7 +186,7 @@ Do not report hours/minutes remaining from voltage alone. A defensible time-to-e
 
 | Order | Slice | Main deliverable | Key validation |
 |---:|---|---|---|
-| 0 | Hardware/interface audit | Identify V2 / Rev2.0; confirm `LCD_BL` GPIO1 / PWM path and `BAT_ADC` GPIO5 / ×3 divider; allocate photoresistor to GPIO2 ADC1 while camera is unused; resolve potential GPIO18 charge-status / IR-TX conflict | Schematic trace, pin-conflict review, brightness/PWM smoke test, battery-voltage meter comparison and charge-status validation |
+| 0 | Hardware/interface audit | Identify V2 / Rev2.0; confirm `LCD_BL` GPIO1 / PWM path and `BAT_ADC` GPIO5 / ×3 divider; allocate photoresistor to GPIO2 ADC1 and IR TX to GPIO17 while camera is unused; validate GPIO18 charge-status signal electrically | Schematic trace, pin-conflict review, brightness/PWM smoke test, battery-voltage meter comparison and charge-status validation |
 | 1 | Display power controller | Manual PWM brightness, timeout blackout, tap-to-wake | Physical brightness/wake/gesture tests; platform services remain active |
 | 2 | Ambient brightness | Photoresistor sampling, calibration, filtering, hysteresis and auto/manual policy | Dark/indoor/outdoor sensor tests |
 | 3 | Settings foundation and app | Persistent device settings, Settings registration, launcher entry and existing Wi-Fi preferences reuse | Host tests, restart persistence, app/modal lifecycle and physical launcher regression |
