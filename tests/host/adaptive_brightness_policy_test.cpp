@@ -9,7 +9,7 @@ int failures = 0;
 
 #define CHECK(condition) do { \
   if (!(condition)) { \
-    fprintf(stderr, "FAIL line %d: %s\\n", __LINE__, #condition); \
+    fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #condition); \
     ++failures; \
   } \
 } while (0)
@@ -146,7 +146,7 @@ int main() {
   testAutomaticOutputRollover();
 
   if (failures != 0) {
-    fprintf(stderr, "%d adaptive brightness test(s) failed.\\n", failures);
+    fprintf(stderr, "%d adaptive brightness test(s) failed.\n", failures);
     return 1;
   }
 
