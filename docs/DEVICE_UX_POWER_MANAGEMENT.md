@@ -111,7 +111,7 @@ The photoresistor input and adaptive policy are now integrated on the Step 3 fea
 
 ### Validation
 
-The new policy and reader have dedicated strict C++11 host tests for mapping, bounds, manual/automatic transitions, filtering, hysteresis, output slew, sample cadence, ADC clamping and `millis()` rollover. The local suites pass; CI for this branch and Arduino Verify/upload remain to be confirmed.
+The new policy and reader have dedicated strict C++11 host tests for mapping, bounds, manual/automatic transitions, filtering, hysteresis, output slew, sample cadence, ADC clamping and `millis()` rollover. All 24 strict C++11 workflow stages passed on code/test head `49bcf9827c5eb8f3d6df7ea3be706ccc6d800df5` in run [50920487854](https://github.com/mdrmx/esp32-gadget/actions/runs/50920487854); subsequent branch changes are documentation-only. Arduino Verify/upload remains to be completed.
 
 Physical acceptance remains: wire the 3V3/LDR/GPIO2/10kΩ/GND divider; inspect serial readings; calibrate dark and bright endpoints; test darkness, normal indoor light, bright indoor light and outdoors; confirm stable output without hunting; then re-check with the sensor in its intended enclosure position. Also verify Manual/Automatic mode changes and that display blackout/wake still restores the latest adaptive level.
 
