@@ -152,8 +152,36 @@ private:
 #define LOW 0
 #endif
 
+#ifndef INPUT
+#define INPUT 0
+#endif
+
+#ifndef ADC_11db
+#define ADC_11db 3
+#endif
+
+inline unsigned int& hostAnalogReadCalls() {
+  static unsigned int calls = 0;
+  return calls;
+}
+
+inline uint16_t& hostAnalogReadValue() {
+  static uint16_t value = 0;
+  return value;
+}
+
+inline void hostSetAnalogReadValue(uint16_t value) {
+  hostAnalogReadValue() = value;
+}
+
 inline void pinMode(int, int) {}
 inline void digitalWrite(int, int) {}
+inline void analogReadResolution(uint8_t) {}
+inline void analogSetPinAttenuation(uint8_t, int) {}
+inline uint16_t analogRead(uint8_t) {
+  ++hostAnalogReadCalls();
+  return hostAnalogReadValue();
+}
 
 // Arduino-ESP32 3.x LEDC surface used by DisplayManager. Host tests supply
 // no-op implementations so renderer tests continue compiling without hardware.
