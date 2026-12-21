@@ -46,6 +46,12 @@ jobs:
       - name: Display power policy
         run: sh scripts/test-display-power-policy.sh
 
+      - name: Adaptive brightness policy
+        run: sh scripts/test-adaptive-brightness-policy.sh
+
+      - name: Photoresistor reader
+        run: sh scripts/test-photoresistor-reader.sh
+
       - name: Gesture recognizer
         run: sh scripts/test-gesture-recognizer.sh
 
