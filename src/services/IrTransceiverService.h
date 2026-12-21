@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include "RemoteCommandCatalog.h"
+#include "../hardware/IRHardwareConfig.h"
 
 // Platform-owned infrared transmit capability. This first Remote Control
 // slice sends the fixed, already-captured command catalogue only. It does not
@@ -12,7 +13,7 @@
 class IRTransceiverService {
  public:
   enum : uint8_t {
-    TransmitterPin = 18
+    TransmitterPin = IRHardwareConfig::IR_TRANSMITTER_OUTPUT_PIN
   };
 
   IRTransceiverService();
