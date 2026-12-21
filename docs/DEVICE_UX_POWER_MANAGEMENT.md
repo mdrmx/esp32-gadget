@@ -1,6 +1,6 @@
 # Device UX and Power Management — agreed next stage
 
-**Status:** Step 1 hardware audit completed for the V2 / Rev2.0 display and battery-sense pins. Step 2 manual brightness/blackout/wake is implemented on feature branch `device-ux/01-display-power-management`; review, CI and physical validation are pending.  
+**Status:** Step 1 hardware audit completed for the V2 / Rev2.0 display and battery-sense pins. Step 2 manual brightness/blackout/wake is implemented on feature branch `device-ux/01-display-power-management` in open PR #86. Both review threads are addressed/resolved and all 22 strict C++11 host suites pass (workflow run #406). Arduino Verify/upload and physical brightness/blackout/wake regression remain pending.  
 **Agreed:** 2026-12-20; hardware audit updated 2026-12-21.  
 **Hardware baseline:** Waveshare ESP32-S3 Touch LCD 2, V2 / Rev2.0 layout (identified from the user's board photograph and matched to Waveshare's V2 PCB layout).  
 **Firmware baseline:** Maps MVP merged and hardware-validated through PRs #82–#84.
@@ -58,7 +58,7 @@ Keep low-level backlight control in `DisplayManager`. `DisplayPowerPolicy` is a 
 - `DisplayPowerPolicy` defaults to a 60-second inactivity timeout. Its timeout is configurable, uses rollover-safe unsigned elapsed-time arithmetic and can be disabled with a zero timeout for controlled testing.
 - When blacked out, the ESP32, display controller, touch reader, foreground app, GNSS, connectivity, clock and other platform services remain running. Only the backlight duty is set to zero.
 - A touch while blacked out restores the remembered manual brightness and consumes that entire contact through release. It cannot activate a launcher item, Wi-Fi control or application button underneath it.
-- The policy has strict C++11 host tests for timeout boundaries, touch activity, wake-contact suppression, brightness updates during blackout, disabled timeout, missing-release recovery and `millis()` rollover. `GestureRecognizer` now also treats a fresh CST816 DOWN event as a new contact even if the preceding UP sample was missed, with its own host regression. Full CI and physical validation are still pending.
+- The policy has strict C++11 host tests for timeout boundaries, touch activity, wake-contact suppression, brightness updates during blackout, disabled timeout, missing-release recovery and `millis()` rollover. `GestureRecognizer` now also treats a fresh CST816 DOWN event as a new contact even if the preceding UP sample was missed, with its own host regression. All 22 strict C++11 host workflow stages pass in run [50916999222](https://github.com/mdrmx/esp32-gadget/actions/runs/50916999222). Arduino Verify/upload and physical validation are still pending.
 
 ### Required behaviour
 
