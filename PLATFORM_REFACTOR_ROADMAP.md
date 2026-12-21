@@ -1,8 +1,8 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.86
-**Last reviewed:** 2026-12-20
+**Version:** 5.87
+**Last reviewed:** 2026-12-21
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
 **Current roadmap status:** Phase 0 is complete with selected fault-path and memory follow-ups retained. Phase 1 remains in progress for broader module-boundary cleanup and a Phase 0 memory comparison. Phase 2 connectivity and Phase 3 reusable UI/interaction components are complete, with discrete hardening follow-ups. Phase 4's application lifecycle, launcher, Weather/Remote ownership, shared location coordination and three registered applications (Weather, Remote Control and Maps) are merged. Phase 5 decoded NEC learning is complete. GNSS provider, tracking services and the Maps raster/viewport MVP are complete through merged PRs #77–#84 and hardware-validated. **The next agreed implementation stage is Device UX and Power Management**, documented but not yet implemented; it precedes further hardware-focused work. Phase 6 Home Portal platform and household kiosk remain deployed, but Phase 6 work is paused by explicit user direction; do not resume it until the user reopens it. NFC and integrated IR hardware upgrades remain deferred. Phase 10 is a low-priority, user-triggered investigation only. Its proposed architecture keeps LoRa as the permanent text/location/SOS data plane and selects voice among local BLE-discovered Wi-Fi, cellular IP PTT and an independently authorised direct-radio tier. This architecture is documented but not implemented or hardware-selected.
@@ -66,9 +66,12 @@ This section captures the state observed when the roadmap was created. It is a s
 - 320 × 240 landscape UI using an ST7789 display.
 - CST816 capacitive touch controller.
 - Current user-reported power arrangement: a 2,000mAh single-cell battery is connected directly to the Waveshare board's 3.7V MX1.25 battery connector. The Adafruit PowerBoost 1000C is no longer used.
-- The board provides onboard battery charging/power circuitry. Both Waveshare ESP32-S3 Touch LCD 2 schematics show an ETA6098 charger and a `BAT_ADC` divider, but the resistor values differ: V1 shows R19/R20 as 100K/100K and V2 as 200K/100K. V2 also adds battery-status/charge-detection nets. Confirm the physical board revision, trace `BAT_ADC` and status signals to the MCU GPIOs, and verify the divider before using them in firmware. The source currently labels GPIO1 `LCD_BL`, but the V1 schematic's GPIO table labels IO1 `LCD_RST`; the V2 schematic shows a separate `LCD_BL` net. Reconcile this source/schematic difference against the installed revision before attempting PWM.
+- The user's board photograph matches the Waveshare ESP32-S3 Touch LCD 2 V2 / Rev2.0 PCB layout and P1/P2 connector labelling. No explicit revision inscription is legible, so this is recorded as a strong visual match.
+- The V2 schematic shows the ETA6098 charger and onboard `BAT_ADC` divider: R19 = 200kΩ (VBAT side), R20 = 100kΩ (ground side), nominally `VBAT ≈ VADC × 3`. It also shows `BAT_STATUS` / `CHG_DET` charge-detection circuitry. Exact MCU GPIO mapping and logic polarity still require a net-level confirmation before firmware uses these signals.
+- `src/hardware/DisplayManager.h` currently drives GPIO1 HIGH under the `LCD_BL` label. The V2 schematic shows a revised transistor-controlled backlight circuit and a separate `LCD_BL` net, but the source-to-schematic GPIO mapping has not yet been conclusively reconciled. Do not attach PWM or change this assignment until that trace is complete.
+- GPIO2 is the preferred provisional ADC1 input for the photoresistor: it is exposed on the V2 P1 header and is not used by current IR/GNSS wiring. This assumes the camera connector remains unpopulated, since camera use shares GPIO resources. Keep the sensor divider within 0–3.3V.
 
-Do not assume an external 5V boost stage or an external battery divider. The direct-battery arrangement is based on the user's report; the circuit details are from the manufacturer schematics. See [Waveshare ESP32-S3-Touch-LCD-2 documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2) and [Device UX and Power Management](docs/DEVICE_UX_POWER_MANAGEMENT.md).
+Do not assume an external 5V boost stage or an external battery divider. The direct-battery arrangement is based on the user's report; circuit details are from the manufacturer V2 schematic. See [Waveshare ESP32-S3-Touch-LCD-2 documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2) and [Device UX and Power Management](docs/DEVICE_UX_POWER_MANAGEMENT.md).
 
 ### Existing Weather application features
 
