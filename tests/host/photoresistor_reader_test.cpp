@@ -9,7 +9,7 @@ int failures = 0;
 
 #define CHECK(condition) do { \
   if (!(condition)) { \
-    fprintf(stderr, "FAIL line %d: %s\\n", __LINE__, #condition); \
+    fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #condition); \
     ++failures; \
   } \
 } while (0)
@@ -60,7 +60,7 @@ int main() {
   testPinAndCadence();
   testRolloverAndInputClamp();
   if (failures != 0) {
-    fprintf(stderr, "%d photoresistor reader test(s) failed.\\n", failures);
+    fprintf(stderr, "%d photoresistor reader test(s) failed.\n", failures);
     return 1;
   }
   puts("PhotoresistorReader tests passed.");
