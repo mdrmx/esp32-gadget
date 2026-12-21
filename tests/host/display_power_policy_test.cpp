@@ -74,6 +74,21 @@ void testWakeFromPresentSampleWithoutStartEdge() {
   CHECK(!policy.wakeTouchActive());
 }
 
+void testWakeSuppressionRecoversAfterMissedRelease() {
+  DisplayPowerPolicy policy;
+  CHECK(policy.begin(0, 100UL, 80));
+  CHECK(policy.update(100));
+
+  // Initial wake contact is consumed, but its UP event is lost.
+  CHECK(policy.handleTouch(true, true, false, 120));
+  CHECK(policy.wakeTouchActive());
+
+  // The next explicit DOWN edge is treated as a new contact and is delivered.
+  CHECK(!policy.handleTouch(true, true, false, 500));
+  CHECK(!policy.wakeTouchActive());
+  CHECK(policy.lastActivityMs() == 500);
+}
+
 void testBrightnessCanChangeDuringBlackout() {
   DisplayPowerPolicy policy;
   CHECK(policy.begin(0, 100UL, 100));
@@ -112,6 +127,7 @@ int main() {
   testInactivityBlackoutAndTimeoutReset();
   testWakeContactIsConsumedUntilRelease();
   testWakeFromPresentSampleWithoutStartEdge();
+  testWakeSuppressionRecoversAfterMissedRelease();
   testBrightnessCanChangeDuringBlackout();
   testTimeoutCanBeDisabled();
   testMillisRollover();
