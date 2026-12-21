@@ -1,7 +1,7 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.87
+**Version:** 5.88
 **Last reviewed:** 2026-12-21
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
@@ -66,10 +66,11 @@ This section captures the state observed when the roadmap was created. It is a s
 - 320 × 240 landscape UI using an ST7789 display.
 - CST816 capacitive touch controller.
 - Current user-reported power arrangement: a 2,000mAh single-cell battery is connected directly to the Waveshare board's 3.7V MX1.25 battery connector. The Adafruit PowerBoost 1000C is no longer used.
-- The user's board photograph matches the Waveshare ESP32-S3 Touch LCD 2 V2 / Rev2.0 PCB layout and P1/P2 connector labelling. No explicit revision inscription is legible, so this is recorded as a strong visual match.
-- The V2 schematic shows the ETA6098 charger and onboard `BAT_ADC` divider: R19 = 200kΩ (VBAT side), R20 = 100kΩ (ground side), nominally `VBAT ≈ VADC × 3`. It also shows `BAT_STATUS` / `CHG_DET` charge-detection circuitry. Exact MCU GPIO mapping and logic polarity still require a net-level confirmation before firmware uses these signals.
-- `src/hardware/DisplayManager.h` currently drives GPIO1 HIGH under the `LCD_BL` label. The V2 schematic shows a revised transistor-controlled backlight circuit and a separate `LCD_BL` net, but the source-to-schematic GPIO mapping has not yet been conclusively reconciled. Do not attach PWM or change this assignment until that trace is complete.
-- GPIO2 is the preferred provisional ADC1 input for the photoresistor: it is exposed on the V2 P1 header and is not used by current IR/GNSS wiring. This assumes the camera connector remains unpopulated, since camera use shares GPIO resources. Keep the sensor divider within 0–3.3V.
+- The user's rear-side photograph shows the `Rev2.0` marking and matches the Waveshare ESP32-S3 Touch LCD 2 V2 PCB silkscreen and P1/P2 connector layout.
+- The V2 schematic maps `LCD_BL` to GPIO1. The circuit is active-high and drives an SS8050 NPN backlight switch through a 1kΩ base resistor; the firmware's existing `LCD_BL = 1` assignment is correct and the net is suitable for LEDC/PWM control. The panel-reset net maps to GPIO0 through an optional R16 (NC/0R); the firmware's `LCD_RST = -1` software-reset configuration is consistent with the Waveshare example.
+- The V2 schematic maps onboard `BAT_ADC` to GPIO5 (ADC1 channel 4). R19 = 200kΩ (VBAT side) and R20 = 100kΩ (ground side), nominally `VBAT ≈ VADC × 3`. GPIO5 is internal and not exposed on P1/P2; calibration against a multimeter is still required before a battery percentage is reported.
+- The V2 schematic includes `BAT_STATUS` / `CHG_DET` detection circuitry. A secondary V2 pinout cross-reference associates charge status with GPIO18. Since the current Gadget firmware uses GPIO18 for IR transmission, treat this as a potential pin conflict and do not enable charge-status reads until the net mapping and electrical interaction are confirmed. A future battery-status implementation may require relocating the IR transmitter.
+- GPIO2 (ADC1 channel 1, P1 pin 1) is the preferred photoresistor input while the camera connector remains unpopulated. GPIO2 is also allocated as CAM_D7 at the camera connector, so camera and photoresistor use are mutually exclusive. Use a 3.3V-safe divider.
 
 Do not assume an external 5V boost stage or an external battery divider. The direct-battery arrangement is based on the user's report; circuit details are from the manufacturer V2 schematic. See [Waveshare ESP32-S3-Touch-LCD-2 documentation](https://docs.waveshare.com/ESP32-S3-Touch-LCD-2) and [Device UX and Power Management](docs/DEVICE_UX_POWER_MANAGEMENT.md).
 
