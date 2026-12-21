@@ -32,6 +32,7 @@
 #include "src/ui/WeatherConditionsRenderer.h"
 #include "src/hardware/DisplayManager.h"
 #include "src/hardware/Cst816Reader.h"
+#include "src/services/DisplayPowerPolicy.h"
 #include "src/services/TimeService.h"
 #include "src/services/ConnectivityBackend.h"
 #include "src/services/ConnectivityManager.h"
@@ -177,6 +178,9 @@ uint32_t lastPlatformClockRefreshMs = 0;
 
 // Owns the physical display, render target, dimensions and off-screen buffers.
 DisplayManager displayManager;
+DisplayPowerPolicy displayPowerPolicy;
+static const uint32_t DISPLAY_INACTIVITY_TIMEOUT_MS = 60000UL;
+static const uint8_t DISPLAY_DEFAULT_BRIGHTNESS_PERCENT = 100;
 TextRenderer textRenderer(displayManager);
 WeatherConditionsRenderer weatherConditionsRenderer(textRenderer);
 HeaderRenderer headerRenderer(displayManager, textRenderer);
@@ -3143,12 +3147,44 @@ bool processApplicationLauncherTouch(
 }
 
 
+void applyDisplayBacklight() {
+  const uint8_t brightnessPercent = displayPowerPolicy.isAwake()
+      ? displayPowerPolicy.brightnessPercent()
+      : 0;
+  if (!displayManager.setBacklightBrightnessPercent(brightnessPercent)) {
+    Serial.println("[DISPLAY] Could not apply requested backlight level.");
+  }
+}
+
+// Shared entry point for a future Settings brightness control. Updating the
+// preference while blacked out changes the value restored on the next wake.
+bool setDisplayBrightnessPercent(uint8_t brightnessPercent) {
+  if (!displayPowerPolicy.setBrightnessPercent(brightnessPercent)) {
+    return false;
+  }
+  if (!displayPowerPolicy.isAwake()) return true;
+  return displayManager.setBacklightBrightnessPercent(brightnessPercent);
+}
+
 void pollTouch() {
   if (!touchReader.available()) return;
 
   TouchSample sample;
   if (!touchReader.readSample(sample)) return;
   const GestureObservation observation = gestureRecognizer.update(sample);
+
+  // The first contact after blackout wakes the panel. Consume that entire
+  // contact through release so it cannot activate a control underneath it.
+  const bool wasDisplayAwake = displayPowerPolicy.isAwake();
+  const bool consumeWakeTouch = displayPowerPolicy.handleTouch(
+      observation.touchStarted,
+      observation.touchPresent,
+      observation.touchReleased,
+      millis());
+  if (!wasDisplayAwake && displayPowerPolicy.isAwake()) {
+    applyDisplayBacklight();
+  }
+  if (consumeWakeTouch) return;
   // The bottom-edge swipe is a platform gesture, so it takes precedence over
   // app gestures and modal touches. Use the release sample's final coordinates
   // even though the recognizer marks that sample as no longer touching.
@@ -4279,6 +4315,9 @@ void setup() {
     Serial.println("Display initialisation failed!");
     while (true) delay(1000);
   }
+  Serial.printf(
+    "[DISPLAY] Backlight PWM %s.\\n",
+    displayManager.backlightPwmAvailable() ? "available" : "unavailable; on/off fallback only");
 
   // Buffer only the scrolling forecast viewport, not the entire 320x240 UI.
   // This keeps memory use modest while letting each animation frame flush
@@ -4564,6 +4603,19 @@ bool locationWorkerReady = false;
   }
 
   startWiFiConnection(millis());
+
+  if (!displayPowerPolicy.begin(
+        millis(),
+        DISPLAY_INACTIVITY_TIMEOUT_MS,
+        DISPLAY_DEFAULT_BRIGHTNESS_PERCENT)) {
+    Serial.println("[DISPLAY] Power policy initialisation failed.");
+    while (true) delay(1000);
+  }
+  applyDisplayBacklight();
+  Serial.printf(
+    "[DISPLAY] Idle blackout enabled after %lu ms; brightness %u%%.\\n",
+    static_cast<unsigned long>(DISPLAY_INACTIVITY_TIMEOUT_MS),
+    static_cast<unsigned>(DISPLAY_DEFAULT_BRIGHTNESS_PERCENT));
 }
 
 // =====================================================
@@ -4583,6 +4635,12 @@ void loop() {
 
   updateWiFiSignalIndicator();
   updateWiFiSettings();
+
+  // Apply inactivity blackout before sampling touch. A contact arriving in
+  // the same loop pass can then wake the display and is consumed by pollTouch.
+  if (displayPowerPolicy.update(nowMs)) {
+    applyDisplayBacklight();
+  }
   pollTouch();
   updatePlatformGnss(nowMs);
   updatePlatformLocation(nowMs);
