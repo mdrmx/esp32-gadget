@@ -42,6 +42,15 @@ fi
 
 # Remote Control uses the fixed captured catalogue and only transmits. Do not
 # re-enable continuous receive sampling in the application platform loop.
+# Keep the V2 charge-status pin free and centralise the relocated IR TX pin.
+if ! grep -Eq 'IR_TRANSMITTER_OUTPUT_PIN[[:space:]]*=[[:space:]]*17' \
+    "$ROOT_DIR/src/hardware/IRHardwareConfig.h" || \
+    ! grep -Eq 'TransmitterPin[[:space:]]*=[[:space:]]*IRHardwareConfig::IR_TRANSMITTER_OUTPUT_PIN' \
+    "$ROOT_DIR/src/services/IrTransceiverService.h"; then
+  echo "FAIL: IR TX must use the V2 camera-PWDN GPIO17 assignment"
+  exit 1
+fi
+
 if grep -Eq '^[[:space:]]*IrReceiver\.begin[[:space:]]*\(' "$ROOT_DIR/src/services/IrTransceiverService.cpp" || \
     grep -Fq 'irTransceiverService.update()' "$ROOT_DIR/weatherDashboard.ino"; then
   echo "FAIL: Remote Control must not start or poll the background IR receiver"
