@@ -58,7 +58,7 @@ Keep low-level backlight control in `DisplayManager`. `DisplayPowerPolicy` is a 
 - `DisplayPowerPolicy` defaults to a 60-second inactivity timeout. Its timeout is configurable, uses rollover-safe unsigned elapsed-time arithmetic and can be disabled with a zero timeout for controlled testing.
 - When blacked out, the ESP32, display controller, touch reader, foreground app, GNSS, connectivity, clock and other platform services remain running. Only the backlight duty is set to zero.
 - A touch while blacked out restores the remembered manual brightness and consumes that entire contact through release. It cannot activate a launcher item, Wi-Fi control or application button underneath it.
-- The policy has strict C++11 host tests for timeout boundaries, touch activity, wake-contact suppression, brightness updates during blackout, disabled timeout and `millis()` rollover. Full CI and physical validation are still pending.
+- The policy has strict C++11 host tests for timeout boundaries, touch activity, wake-contact suppression, brightness updates during blackout, disabled timeout, missing-release recovery and `millis()` rollover. `GestureRecognizer` now also treats a fresh CST816 DOWN event as a new contact even if the preceding UP sample was missed, with its own host regression. Full CI and physical validation are still pending.
 
 ### Required behaviour
 
@@ -79,6 +79,7 @@ Initial implementation should be limited to backlight blackout, not ESP32 deep s
 - Manual brightness remains available through the platform setter and is restored unchanged after blackout; a user-facing Settings control is added in the later Settings slice.
 - Wake restores the previous brightness.
 - The wake touch is consumed and does not press a control underneath it.
+- If a CST816 UP sample is missed, a subsequent explicit DOWN event must recover touch dispatch rather than leaving the wake suppression latch active.
 - The clock, connectivity, GNSS and foreground app continue operating during blackout.
 - Existing touch gestures, launcher navigation and Wi-Fi modal restoration remain correct.
 
