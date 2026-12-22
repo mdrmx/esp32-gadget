@@ -48,7 +48,7 @@ class SettingsLayout {
     ResetTop = 216,
     ResetWidth = 136,
     ResetHeight = 20,
-    TextChoiceTop = 94,
+    TextChoiceTop = 100,
     TextChoiceHeight = 56,
   };
 
