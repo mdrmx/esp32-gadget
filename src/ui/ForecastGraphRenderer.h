@@ -254,7 +254,7 @@ private:
   ) {
     int16_t x1, y1;
     uint16_t width, height;
-    target->setTextSize(Typography::resolveSize(1));
+    Typography::apply(target, 1);
     target->getTextBounds(
       text.c_str(), 0, 0, &x1, &y1, &width, &height);
     if (centreX - (int)width / 2 >= TEXT_EDGE_MARGIN &&
