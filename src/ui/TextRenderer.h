@@ -22,7 +22,7 @@ public:
   ) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr || text == nullptr) return;
-    target->setTextSize(Typography::resolveSize(size));
+    Typography::apply(target, size);
     target->setTextColor(colour);
     target->setCursor(x, y);
     target->print(text);
@@ -37,7 +37,7 @@ public:
   ) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return;
-    target->setTextSize(Typography::resolveSize(size));
+    Typography::apply(target, size);
     target->setTextColor(colour);
     target->setCursor(x, y);
     target->print(text);
@@ -51,7 +51,7 @@ public:
   ) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return;
-    target->setTextSize(Typography::resolveSize(size));
+    Typography::apply(target, size);
     target->setTextColor(colour);
 
     int16_t x1, y1;
@@ -74,7 +74,7 @@ public:
   int measureTextWidth(const char* text, uint8_t size) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr || text == nullptr) return 0;
-    target->setTextSize(Typography::resolveSize(size));
+    Typography::apply(target, size);
 
     int16_t x1, y1;
     uint16_t width, height;
@@ -86,7 +86,7 @@ public:
   int measureTextWidth(const String& text, uint8_t size) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return 0;
-    target->setTextSize(Typography::resolveSize(size));
+    Typography::apply(target, size);
 
     int16_t x1, y1;
     uint16_t width, height;
@@ -98,7 +98,7 @@ public:
   int measureTextHeight(const char* text, uint8_t size) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr || text == nullptr) return 0;
-    target->setTextSize(Typography::resolveSize(size));
+    Typography::apply(target, size);
 
     int16_t x1, y1;
     uint16_t width, height;
@@ -110,7 +110,7 @@ public:
   int measureTextHeight(const String& text, uint8_t size) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return 0;
-    target->setTextSize(Typography::resolveSize(size));
+    Typography::apply(target, size);
 
     int16_t x1, y1;
     uint16_t width, height;
@@ -181,11 +181,11 @@ public:
 
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return 0;
-    target->setTextSize(Typography::resolveSize(size));
+    Typography::apply(target, size);
     target->setTextColor(colour);
     int lineHeight = measureTextHeight(lines[0], size);
     if (lineHeight <= 0) {
-      lineHeight = 8 * Typography::resolveSize(size);
+      lineHeight = Typography::lineHeight(size);
     }
 
     for (int i = 0; i < lineCount; i++) {
@@ -207,7 +207,7 @@ public:
   ) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return 0;
-    target->setTextSize(Typography::resolveSize(size));
+    Typography::apply(target, size);
 
     int16_t x1, y1;
     uint16_t width, height;
