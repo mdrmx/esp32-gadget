@@ -344,8 +344,7 @@ class SettingsRenderer {
           SettingsLayout::TextChoiceTop + 30);
       target->print("Aa");
     }
-    // Restore the selected device typeface after fixed-size comparison samples.
-    Typography::apply(target, 1);
+    // The following TextRenderer calls re-apply the active device typeface.
     textRenderer_.drawCenteredText(
         "Applies across Weather, Maps and Remote.", 171, 1, colours_.muted);
     textRenderer_.drawCenteredText(
