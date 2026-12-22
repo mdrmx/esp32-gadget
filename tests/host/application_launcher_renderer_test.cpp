@@ -216,13 +216,13 @@ static bool testRegisteredPlaceholderUsesManagerIndex() {
   renderer.draw(manager, nullptr);
 
   uint8_t applicationIndex = 99;
-  CHECK(renderer.applicationAt(30, 145, applicationIndex, manager));
+  CHECK(renderer.applicationAt(250, 90, applicationIndex, manager));
   CHECK(applicationIndex == 0);
-  CHECK(renderer.applicationAt(30, 75, applicationIndex, manager));
+  CHECK(renderer.applicationAt(30, 90, applicationIndex, manager));
   CHECK(applicationIndex == 1);
-  CHECK(renderer.applicationAt(174, 145, applicationIndex, manager));
+  CHECK(renderer.applicationAt(180, 158, applicationIndex, manager));
   CHECK(applicationIndex == 2);
-  CHECK(!renderer.applicationAt(100, 75, applicationIndex, manager));
+  CHECK(!renderer.applicationAt(100, 90, applicationIndex, manager));
   return true;
 }
 
