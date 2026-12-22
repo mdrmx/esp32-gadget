@@ -7,6 +7,7 @@
 #include "../apps/remote/RemoteControlLayout.h"
 #include "../hardware/DisplayManager.h"
 #include "HeaderRenderer.h"
+#include "Typography.h"
 
 // Paints the Remote preset editor. All editing/storage policy stays in the
 // platform-neutral RemotePresetEditor controller.
@@ -164,7 +165,7 @@ class RemotePresetEditorRenderer {
     if (target == nullptr || value == nullptr) {
       return;
     }
-    target->setTextSize(size);
+    target->setTextSize(Typography::resolveSize(size));
     target->setTextColor(colour);
     target->setCursor(x, y);
     target->print(value);
@@ -179,7 +180,7 @@ class RemotePresetEditorRenderer {
     if (target == nullptr || value == nullptr) {
       return;
     }
-    target->setTextSize(size);
+    target->setTextSize(Typography::resolveSize(size));
     target->setTextColor(colour);
     int16_t x1 = 0;
     int16_t y1 = 0;
