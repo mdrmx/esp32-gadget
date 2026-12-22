@@ -14,7 +14,7 @@ class AdaptiveBrightnessPolicy {
   enum : uint8_t {
     MinBrightnessPercent = 1,
     MaxBrightnessPercent = 100,
-    DefaultMinimumAutomaticBrightnessPercent = 20,
+    DefaultMinimumAutomaticBrightnessPercent = 5,
     DefaultMaximumAutomaticBrightnessPercent = 95,
     OutputStepPercent = 1,
     FilterPreviousWeight = 15,
@@ -28,7 +28,7 @@ class AdaptiveBrightnessPolicy {
 
   enum : uint16_t {
     AdcMaximum = 4095,
-    DefaultDarkAdc = 250,
+    DefaultDarkAdc = 415,
     DefaultBrightAdc = 3500,
     MinimumCalibrationSpan = 128
   };
