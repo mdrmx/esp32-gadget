@@ -191,7 +191,6 @@ DisplayManager displayManager;
 DisplayPowerPolicy displayPowerPolicy;
 PhotoresistorReader photoresistorReader;
 AdaptiveBrightnessPolicy adaptiveBrightnessPolicy;
-static const uint32_t DISPLAY_INACTIVITY_TIMEOUT_MS = 60000UL;
 static const uint16_t PHOTORESISTOR_DARK_ADC = 415;
 static const uint16_t PHOTORESISTOR_BRIGHT_ADC = 3500;
 uint32_t lastPhotoresistorDiagnosticMs = 0;
@@ -4816,7 +4815,7 @@ bool locationWorkerReady = false;
   applyDisplayBacklight();
   Serial.printf(
     "[DISPLAY] Idle blackout enabled after %lu ms; brightness %u%%.\\n",
-    static_cast<unsigned long>(DISPLAY_INACTIVITY_TIMEOUT_MS),
+    static_cast<unsigned long>(startupSettings.displayInactivityTimeoutMs),
     static_cast<unsigned>(adaptiveBrightnessPolicy.brightnessPercent()));
 }
 
