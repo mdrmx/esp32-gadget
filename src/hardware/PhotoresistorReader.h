@@ -12,7 +12,12 @@ class PhotoresistorReader {
   };
 
   enum : uint32_t {
-    SampleIntervalMs = 250UL
+    SampleIntervalMs = 250UL,
+    BurstSampleSpacingUs = 1000UL
+  };
+
+  enum : uint8_t {
+    BurstSampleCount = 21
   };
 
   PhotoresistorReader()
@@ -39,8 +44,20 @@ class PhotoresistorReader {
       return false;
     }
 
-    lastRawAdc_ = analogRead(SensorPin);
-    if (lastRawAdc_ > 4095U) lastRawAdc_ = 4095U;
+    // Average a 20ms burst rather than trusting one instantaneous ADC read.
+    // This spans one 50Hz mains-light cycle (two 100Hz full-wave cycles) and
+    // reduces aliasing from flickering indoor lamps before policy filtering.
+    uint32_t sampleTotal = 0;
+    for (uint8_t i = 0; i < BurstSampleCount; ++i) {
+      uint16_t sample = analogRead(SensorPin);
+      if (sample > 4095U) sample = 4095U;
+      sampleTotal += sample;
+      if (i + 1U < BurstSampleCount) {
+        delayMicroseconds(BurstSampleSpacingUs);
+      }
+    }
+    lastRawAdc_ = static_cast<uint16_t>(
+        (sampleTotal + BurstSampleCount / 2U) / BurstSampleCount);
     lastSampleMs_ = nowMs;
     hasSample_ = true;
     rawAdc = lastRawAdc_;
