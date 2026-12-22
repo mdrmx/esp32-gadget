@@ -84,8 +84,8 @@ public:
     textRenderer_.drawText(
       fitTitleText(titleText), TITLE_X, TEXT_Y,
       TEXT_SIZE, titleColour);
-    // Use the supplied ink/divider colour for the clock, Wi-Fi state and
-    // the slightly heavier two-pixel header rule.
+    // Use the supplied ink/divider colour for clock and status content,
+    // with the slightly heavier two-pixel header rule.
     drawClockText(clockText, accentColour);
 
     target->drawFastHLine(
@@ -96,7 +96,7 @@ public:
     drawWiFiIndicator(panelColour, titleColour, accentColour);
   }
 
-  // Redraw only the clock's reserved region and the Wi-Fi indicator.
+  // Redraw only the clock, battery and Wi-Fi status regions.
   void drawClockOnly(
     const String& clockText,
     uint16_t panelColour,
@@ -133,7 +133,7 @@ public:
     const int bodyLeft = BatteryIndicatorLeft + 2;
     const int bodyTop = BatteryIndicatorTop + 8;
     target->drawRoundRect(bodyLeft, bodyTop, 14, 10, 2, iconColour);
-    target->fillRect(bodyLeft + 14, bodyTop + 3, 2, 4, iconColour);
+    target->drawRoundRect(bodyLeft + 14, bodyTop + 3, 2, 4, 1, iconColour);
 
     if (batteryAvailable_) {
       const uint8_t fillWidth = static_cast<uint8_t>(

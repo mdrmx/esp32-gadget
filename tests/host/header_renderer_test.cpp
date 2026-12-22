@@ -42,7 +42,7 @@ int main() {
         HeaderRenderer::WiFiIndicatorBottom - HeaderRenderer::WiFiIndicatorTop);
   CHECK(physicalTarget->lastFillRectColour == PAPER);
 
-  CHECK(physicalTarget->printCount == 2);
+  CHECK(physicalTarget->printCount == 3);
   CHECK(physicalTarget->printedText[0] == String("Weather"));
   CHECK(physicalTarget->printedX[0] == 8);
   CHECK(physicalTarget->printedY[0] == 10);
@@ -63,8 +63,8 @@ int main() {
   CHECK(renderer.setBatteryStatus(true, 75));
   CHECK(!renderer.setBatteryStatus(true, 75));
   renderer.drawBatteryIndicator(PAPER, INK, INK);
-  CHECK(physicalTarget->lastFillRectX == HeaderRenderer::BatteryIndicatorLeft);
-  CHECK(physicalTarget->lastFillRectY == HeaderRenderer::BatteryIndicatorTop);
+  CHECK(physicalTarget->lastFillRectX == HeaderRenderer::BatteryIndicatorLeft + 4);
+  CHECK(physicalTarget->lastFillRectY == HeaderRenderer::BatteryIndicatorTop + 10);
   CHECK(physicalTarget->printedText[2] == String("--"));
   CHECK(physicalTarget->printedText[3] == String("75%"));
 

@@ -586,7 +586,10 @@ void updateBatteryMonitor(uint32_t nowMs) {
     const bool valid = batteryMonitorPolicy.isValid();
     headerRenderer.setBatteryStatus(
         valid, batteryMonitorPolicy.stateOfChargePercent());
-    if (!drawMapsHeaderRegion(false, false, true)) {
+    if (!drawMapsHeaderRegion(false, false, true) &&
+        wifiSettingsScreen == WiFiSettingsScreen::Closed) {
+      // Cache the new state during the Wi-Fi modal; its restore path redraws
+      // the foreground header after the modal has released the display.
       headerRenderer.drawBatteryIndicator(BG, UI_INK, ACCENT);
     }
   }
