@@ -32,6 +32,20 @@ void testBeginAndValidation() {
   CHECK(!policy.setCalibration(4000, 4096));
 }
 
+void testDefaultDarkEndpointUsesDarkerFloor() {
+  AdaptiveBrightnessPolicy policy;
+  CHECK(policy.begin(0, 100, AdaptiveBrightnessPolicy::Mode::Automatic));
+  CHECK(policy.minimumAutomaticBrightnessPercent() == 5);
+  CHECK(policy.maximumAutomaticBrightnessPercent() == 95);
+  CHECK(policy.darkAdc() == 415);
+  CHECK(policy.brightAdc() == 3500);
+
+  // The previously measured covered-sensor level should map to the new
+  // minimum instead of sitting above the automatic dark endpoint.
+  CHECK(!policy.update(100, true, 415));
+  CHECK(policy.targetBrightnessPercent() == 5);
+}
+
 void testDarkAndBrightCalibrationEndpoints() {
   AdaptiveBrightnessPolicy policy;
   CHECK(policy.begin(0, 100, AdaptiveBrightnessPolicy::Mode::Automatic));
@@ -187,6 +201,7 @@ void testAutomaticOutputRollover() {
 
 int main() {
   testBeginAndValidation();
+  testDefaultDarkEndpointUsesDarkerFloor();
   testDarkAndBrightCalibrationEndpoints();
   testMidpointMappingAndSmoothing();
   testManualModeAndAutomaticModeTransitions();
