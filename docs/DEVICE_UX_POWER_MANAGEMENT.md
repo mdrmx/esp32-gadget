@@ -1,6 +1,6 @@
 # Device UX and Power Management — agreed next stage
 
-**Status:** Step 1 hardware audit is complete for the Waveshare V2 / Rev2.0. Step 2 (manual brightness, inactivity blackout and tap-to-wake) is merged into `main` by PR #86 (merge commit `ea1b43073947e334aa483526ba9ce268f2317dd7`), and the user has confirmed all physical tests pass. The Arduino-ESP32 3.3.12 firmware upload completed and esptool verified the written image hash. All 22 strict C++11 host suites passed in workflow [50916999222](https://github.com/mdrmx/esp32-gadget/actions/runs/50916999222). Step 3 (photoresistor and adaptive brightness) is being implemented on `device-ux/02-photoresistor-adaptive-brightness`; sensor wiring, ADC calibration and physical light-response testing remain pending.
+**Status:** Step 1 hardware audit is complete for the Waveshare V2 / Rev2.0. Step 2 (manual brightness, inactivity blackout and tap-to-wake) is merged into `main` by PR #86 (merge commit `ea1b43073947e334aa483526ba9ce268f2317dd7`), and the user has confirmed all physical tests pass. The Arduino-ESP32 3.3.12 firmware upload completed and esptool verified the written image hash; all 22 strict C++11 host suites passed in workflow [50916999222](https://github.com/mdrmx/esp32-gadget/actions/runs/50916999222). Step 3 is active on `device-ux/02-photoresistor-adaptive-brightness`: the user has confirmed the GPIO2 divider wiring and observed repeatable dark (~415 ADC) and indoor ceiling-light (~2965 ADC) responses, with a phone torch saturating the ADC. The policy is being tuned to a 20–95% automatic range with stronger filtering and hysteresis; firmware reflash and post-change physical regression remain outstanding.
 **Agreed:** 2026-12-20; hardware audit updated 2026-12-21.
 **Hardware baseline:** Waveshare ESP32-S3 Touch LCD 2, V2 / Rev2.0 layout (identified from the user's board photograph and matched to Waveshare's V2 PCB layout).
 **Firmware baseline:** Maps MVP merged and hardware-validated through PRs #82–#84; display-power management merged and physically validated through PR #86.
@@ -88,7 +88,7 @@ Initial implementation should be limited to backlight blackout, not ESP32 deep s
 
 ## 4. Adaptive brightness and photoresistor
 
-The photoresistor input and adaptive policy are now integrated on the Step 3 feature branch. The hardware divider still needs to be wired and validated on the physical device, and its raw ADC calibration values must be measured in the intended enclosure position.
+The photoresistor input and adaptive policy are integrated on the Step 3 feature branch. The user has wired the divider and confirmed the expected sensor response on the device. Initial readings were approximately 415 ADC with the sensor covered, 2,940–2,973 ADC under a ceiling bulb about 1.8m away, and 4,095 ADC with an iPhone torch close to the sensor. These are commissioning observations rather than final enclosure calibration values.
 
 ### Hardware integration
 
@@ -102,8 +102,8 @@ The photoresistor input and adaptive policy are now integrated on the Step 3 fea
 ### Policy and current defaults
 
 - `AdaptiveBrightnessPolicy` is platform-neutral C++11. It keeps manual brightness, Automatic/Manual mode, calibrated dark/bright raw ADC endpoints and automatic minimum/maximum brightness bounds separate from hardware reads.
-- The current commissioning defaults are dark ADC 250, bright ADC 3500 and automatic output limits 20–100%. These are starting values only, not verified calibration results; adjust them from measured raw values before treating the response as final.
-- The policy applies a 1/8 exponential moving average, a two-percentage-point target deadband and a gradual output ramp of at most 2 brightness points per 100ms. It maps calibrated ADC counts to a bounded brightness preference and does not claim to derive lux from a bare photoresistor.
+- The current commissioning defaults are dark ADC 250, bright ADC 3500 and automatic output limits 20–95%. The measured covered/indoor/torch readings are useful initial observations, but the endpoints remain provisional until the sensor is tested in its final enclosure position and in daylight.
+- The policy applies a 1/16 exponential moving average at the 250ms sample cadence, a three-percentage-point target deadband and a gradual output ramp of at most 2 brightness points per 100ms. The stronger low-pass filtering and wider deadband suppress short sensor fluctuations and mains-light flicker so the backlight does not visibly chase noisy samples. It maps calibrated ADC counts to a bounded brightness preference and does not claim to derive lux from a bare photoresistor.
 - Firmware starts in Automatic mode when the ADC reader and PWM backlight are available. If PWM is unavailable, it retains Manual mode because intermediate brightness cannot be controlled reliably.
 - `setDisplayBrightnessPercent()` changes the retained manual level and selects Manual mode. `setDisplayBrightnessMode()`, `setDisplayAutomaticBrightnessLimits()` and `setPhotoresistorCalibration()` provide the platform interface for the future Settings application.
 - Sensor sampling continues during display blackout. Automatic changes update the retained brightness level while the backlight remains off; tap-to-wake restores the latest level.
@@ -208,7 +208,7 @@ Do not report hours/minutes remaining from voltage alone. A defensible time-to-e
 |---:|---|---|---|
 | 0 | Hardware/interface audit | Identify V2 / Rev2.0; confirm `LCD_BL` GPIO1 / PWM path and `BAT_ADC` GPIO5 / ×3 divider; allocate photoresistor to GPIO2 ADC1 and IR TX to GPIO17 while camera is unused; validate GPIO18 charge-status signal electrically | Schematic trace and pin-conflict review completed for display/battery ADC/IR reassignment; charge-status electrical validation remains pending |
 | 1 | Display power controller | Manual PWM brightness, 60-second default inactivity blackout, tap-to-wake and wake-touch consumption — merged in PR #86 | 22 strict C++11 suites passed; Arduino-ESP32 3.3.12 upload/hash verification passed; user-confirmed physical regression passed |
-| 2 | Ambient brightness | Photoresistor ADC reader, calibration, filtering, hysteresis and auto/manual policy — active on `device-ux/02-photoresistor-adaptive-brightness` | Strict C++11 policy/reader tests; ADC wiring and dark/indoor/outdoor device tests |
+| 2 | Ambient brightness | Photoresistor ADC reader, calibration, filtering, hysteresis and auto/manual policy — active on `device-ux/02-photoresistor-adaptive-brightness`; automatic range 20–95% | Strict C++11 policy/reader tests; user-confirmed wiring and dark/indoor/torch response; reflash and validate revised smoothing, then check daylight response |
 | 3 | Settings foundation and app | Persistent device settings, Settings registration, launcher entry and existing Wi-Fi preferences reuse | Host tests, restart persistence, app/modal lifecycle and physical launcher regression |
 | 4 | Shared typography | Small/Standard/Large role-based text sizing and layout adjustments | Renderer host tests and full visual regression at every scale |
 | 5 | Battery monitor/header | Onboard battery ADC integration, charge status if validated, percentage/icon | Meter comparison, load tests, charging tests and header regression |
