@@ -39,7 +39,8 @@ class SettingsRenderer {
       uint8_t storageStatus,
       const char* message,
       bool resetConfirmation,
-      const String& networkStatus) const {
+      const String& networkStatus,
+      uint8_t currentBrightnessPercent) const {
     if (displayManager_.target() == nullptr) return;
 
     Arduino_GFX* target = displayManager_.target();
@@ -61,7 +62,9 @@ class SettingsRenderer {
 
     switch (page) {
       case SettingsLayout::Page::Display:
-        drawDisplayPage(settings, storageStatus, resetConfirmation);
+        drawDisplayPage(
+            settings, storageStatus, resetConfirmation,
+            currentBrightnessPercent);
         break;
       case SettingsLayout::Page::Text:
         drawTextPage(settings);
@@ -95,9 +98,13 @@ class SettingsRenderer {
   void drawDisplayPage(
       const DeviceSettings& settings,
       uint8_t storageStatus,
-      bool resetConfirmation) const {
+      bool resetConfirmation,
+      uint8_t currentBrightnessPercent) const {
     const int rowTop = SettingsLayout::DisplayRowTop;
     drawRow(rowTop, "Brightness mode");
+    textRenderer_.drawText(
+        String("OUT ") + percentage(currentBrightnessPercent),
+        122, rowTop + 7, 1, colours_.ink);
     drawButton(
         "AUTO", 186, rowTop + 1, 58, 21,
         settings.brightnessMode == DeviceSettings::BrightnessMode::Automatic
@@ -146,16 +153,27 @@ class SettingsRenderer {
       const int x = SettingsLayout::TabLeft +
           index * (96 + SettingsLayout::TabGap);
       const bool active = static_cast<uint8_t>(settings.textScale) == index;
-      drawButton(
-          labels[index], x, SettingsLayout::TextChoiceTop,
-          96, SettingsLayout::TextChoiceHeight,
-          active ? colours_.selected : colours_.background,
-          colours_.ink);
-      textRenderer_.drawCenteredText(
-          index == 0 ? "Aa" : (index == 1 ? "Aa" : "Aa"),
-          SettingsLayout::TextChoiceTop + 20,
-          static_cast<uint8_t>(index + 1),
-          colours_.ink);
+      Arduino_GFX* target = displayManager_.target();
+      if (target == nullptr) return;
+      target->fillRoundRect(
+          x, SettingsLayout::TextChoiceTop, 96,
+          SettingsLayout::TextChoiceHeight, 4,
+          active ? colours_.selected : colours_.background);
+      target->drawRoundRect(
+          x, SettingsLayout::TextChoiceTop, 96,
+          SettingsLayout::TextChoiceHeight, 4, colours_.ink);
+      const String label(labels[index]);
+      const int labelWidth = textRenderer_.measureTextWidth(label, 1);
+      textRenderer_.drawText(
+          label, x + (96 - labelWidth) / 2,
+          SettingsLayout::TextChoiceTop + 7, 1, colours_.ink);
+      const uint8_t sampleSize = static_cast<uint8_t>(index + 1);
+      const int sampleWidth =
+          textRenderer_.measureTextWidth("Aa", sampleSize);
+      textRenderer_.drawText(
+          "Aa", x + (96 - sampleWidth) / 2,
+          SettingsLayout::TextChoiceTop + 30,
+          sampleSize, colours_.ink);
     }
     textRenderer_.drawCenteredText(
         "Preference is saved now.", 171, 1, colours_.muted);
