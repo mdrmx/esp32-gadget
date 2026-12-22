@@ -121,7 +121,8 @@ class AdaptiveBrightnessPolicy {
 
     if (hasNewSample && rawAdc <= AdcMaximum) {
       lastRawAdc_ = rawAdc;
-      if (!hasReading_) {
+      const bool isFirstReading = !hasReading_;
+      if (isFirstReading) {
         filteredAdcQ8_ = static_cast<uint32_t>(rawAdc) << 8;
         hasReading_ = true;
       } else {
@@ -130,7 +131,7 @@ class AdaptiveBrightnessPolicy {
             (filteredAdcQ8_ * FilterPreviousWeight + sampleQ8 +
              FilterDivisor / 2U) / FilterDivisor;
       }
-      if (mode_ == Mode::Automatic) updateAutomaticTarget();
+      if (mode_ == Mode::Automatic) updateAutomaticTarget(isFirstReading);
     }
 
     if (mode_ != Mode::Automatic ||
@@ -193,7 +194,7 @@ class AdaptiveBrightnessPolicy {
     return mode == Mode::Manual || mode == Mode::Automatic;
   }
 
-  void updateAutomaticTarget() {
+  void updateAutomaticTarget(bool force = false) {
     uint16_t reading = filteredAdc();
     if (reading < darkAdc_) reading = darkAdc_;
     if (reading > brightAdc_) reading = brightAdc_;
@@ -215,7 +216,8 @@ class AdaptiveBrightnessPolicy {
     // A three-point deadband prevents small ADC fluctuations and aliased
     // lamp flicker from moving the target back and forth. Exact configured
     // endpoints remain reachable despite the deadband.
-    if (requested == targetBrightnessPercent_ || difference >= TargetDeadbandPercent ||
+    if (force || requested == targetBrightnessPercent_ ||
+        difference >= TargetDeadbandPercent ||
         requested == minimumAutomaticBrightnessPercent_ ||
         requested == maximumAutomaticBrightnessPercent_) {
       targetBrightnessPercent_ = requested;
