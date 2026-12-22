@@ -197,9 +197,9 @@ class SettingsRenderer {
         SettingsLayout::NetworkButtonHeight,
         colours_.selected, colours_.ink);
     textRenderer_.drawCenteredText(
-        "Uses the existing network manager", 168, 1, colours_.muted);
+        "Uses the existing network manager", 178, 1, colours_.muted);
     textRenderer_.drawCenteredText(
-        "Saved profiles and credentials stay separate.", 183, 1,
+        "Saved profiles and credentials stay separate.", 193, 1,
         colours_.muted);
   }
 
