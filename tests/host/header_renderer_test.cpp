@@ -27,7 +27,13 @@ int main() {
 
   renderer.draw("Weather", "13:58", PAPER, INK, INK);
 
-  CHECK(physicalTarget->fillRectCount == 2);
+  CHECK(physicalTarget->fillRectCount == 3);
+  CHECK(physicalTarget->printedText[2] == String("--"));
+  CHECK(physicalTarget->printedX[2] == 158);
+  CHECK(physicalTarget->printedY[2] == 13);
+  CHECK(physicalTarget->printedSize[2] == 1);
+  CHECK(HeaderRenderer::WiFiHitAreaLeft == 186);
+  CHECK(HeaderRenderer::WiFiHitAreaRight == 250);
   CHECK(physicalTarget->lastFillRectX == HeaderRenderer::WiFiIndicatorLeft);
   CHECK(physicalTarget->lastFillRectY == HeaderRenderer::WiFiIndicatorTop);
   CHECK(physicalTarget->lastFillRectWidth ==
@@ -54,9 +60,17 @@ int main() {
   CHECK(physicalTarget->lastLineWidth == 320);
   CHECK(physicalTarget->lastLineColour == INK);
 
+  CHECK(renderer.setBatteryStatus(true, 75));
+  CHECK(!renderer.setBatteryStatus(true, 75));
+  renderer.drawBatteryIndicator(PAPER, INK, INK);
+  CHECK(physicalTarget->lastFillRectX == HeaderRenderer::BatteryIndicatorLeft);
+  CHECK(physicalTarget->lastFillRectY == HeaderRenderer::BatteryIndicatorTop);
+  CHECK(physicalTarget->printedText[2] == String("--"));
+  CHECK(physicalTarget->printedText[3] == String("75%"));
+
   renderer.drawClockOnly("14:00", PAPER, INK, INK);
-  // Clock region and Wi-Fi glyph are both repainted in the paper colour.
-  CHECK(physicalTarget->fillRectCount == 4);
+  // Clock, battery background/fill and Wi-Fi are repainted.
+  CHECK(physicalTarget->fillRectCount == 9);
   CHECK(physicalTarget->lastFillRectX == HeaderRenderer::WiFiIndicatorLeft);
   CHECK(physicalTarget->lastFillRectY == HeaderRenderer::WiFiIndicatorTop);
   CHECK(physicalTarget->lastFillRectWidth ==
@@ -65,15 +79,17 @@ int main() {
         HeaderRenderer::WiFiIndicatorBottom - HeaderRenderer::WiFiIndicatorTop);
   CHECK(physicalTarget->lastFillRectColour == PAPER);
   CHECK(physicalTarget->horizontalLineCount == 2);
-  CHECK(physicalTarget->printCount == 3);
-  CHECK(physicalTarget->printedText[2] == String("14:00"));
-  CHECK(physicalTarget->printedX[2] == 250);
-  CHECK(physicalTarget->printedY[2] == 10);
-  CHECK(physicalTarget->printedColour[2] == INK);
+  CHECK(physicalTarget->printCount == 6);
+  CHECK(physicalTarget->printedText[4] == String("14:00"));
+  CHECK(physicalTarget->printedX[4] == 250);
+  CHECK(physicalTarget->printedY[4] == 10);
+  CHECK(physicalTarget->printedColour[4] == INK);
+  CHECK(physicalTarget->printedText[5] == String("75%"));
 
   // Preserve the existing minimum x position when the clock text is wide.
   renderer.drawClockOnly("123456789012", PAPER, INK, INK);
-  CHECK(physicalTarget->printedX[3] == 250);
+  CHECK(physicalTarget->printedX[6] == 250);
+  CHECK(physicalTarget->printedText[7] == String("75%"));
 
   // A null active target must not cause a dereference or partial drawing.
   const int fillCountBeforeNull = physicalTarget->fillRectCount;
@@ -97,10 +113,11 @@ int main() {
   CHECK(transitionTarget != physicalTarget);
 
   renderer.draw("Weather", "15:01", PAPER, INK, INK);
-  CHECK(transitionTarget->fillRectCount == 2);
-  CHECK(transitionTarget->printCount == 2);
+  CHECK(transitionTarget->fillRectCount == 4);
+  CHECK(transitionTarget->printCount == 3);
   CHECK(transitionTarget->printedText[0] == String("Weather"));
   CHECK(transitionTarget->printedText[1] == String("15:01"));
+  CHECK(transitionTarget->printedText[2] == String("75%"));
   CHECK(transitionTarget->horizontalLineCount == 2);
   CHECK(physicalTarget->lastPrinted == String("123456789012"));
 

@@ -1,6 +1,6 @@
 # Device UX and Power Management
 
-**Status (updated 2026-12-22):** The hardware audit and Device UX Steps 1–5 are implemented. Step 1 confirmed the Waveshare V2 / Rev2.0 board and relevant power/display interfaces. Step 2 (manual brightness, inactivity blackout and tap-to-wake) merged through [PR #86](https://github.com/mdrmx/esp32-gadget/pull/86) at `ea1b43073947e334aa483526ba9ce268f2317dd7`; the user confirmed the full physical regression, and the Arduino-ESP32 3.3.12 upload/hash-verification log is recorded. Step 3 (photoresistor/adaptive brightness) merged through [PR #87](https://github.com/mdrmx/esp32-gadget/pull/87) at `d2c84af399a866da3d27078a3804ea687683468b`. It uses GPIO2 / ADC1, non-blocking 21-sample burst averaging, a 1/16 EMA, five-point target deadband and one-point-per-150ms output slew, with a 5–95% range and 415/3500 ADC dark/bright defaults. All 24 strict C++11 stages passed in [workflow 51033122276](https://github.com/mdrmx/esp32-gadget/actions/runs/51033122276); the user accepted the smoothing. The final 5% dark-floor physical check remains a separate follow-up. Steps 4–5 (Settings, persistent preferences and shared typography) are complete as the agreed MVP and merged through [PR #88](https://github.com/mdrmx/esp32-gadget/pull/88) at `7aadf56cdef1a75907309ad70d50e2c10a18e14c`. The Settings app provides Display, Text and Network pages, CRC-checked NVS preferences, incremental redraw, direct Network-tab entry to the existing Wi-Fi modal and persisted Small/Standard/Large typography. The final strict C++11 workflow passed all stages in [workflow #467](https://github.com/mdrmx/esp32-gadget/actions/runs/51191305445). The user accepted the Settings MVP. A separate Arduino Verify/upload and whole-device regression record for the exact merged PR #88 revision is not present in this document. Step 6, battery monitoring and the shared header indicator, is the next planned slice.
+**Status (updated 2026-12-22):** The hardware audit and Device UX Steps 1–5 are implemented. Step 1 confirmed the Waveshare V2 / Rev2.0 board and relevant power/display interfaces. Step 2 (manual brightness, inactivity blackout and tap-to-wake) merged through [PR #86](https://github.com/mdrmx/esp32-gadget/pull/86) at `ea1b43073947e334aa483526ba9ce268f2317dd7`; the user confirmed the full physical regression, and the Arduino-ESP32 3.3.12 upload/hash-verification log is recorded. Step 3 (photoresistor/adaptive brightness) merged through [PR #87](https://github.com/mdrmx/esp32-gadget/pull/87) at `d2c84af399a866da3d27078a3804ea687683468b`. It uses GPIO2 / ADC1, non-blocking 21-sample burst averaging, a 1/16 EMA, five-point target deadband and one-point-per-150ms output slew, with a 5–95% range and 415/3500 ADC dark/bright defaults. All 24 strict C++11 stages passed in [workflow 51033122276](https://github.com/mdrmx/esp32-gadget/actions/runs/51033122276); the user accepted the smoothing. The final 5% dark-floor physical check remains a separate follow-up. Steps 4–5 (Settings, persistent preferences and shared typography) are complete as the agreed MVP and merged through [PR #88](https://github.com/mdrmx/esp32-gadget/pull/88) at `7aadf56cdef1a75907309ad70d50e2c10a18e14c`. The Settings app provides Display, Text and Network pages, CRC-checked NVS preferences, incremental redraw, direct Network-tab entry to the existing Wi-Fi modal and persisted Small/Standard/Large typography. The final strict C++11 workflow passed all stages in [workflow #467](https://github.com/mdrmx/esp32-gadget/actions/runs/51191305445). The user accepted the Settings MVP. A separate Arduino Verify/upload and whole-device regression record for the exact merged PR #88 revision is not present in this document. Step 6, battery monitoring and the shared header indicator, is being implemented on branch `device-ux/06-battery-monitor`. The first firmware slice uses the onboard GPIO5 calibrated-millivolt path, a bounded non-blocking reader, a provisional voltage-derived percentage and an independent header indicator. GPIO18 charging detection remains disabled until its physical level and polarity are verified; multimeter calibration and whole-device hardware acceptance remain outstanding.
 **Agreed:** 2026-12-20; hardware audit updated 2026-12-21.
 **Hardware baseline:** Waveshare ESP32-S3 Touch LCD 2, V2 / Rev2.0 layout (identified from the user's board photograph and matched to Waveshare's V2 PCB layout).
 **Firmware baseline:** Maps MVP merged and hardware-validated through PRs #82–#84; display power management merged and physically validated through PR #86; adaptive brightness merged through PR #87, with the final 5% dark-floor check outstanding; Settings/typography MVP merged through PR #88, with strict host CI passed.
@@ -185,13 +185,14 @@ Use the V2 onboard `BAT_ADC` network on GPIO5 (ADC1 channel 4): R19 = 200kΩ and
 
 Do not guess the ADC pin, copy pin assignments from another Waveshare product, or introduce an external divider before this audit. Check for contention with the existing IR/GNSS/backlight pin assignments and any exposed accessory wiring.
 
-### First firmware capability
+### Implemented firmware slice — branch `device-ux/06-battery-monitor`
 
-- Add a platform-owned battery snapshot/service. It should expose validity, measured cell voltage, estimated state of charge and charging state where the board provides a verified signal.
-- Sample at a bounded cadence and smooth readings. Record/handle the effect of load and charging state.
-- Calibrate voltage scaling against a multimeter and verify the measured range across USB charging, battery-only use and different operating loads.
-- Render a compact battery glyph and percentage in the shared top header. Preserve the existing clock and Wi-Fi status/hit target.
-- Show an explicit unknown/unavailable state rather than inventing a percentage when the measurement is invalid.
+- `BatteryVoltageReader` reads calibrated millivolts from GPIO5 using ADC1 at 6dB attenuation. The 8-reading burst runs one conversion per loop call, with 1ms minimum spacing and a 2-second sample cadence.
+- `BatteryMonitorPolicy` reconstructs cell voltage with the nominal ×3 divider ratio, applies a 1/8 EMA, rejects implausible values and marks readings stale after 10 seconds.
+- A provisional generic single-cell Li-ion voltage curve produces an explicitly approximate percentage. The mapping is not calibrated to the user's pack; compare cell voltage against a multimeter at multiple charge levels before treating the percentage as meaningful.
+- The shared header now has an independent battery glyph and percentage/unknown label to the left of the existing Wi-Fi indicator. Its draw path does not expand or move the Wi-Fi touch target.
+- The first slice intentionally does not read GPIO18 or infer charging from USB connection. The charge icon/state remains unavailable until the V2 signal's electrical level and polarity are verified on the physical board.
+- The firmware logs ADC-side millivolts, reconstructed cell millivolts and the provisional percentage every 10 seconds after successful samples.
 
 A voltage-derived percentage is an estimate, not a fuel-gauge reading. Cell chemistry, load, temperature and voltage recovery affect the mapping. Calibrate a sensible state-of-charge curve for the actual cell and describe it as approximate.
 
@@ -204,7 +205,7 @@ Do not report hours/minutes remaining from voltage alone. A defensible time-to-e
 - Compare ADC-derived battery voltage with a multimeter at several charge levels.
 - Check battery-only, USB-connected/charging and fully charged behaviour.
 - Test at different brightness levels and with Wi-Fi/GNSS activity.
-- Confirm charging status only when the hardware signal has been traced and validated.
+- Confirm charging status only when the GPIO18 hardware signal has been traced and validated; this first firmware slice intentionally leaves it disabled.
 - Check header fit, title truncation, clock placement, Wi-Fi indicator and touch hit-target preservation.
 - Verify that battery sampling does not produce visible flicker, touch latency or unnecessary redraws.
 
@@ -217,7 +218,7 @@ Do not report hours/minutes remaining from voltage alone. A defensible time-to-e
 | 2 | Ambient brightness | Photoresistor/adaptive-brightness policy — merged in PR #87; 5–95% range, GPIO2 sensor, 21-sample non-blocking burst and gradual output slew | All 24 strict C++11 stages passed; user accepted smoothing; final 5% dark-floor physical check remains |
 | 3 | Settings foundation and app | Complete MVP, merged in PR #88: Display/Text/Network app, eight-slot launcher, CRC-checked NVS preferences, incremental redraw and direct Network-tab Wi-Fi entry | User accepted MVP; strict C++11 workflow #467 passed; future fixes can be tracked as post-MVP refinements |
 | 4 | Shared typography | Complete in PR #88: Standard 5×7, Small 4×6 and Large 6×8 bitmap variants; base renderer hierarchy and text measurement retained | Strict C++11 workflow #467 passed; user accepted the Settings MVP and typography approach |
-| 5 | Battery monitor/header | Onboard battery ADC integration, charge status if validated, percentage/icon | Meter comparison, load tests, charging tests and header regression |
+| 5 | Battery monitor/header | GPIO5 ADC reader, nominal ×3 voltage policy, provisional percentage and shared header indicator implemented on `device-ux/06-battery-monitor`; GPIO18 charging state excluded pending electrical validation | Strict C++11 reader/policy/header tests and PR CI, followed by Arduino Verify/upload, multimeter comparison, load/charging tests and header regression |
 
 Keep each slice reviewable and independently testable. Use strict C++11 host tests for platform-neutral policy/storage/rendering components, then Arduino Verify/upload and physical-device acceptance.
 
@@ -262,4 +263,4 @@ After relevant changes, validate:
 - `src/services/PreferencesWiFiProfileStorage.h`
 - `src/services/PreferencesRemotePresetStorage.h`
 
-The manufacturer documents and schematic are hardware references; the user's actual board revision and the firmware's currently assigned pins must be checked before implementation.
+The manufacturer documents and schematic are hardware references; the user's board is confirmed Rev2.0. The GPIO5 voltage path is implemented using that revision's onboard divider, but its conversion still requires multimeter calibration. The GPIO18 charge-status electrical level/polarity remains unverified and is not read by firmware.
