@@ -3286,6 +3286,10 @@ void updateAdaptiveBrightness(uint32_t nowMs) {
     displayPowerPolicy.setBrightnessPercent(brightnessPercent);
     // If blacked out, update the retained level only. Wake restores this value.
     if (displayPowerPolicy.isAwake()) applyDisplayBacklight();
+    if (settingsApp.isActive() &&
+        settingsApp.page() == SettingsLayout::Page::Display) {
+      settingsRenderer.drawBrightnessStatus(brightnessPercent);
+    }
   }
 
   if (hasNewSample &&
