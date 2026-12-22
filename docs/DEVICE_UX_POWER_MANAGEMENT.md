@@ -95,7 +95,7 @@ The photoresistor input and adaptive policy are integrated on the Step 3 feature
 - Selected input: GPIO2 (ADC1 channel 1), exposed as P1 pin 1. It is shared with camera signal CAM_D7, so the camera connector must remain unpopulated while the photoresistor is connected. Do not use GPIO2 for both.
 - Divider orientation is deliberate: connect 3V3 to one leg of the photoresistor (LDR); connect the other LDR leg to the GPIO2 ADC node; connect a 10kΩ fixed resistor from that ADC node to GND. With this orientation, more light lowers the LDR resistance and raises the ADC reading.
 - Use the V2 header's 3V3 and GND pins, not 5V or VBAT. Keep the ADC node within 0–3.3V under every condition. Confirm connector orientation against the V2 board markings before wiring.
-- `PhotoresistorReader` configures 12-bit reads and ADC1 11dB attenuation, discards the first conversion after setup and samples at 250ms intervals. It does not poll continuously in the display/touch hot loop.
+- `PhotoresistorReader` configures 12-bit reads and ADC1 11dB attenuation, discards the first conversion after setup and samples at 250ms intervals. Each sample is the rounded mean of 21 ADC conversions spaced 1ms apart (a 20ms acquisition window), spanning one 50Hz mains cycle before the policy's 1/16 EMA is applied. This reduces instantaneous-sample aliasing from mains-powered indoor lighting. It does not poll continuously in the display/touch hot loop.
 - The ESP32-S3's 11dB ADC range tops out at approximately 3.1V; a divider node close to the 3.3V rail may saturate at the bright end. That is acceptable as a calibrated upper endpoint, but the raw range must be observed on the actual board. Do not interpret raw counts as a calibrated voltage or lux value.
 - Record the exact fixed-resistor value, wiring, board revision and final sensor placement during physical validation.
 
@@ -107,7 +107,7 @@ The photoresistor input and adaptive policy are integrated on the Step 3 feature
 - Firmware starts in Automatic mode when the ADC reader and PWM backlight are available. If PWM is unavailable, it retains Manual mode because intermediate brightness cannot be controlled reliably.
 - `setDisplayBrightnessPercent()` changes the retained manual level and selects Manual mode. `setDisplayBrightnessMode()`, `setDisplayAutomaticBrightnessLimits()` and `setPhotoresistorCalibration()` provide the platform interface for the future Settings application.
 - Sensor sampling continues during display blackout. Automatic changes update the retained brightness level while the backlight remains off; tap-to-wake restores the latest level.
-- A serial diagnostic line is emitted every two seconds while samples are arriving, reporting raw ADC, filtered ADC, target/output brightness and current mode. This supports placement and calibration without adding a temporary UI.
+- A serial diagnostic line is emitted every two seconds while samples are arriving, reporting burst-averaged raw ADC, filtered ADC, target/output brightness and current mode. This supports placement and calibration without adding a temporary UI.
 
 ### Validation
 
