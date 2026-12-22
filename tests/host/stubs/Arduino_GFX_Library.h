@@ -23,6 +23,10 @@ public:
     cursorY = y;
   }
 
+  void print(const char* text) {
+    print(String(text != nullptr ? text : ""));
+  }
+
   void print(const String& text) {
     lastPrinted = text;
     if (printCount < MAX_RECORDED_PRINTS) {
