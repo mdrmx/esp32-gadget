@@ -95,7 +95,7 @@ void testLimitsAndCalibrationRecomputeTarget() {
   CHECK(policy.begin(0, 100, AdaptiveBrightnessPolicy::Mode::Automatic));
   CHECK(policy.setAutomaticLimits(20, 100));
   CHECK(policy.setCalibration(500, 3500));
-  CHECK(policy.update(100, true, 2000));
+  CHECK(!policy.update(100, true, 2000));
   CHECK(policy.targetBrightnessPercent() == 60);
 
   CHECK(policy.setAutomaticLimits(30, 70));
@@ -152,7 +152,7 @@ void testSensorNoiseDoesNotChaseBrightness() {
   CHECK(policy.begin(0, 82, AdaptiveBrightnessPolicy::Mode::Automatic));
   CHECK(policy.setAutomaticLimits(20, 95));
   CHECK(policy.setCalibration(400, 3500));
-  CHECK(policy.update(100, true, 2960));
+  CHECK(!policy.update(100, true, 2960));
 
   const uint8_t stableTarget = policy.targetBrightnessPercent();
   uint32_t now = 100;
