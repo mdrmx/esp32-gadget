@@ -11,7 +11,7 @@
 // services. No heap allocation or Arduino dependencies are introduced.
 class ApplicationManager {
  public:
-  static const uint8_t MaxApplications = 4;
+  static const uint8_t MaxApplications = 8;
 
   ApplicationManager()
       : applications_(), hasStarted_(), count_(0), active_(nullptr) {}

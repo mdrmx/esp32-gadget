@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "ForecastListItemRenderer.h"
+#include "Typography.h"
 
 // Draws the hourly forecast graph only. Weather retains forecast-data ownership,
 // graph scroll state/clamping, gesture policy, animation and canvas lifecycle.
@@ -253,7 +254,7 @@ private:
   ) {
     int16_t x1, y1;
     uint16_t width, height;
-    target->setTextSize(1);
+    Typography::apply(target, 1);
     target->getTextBounds(
       text.c_str(), 0, 0, &x1, &y1, &width, &height);
     if (centreX - (int)width / 2 >= TEXT_EDGE_MARGIN &&

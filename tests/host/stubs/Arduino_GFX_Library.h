@@ -7,6 +7,23 @@
 #define GFX_SKIP_OUTPUT_BEGIN 1
 #endif
 
+struct GFXglyph {
+  uint16_t bitmapOffset;
+  uint8_t width;
+  uint8_t height;
+  uint8_t xAdvance;
+  int8_t xOffset;
+  int8_t yOffset;
+};
+
+struct GFXfont {
+  uint8_t* bitmap;
+  GFXglyph* glyph;
+  uint16_t first;
+  uint16_t last;
+  uint8_t yAdvance;
+};
+
 class Arduino_GFX {
 public:
   virtual ~Arduino_GFX() = default;
@@ -17,10 +34,15 @@ public:
   virtual bool begin(uint8_t) { return true; }
 
   void setTextSize(uint8_t size) { textSize = size; }
+  void setFont(const GFXfont* font) { textFont = font; }
   void setTextColor(uint16_t colour) { textColour = colour; }
   void setCursor(int x, int y) {
     cursorX = x;
     cursorY = y;
+  }
+
+  void print(const char* text) {
+    print(String(text != nullptr ? text : ""));
   }
 
   void print(const String& text) {
@@ -31,6 +53,7 @@ public:
       printedY[printCount] = cursorY;
       printedSize[printCount] = textSize;
       printedColour[printCount] = textColour;
+      printedFont[printCount] = textFont;
     }
     ++printCount;
   }
@@ -144,6 +167,19 @@ public:
     lastFillCircleColour = colour;
   }
 
+  void drawCircle(
+    int16_t x,
+    int16_t y,
+    int16_t radius,
+    uint16_t colour
+  ) {
+    ++drawCircleCount;
+    lastDrawCircleX = x;
+    lastDrawCircleY = y;
+    lastDrawCircleRadius = radius;
+    lastDrawCircleColour = colour;
+  }
+
   void drawFastVLine(int16_t, int16_t, int16_t, uint16_t) {
     ++drawFastVLineCount;
   }
@@ -162,19 +198,58 @@ public:
     uint16_t* width,
     uint16_t* height
   ) {
-    if (x1 != nullptr) *x1 = x;
-    if (y1 != nullptr) *y1 = y;
-    const size_t length = text != nullptr ? strlen(text) : 0;
-    if (width != nullptr) {
-      *width = static_cast<uint16_t>(
-        length * static_cast<size_t>(6U * textSize));
+    if (textFont == nullptr) {
+      if (x1 != nullptr) *x1 = x;
+      if (y1 != nullptr) *y1 = y;
+      const size_t length = text != nullptr ? strlen(text) : 0;
+      if (width != nullptr) {
+        *width = static_cast<uint16_t>(
+          length * static_cast<size_t>(6U * textSize));
+      }
+      if (height != nullptr) {
+        *height = static_cast<uint16_t>(8U * textSize);
+      }
+      return;
     }
-    if (height != nullptr) {
-      *height = static_cast<uint16_t>(8U * textSize);
+
+    int cursor = x;
+    int minX = 32767;
+    int maxX = -32768;
+    int minY = 32767;
+    int maxY = -32768;
+    if (text != nullptr) {
+      for (const char* current = text; *current != '\0'; ++current) {
+        const uint8_t code = static_cast<uint8_t>(*current);
+        if (code < textFont->first || code > textFont->last) continue;
+        const GFXglyph& glyph = textFont->glyph[code - textFont->first];
+        if (glyph.width > 0 && glyph.height > 0) {
+          const int left = cursor + glyph.xOffset * textSize;
+          const int top = y + glyph.yOffset * textSize;
+          const int right = left + glyph.width * textSize - 1;
+          const int bottom = top + glyph.height * textSize - 1;
+          if (left < minX) minX = left;
+          if (right > maxX) maxX = right;
+          if (top < minY) minY = top;
+          if (bottom > maxY) maxY = bottom;
+        }
+        cursor += glyph.xAdvance * textSize;
+      }
     }
+    if (maxX < minX || maxY < minY) {
+      if (x1 != nullptr) *x1 = x;
+      if (y1 != nullptr) *y1 = y;
+      if (width != nullptr) *width = 0;
+      if (height != nullptr) *height = 0;
+      return;
+    }
+    if (x1 != nullptr) *x1 = static_cast<int16_t>(minX);
+    if (y1 != nullptr) *y1 = static_cast<int16_t>(minY);
+    if (width != nullptr) *width = static_cast<uint16_t>(maxX - minX + 1);
+    if (height != nullptr) *height = static_cast<uint16_t>(maxY - minY + 1);
   }
 
   uint8_t textSize = 1;
+  const GFXfont* textFont = nullptr;
   uint16_t textColour = 0;
   int cursorX = 0;
   int cursorY = 0;
@@ -187,6 +262,7 @@ public:
   int printedY[MAX_RECORDED_PRINTS] = {};
   uint8_t printedSize[MAX_RECORDED_PRINTS] = {};
   uint16_t printedColour[MAX_RECORDED_PRINTS] = {};
+  const GFXfont* printedFont[MAX_RECORDED_PRINTS] = {};
 
   int fillScreenCount = 0;
   uint16_t lastFillScreenColour = 0;
@@ -239,6 +315,11 @@ public:
   int lastFillCircleY = 0;
   int lastFillCircleRadius = 0;
   uint16_t lastFillCircleColour = 0;
+  int drawCircleCount = 0;
+  int lastDrawCircleX = 0;
+  int lastDrawCircleY = 0;
+  int lastDrawCircleRadius = 0;
+  uint16_t lastDrawCircleColour = 0;
   int drawFastVLineCount = 0;
   int drawLineCount = 0;
 

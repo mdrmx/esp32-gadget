@@ -96,8 +96,8 @@ static bool testFlashResidentPngAssets() {
 }
 
 static bool testWeatherIconRetainsOriginalBitmap() {
-  CHECK(ApplicationLauncherRenderer::IconArtworkSize == 36);
-  CHECK(ApplicationLauncherRenderer::IconArtworkInset == 16);
+  CHECK(ApplicationLauncherRenderer::IconArtworkSize == 32);
+  CHECK(ApplicationLauncherRenderer::IconArtworkInset == 12);
   CHECK(WeatherLauncherIcon::Width == 32);
   CHECK(WeatherLauncherIcon::Height == 32);
   CHECK(WeatherLauncherIcon::BytesPerRow == 4);
@@ -113,7 +113,7 @@ static bool testWeatherIconRetainsOriginalBitmap() {
   return true;
 }
 
-static bool testSixTileCatalogAndRegisteredHitTargets() {
+static bool testEightTileCatalogAndRegisteredHitTargets() {
   DisplayManager displayManager;
   TextRenderer textRenderer(displayManager);
   ApplicationLauncherRenderer renderer(
@@ -124,7 +124,9 @@ static bool testSixTileCatalogAndRegisteredHitTargets() {
   CHECK(displayManager.target() == nullptr);
 
   FakeApplication weather("weather");
+  FakeApplication settings("settings");
   CHECK(manager.registerApplication(weather));
+  CHECK(manager.registerApplication(settings));
   CHECK(displayManager.begin());
 
   IconDrawCapture capture = {};
@@ -136,60 +138,62 @@ static bool testSixTileCatalogAndRegisteredHitTargets() {
   CHECK(target->fillScreenCount == 1);
   CHECK(target->lastFillScreenColour == LauncherColours.background);
 
-  // The visual catalogue is always a three-column, two-row grid.
-  CHECK(target->fillRoundRectCount == 6);
-  CHECK(target->drawRoundRectCount == 6);
-  const int expectedX[6] = {38, 126, 214, 38, 126, 214};
-  const int expectedY[6] = {60, 60, 60, 148, 148, 148};
-  for (int i = 0; i < 6; ++i) {
+  // The visual catalogue is a four-column, two-row grid of eight tiles.
+  CHECK(target->fillRoundRectCount == 8);
+  CHECK(target->drawRoundRectCount == 8);
+  const int expectedX[8] = {24, 96, 168, 240, 24, 96, 168, 240};
+  const int expectedY[8] = {64, 64, 64, 64, 132, 132, 132, 132};
+  for (int i = 0; i < 8; ++i) {
     CHECK(target->fillRoundRectX[i] == expectedX[i]);
     CHECK(target->fillRoundRectY[i] == expectedY[i]);
-    CHECK(target->fillRoundRectWidth[i] == 68);
-    CHECK(target->fillRoundRectHeight[i] == 68);
+    CHECK(target->fillRoundRectWidth[i] == 56);
+    CHECK(target->fillRoundRectHeight[i] == 56);
     CHECK(target->drawRoundRectColour[i] == LauncherColours.text);
   }
 
-  // The original 32x32 Weather glyph stays centred in its own tile.
+  // The original 32x32 Weather glyph stays centred in its tile.
   CHECK(target->drawBitmapCount == 1);
-  CHECK(target->lastBitmapX == 56);
-  CHECK(target->lastBitmapY == 78);
+  CHECK(target->lastBitmapX == 36);
+  CHECK(target->lastBitmapY == 76);
   CHECK(target->lastBitmapWidth == 32);
   CHECK(target->lastBitmapHeight == 32);
   CHECK(target->lastBitmapColour == LauncherColours.text);
   CHECK(target->lastBitmap != nullptr);
 
-  // Five non-Weather PNGs are downsampled into a centred 36x36 footprint.
+  // Five existing PNG icons are drawn at 32x32, centred in their 56px tiles.
   CHECK(capture.count == 5);
   for (uint8_t i = 0; i < capture.count; ++i) {
     CHECK(capture.icons[i] == (uint8_t)(i + 1));
   }
-  CHECK(capture.x[0] == 142);
+  CHECK(capture.x[0] == 108);
   CHECK(capture.y[0] == 76);
-  CHECK(capture.x[1] == 230);
+  CHECK(capture.x[1] == 180);
   CHECK(capture.y[1] == 76);
-  CHECK(capture.x[2] == 54);
-  CHECK(capture.y[2] == 164);
-  CHECK(capture.x[3] == 142);
-  CHECK(capture.y[3] == 164);
-  CHECK(capture.x[4] == 230);
-  CHECK(capture.y[4] == 164);
+  CHECK(capture.x[2] == 252);
+  CHECK(capture.y[2] == 76);
+  CHECK(capture.x[3] == 36);
+  CHECK(capture.y[3] == 144);
+  CHECK(capture.x[4] == 108);
+  CHECK(capture.y[4] == 144);
 
   // Only the launcher title is printed: no app names or instructions.
   CHECK(target->printCount == 1);
   CHECK(target->printedText[0] == String("APPLICATIONS"));
 
-  // Weather is the only registered app, so the other five tiles are inert.
+  // Weather and Settings are selectable. Every other tile remains inert.
   uint8_t applicationIndex = 99;
-  CHECK(renderer.applicationAt(60, 65, applicationIndex, manager));
+  CHECK(renderer.applicationAt(40, 80, applicationIndex, manager));
   CHECK(applicationIndex == 0);
-  CHECK(!renderer.applicationAt(130, 65, applicationIndex, manager));
-  CHECK(!renderer.applicationAt(220, 65, applicationIndex, manager));
-  CHECK(!renderer.applicationAt(60, 155, applicationIndex, manager));
-  CHECK(!renderer.applicationAt(130, 155, applicationIndex, manager));
-  CHECK(!renderer.applicationAt(220, 155, applicationIndex, manager));
-  CHECK(!renderer.applicationAt(20, 65, applicationIndex, manager));
-  CHECK(!renderer.applicationAt(60, 136, applicationIndex, manager));
-  CHECK(!renderer.applicationAt(60, 213, applicationIndex, manager));
+  CHECK(renderer.applicationAt(180, 145, applicationIndex, manager));
+  CHECK(applicationIndex == 1);
+  CHECK(!renderer.applicationAt(100, 80, applicationIndex, manager));
+  CHECK(!renderer.applicationAt(175, 80, applicationIndex, manager));
+  CHECK(!renderer.applicationAt(245, 80, applicationIndex, manager));
+  CHECK(!renderer.applicationAt(40, 145, applicationIndex, manager));
+  CHECK(!renderer.applicationAt(100, 145, applicationIndex, manager));
+  CHECK(!renderer.applicationAt(245, 145, applicationIndex, manager));
+  CHECK(!renderer.applicationAt(20, 80, applicationIndex, manager));
+  CHECK(!renderer.applicationAt(40, 205, applicationIndex, manager));
 
   return true;
 }
@@ -202,19 +206,23 @@ static bool testRegisteredPlaceholderUsesManagerIndex() {
   ApplicationManager manager;
   FakeApplication plant("plant");
   FakeApplication weather("weather");
+  FakeApplication settings("settings");
 
   // Registration order need not match the fixed visual catalogue order.
   CHECK(manager.registerApplication(plant));
   CHECK(manager.registerApplication(weather));
+  CHECK(manager.registerApplication(settings));
   CHECK(displayManager.begin());
   renderer.draw(manager, nullptr);
 
   uint8_t applicationIndex = 99;
-  CHECK(renderer.applicationAt(40, 150, applicationIndex, manager));
+  CHECK(renderer.applicationAt(250, 90, applicationIndex, manager));
   CHECK(applicationIndex == 0);
-  CHECK(renderer.applicationAt(40, 62, applicationIndex, manager));
+  CHECK(renderer.applicationAt(30, 90, applicationIndex, manager));
   CHECK(applicationIndex == 1);
-  CHECK(!renderer.applicationAt(128, 62, applicationIndex, manager));
+  CHECK(renderer.applicationAt(180, 158, applicationIndex, manager));
+  CHECK(applicationIndex == 2);
+  CHECK(!renderer.applicationAt(100, 90, applicationIndex, manager));
   return true;
 }
 
@@ -230,8 +238,8 @@ static bool testEmptyLauncherStillShowsReferenceCatalogue() {
 
   Arduino_GFX* target = displayManager.target();
   CHECK(target != nullptr);
-  CHECK(target->fillRoundRectCount == 6);
-  CHECK(target->drawRoundRectCount == 6);
+  CHECK(target->fillRoundRectCount == 8);
+  CHECK(target->drawRoundRectCount == 8);
   CHECK(target->drawBitmapCount == 1);
   CHECK(target->printCount == 1);
   CHECK(target->printedText[0] == String("APPLICATIONS"));
@@ -241,7 +249,7 @@ static bool testEmptyLauncherStillShowsReferenceCatalogue() {
 int main() {
   if (!testFlashResidentPngAssets()) return EXIT_FAILURE;
   if (!testWeatherIconRetainsOriginalBitmap()) return EXIT_FAILURE;
-  if (!testSixTileCatalogAndRegisteredHitTargets()) return EXIT_FAILURE;
+  if (!testEightTileCatalogAndRegisteredHitTargets()) return EXIT_FAILURE;
   if (!testRegisteredPlaceholderUsesManagerIndex()) return EXIT_FAILURE;
   if (!testEmptyLauncherStillShowsReferenceCatalogue()) return EXIT_FAILURE;
 

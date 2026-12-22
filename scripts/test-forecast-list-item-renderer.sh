@@ -12,6 +12,7 @@ CXX="${CXX:-g++}"
   -DNDEBUG \
   -I"$ROOT_DIR/tests/host/stubs" \
   -I"$ROOT_DIR" \
+  "$ROOT_DIR/src/ui/Typography.cpp" \
   "$ROOT_DIR/tests/host/forecast_list_item_renderer_test.cpp" \
   -o "$BUILD_DIR/forecast_list_item_renderer_test"
 

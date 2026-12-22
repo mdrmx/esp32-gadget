@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include "../hardware/DisplayManager.h"
+#include "Typography.h"
 
 // Small text-rendering boundary shared by Weather views. The renderer keeps a
 // reference to DisplayManager and resolves target() for each operation, so it
@@ -13,6 +14,21 @@ public:
     : displayManager_(displayManager) {}
 
   void drawText(
+    const char* text,
+    int x,
+    int y,
+    uint8_t size,
+    uint16_t colour
+  ) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr || text == nullptr) return;
+    Typography::apply(target, size);
+    target->setTextColor(colour);
+    target->setCursor(x, y);
+    target->print(text);
+  }
+
+  void drawText(
     const String& text,
     int x,
     int y,
@@ -21,7 +37,7 @@ public:
   ) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return;
-    target->setTextSize(size);
+    Typography::apply(target, size);
     target->setTextColor(colour);
     target->setCursor(x, y);
     target->print(text);
@@ -35,7 +51,7 @@ public:
   ) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return;
-    target->setTextSize(size);
+    Typography::apply(target, size);
     target->setTextColor(colour);
 
     int16_t x1, y1;
@@ -55,10 +71,22 @@ public:
     target->print(text);
   }
 
+  int measureTextWidth(const char* text, uint8_t size) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr || text == nullptr) return 0;
+    Typography::apply(target, size);
+
+    int16_t x1, y1;
+    uint16_t width, height;
+    target->getTextBounds(
+      text, 0, 0, &x1, &y1, &width, &height);
+    return static_cast<int>(width);
+  }
+
   int measureTextWidth(const String& text, uint8_t size) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return 0;
-    target->setTextSize(size);
+    Typography::apply(target, size);
 
     int16_t x1, y1;
     uint16_t width, height;
@@ -67,10 +95,22 @@ public:
     return (int)width;
   }
 
+  int measureTextHeight(const char* text, uint8_t size) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr || text == nullptr) return 0;
+    Typography::apply(target, size);
+
+    int16_t x1, y1;
+    uint16_t width, height;
+    target->getTextBounds(
+      text, 0, 0, &x1, &y1, &width, &height);
+    return static_cast<int>(height);
+  }
+
   int measureTextHeight(const String& text, uint8_t size) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return 0;
-    target->setTextSize(size);
+    Typography::apply(target, size);
 
     int16_t x1, y1;
     uint16_t width, height;
@@ -141,10 +181,9 @@ public:
 
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return 0;
-    target->setTextSize(size);
+    Typography::apply(target, size);
     target->setTextColor(colour);
-    int lineHeight = measureTextHeight(lines[0], size);
-    if (lineHeight <= 0) lineHeight = 8 * size;
+    const int lineHeight = Typography::lineHeight(size);
 
     for (int i = 0; i < lineCount; i++) {
       int width = measureTextWidth(lines[i], size);
@@ -165,14 +204,14 @@ public:
   ) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return 0;
-    target->setTextSize(size);
+    Typography::apply(target, size);
 
     int16_t x1, y1;
     uint16_t width, height;
     target->getTextBounds(
       text.c_str(), 0, 0, &x1, &y1, &width, &height);
     drawText(text, centreX - (int)width / 2, y, size, colour);
-    return height > 0 ? (int)height : 8 * size;
+    return Typography::lineHeight(size);
   }
 
 private:
