@@ -32,6 +32,17 @@ class SettingsRenderer {
         textRenderer_(textRenderer),
         colours_(colours) {}
 
+  void drawBrightnessStatus(uint8_t currentBrightnessPercent) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr) return;
+    target->fillRect(118, SettingsLayout::DisplayRowTop + 2,
+                     66, SettingsLayout::DisplayRowHeight - 4,
+                     colours_.background);
+    textRenderer_.drawText(
+        String("OUT ") + percentage(currentBrightnessPercent),
+        122, SettingsLayout::DisplayRowTop + 7, 1, colours_.ink);
+  }
+
   void draw(
       SettingsLayout::Page page,
       const String& clock,
@@ -102,9 +113,7 @@ class SettingsRenderer {
       uint8_t currentBrightnessPercent) const {
     const int rowTop = SettingsLayout::DisplayRowTop;
     drawRow(rowTop, "Brightness mode");
-    textRenderer_.drawText(
-        String("OUT ") + percentage(currentBrightnessPercent),
-        122, rowTop + 7, 1, colours_.ink);
+    drawBrightnessStatus(currentBrightnessPercent);
     drawButton(
         "AUTO", 186, rowTop + 1, 58, 21,
         settings.brightnessMode == DeviceSettings::BrightnessMode::Automatic
