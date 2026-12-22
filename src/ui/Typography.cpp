@@ -6,7 +6,7 @@
 namespace {
   enum {
     FirstCharacter = 32,
-    LastCharacter = 126,
+    LastCharacter = 255,
     GlyphCount = LastCharacter - FirstCharacter + 1
   };
 
