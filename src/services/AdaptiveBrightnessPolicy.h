@@ -16,10 +16,14 @@ class AdaptiveBrightnessPolicy {
     MaxBrightnessPercent = 100,
     DefaultMinimumAutomaticBrightnessPercent = 20,
     DefaultMaximumAutomaticBrightnessPercent = 95,
-    OutputStepPercent = 2,
+    OutputStepPercent = 1,
     FilterPreviousWeight = 15,
     FilterDivisor = 16,
-    TargetDeadbandPercent = 3
+    TargetDeadbandPercent = 5
+  };
+
+  enum : uint32_t {
+    OutputStepIntervalMs = 150UL
   };
 
   enum : uint16_t {
@@ -135,7 +139,8 @@ class AdaptiveBrightnessPolicy {
     }
 
     if (mode_ != Mode::Automatic ||
-        static_cast<uint32_t>(nowMs - lastOutputStepMs_) < 100UL) {
+        static_cast<uint32_t>(nowMs - lastOutputStepMs_) <
+            OutputStepIntervalMs) {
       return false;
     }
 
@@ -213,9 +218,9 @@ class AdaptiveBrightnessPolicy {
     const uint8_t difference = requested > targetBrightnessPercent_
         ? static_cast<uint8_t>(requested - targetBrightnessPercent_)
         : static_cast<uint8_t>(targetBrightnessPercent_ - requested);
-    // A three-point deadband prevents small ADC fluctuations and aliased
-    // lamp flicker from moving the target back and forth. Exact configured
-    // endpoints remain reachable despite the deadband.
+    // A five-point deadband prevents small sensor fluctuations from moving
+    // the target back and forth. Exact configured endpoints remain reachable
+    // despite the deadband.
     if (force || requested == targetBrightnessPercent_ ||
         difference >= TargetDeadbandPercent ||
         requested == minimumAutomaticBrightnessPercent_ ||
