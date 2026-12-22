@@ -1,6 +1,6 @@
 # Phase 4 — Application Manager and lifecycle
 
-**Status (updated 2026-12-20):** Phase 4 lifecycle/launcher foundations, P1 global location coordination, Weather and Remote Control ownership, input dispatch, lifecycle policies and Remote preset workflow are merged through PR #76. Phase 5 decoded NEC learning is merged through PR #75. GNSS P2–P5 are merged through PRs #78–#81. The Waveshare device has demonstrated source handover through fallback → Google Wi-Fi → GNSS → Google Wi-Fi after GNSS staleness. Maps is the third registered application after Weather and Remote Control. PRs #82–#84 complete its tracking consumer, MapTiler raster tiles and interactive tiled viewport. The final PR #84 strict C++11 workflow passed ([run 50390541136](https://github.com/mdrmx/esp32-gadget/actions/runs/50390541136)); all user-confirmed Maps device acceptance tests pass, including Wi-Fi preferences restoration, tile-boundary panning, zoom/cache behaviour, outdoor follow/recenter and extended runtime. The Maps MVP is closed. The next agreed platform stage is Device UX and Power Management (design documented, not implemented), before further hardware-focused work; see [Device UX and Power Management](DEVICE_UX_POWER_MANAGEMENT.md). The separate Home Portal platform and household kiosk are deployed on the Pi; Phase 6 is paused by user direction and its CC1101, boiler and Gadget integration work must not resume unless reopened.
+**Status (updated 2026-12-22):** Phase 4 lifecycle/launcher foundations, shared location coordination, Weather and Remote ownership, foreground input dispatch, lifecycle policies and Remote preset workflow are merged through PRs #62–#76. GNSS P1–P5 are merged through PRs #77–#81, and the Maps MVP is complete and hardware-validated through PRs #82–#84. The Settings application is now the fourth registered app after Weather, Remote Control and Maps. PR #88 expands the bounded `ApplicationManager` capacity to eight and adds the Settings app, 4×2 eight-tile launcher, persistent device preferences, incremental Settings rendering, direct Wi-Fi modal entry and shared Small/Standard/Large typography. PR #88 merged into `main` on 2026-12-22 at `7aadf56cdef1a75907309ad70d50e2c10a18e14c`; all strict C++11 host stages passed in [workflow #467](https://github.com/mdrmx/esp32-gadget/actions/runs/51191305445). The user accepted Settings as the completed MVP. Phase 6 Home Portal/boiler integration remains paused by user direction; its existing Pi platform and kiosk remain deployed. The current Device UX follow-on is Step 6, battery monitoring and a shared header indicator; see [Device UX and Power Management](DEVICE_UX_POWER_MANAGEMENT.md).
 **Base:** PR #62 merge `bf4e0120d3be330f5b4113aa5e80bb3ff3eb9f14`; launcher PR #63 merge `0af82bf94d2419f8d59be9aecb1d13f67e5d10c`.  
 **Goal:** Give the platform one bounded, transport- and hardware-neutral way to register, start, update, switch and stop applications.
 
@@ -13,11 +13,25 @@ The Pi 3B+ is running Debian GNU/Linux 13.8 (Trixie, ARM64) with Node.js 26.14.0
 ## Ownership
 
 - `Application` (`src/apps/Application.h`) defines a small lifecycle and input contract: stable id, first-time `begin()`, subsequent `resume()`, foreground `handleInput()`, `update()`, temporary `suspend()` and legacy/final `end()`.
-- `ApplicationManager` (`src/apps/ApplicationManager.h`) stores non-owning application pointers in a fixed-capacity array of four entries and records whether each app has completed its first start. It performs no heap allocation and does not own or initialise display, touch, connectivity, location, time or storage services.
-- The current capacity remains four. For the agreed Settings application, the next planned code change is to raise this bounded capacity to eight without introducing dynamic allocation; this is planned, not yet implemented.
+- `ApplicationManager` (`src/apps/ApplicationManager.h`) stores non-owning application pointers in a fixed-capacity array of eight entries and records whether each app has completed its first start. It performs no heap allocation and does not own or initialise display, touch, connectivity, location, time or storage services.
+- Four applications are currently registered: Weather (`weather`), Remote Control (`remote`), Maps (`map`) and Settings (`settings`). Four bounded registration slots remain available for future apps.
 - The sketch remains the composition root. It constructs platform services and application instances, configures each application's borrowed callbacks, registers applications and starts the initial app.
 - `ApplicationLauncherController` coordinates launcher open/select/return lifecycle through the manager; it owns no application instances or platform services. The visible launcher has no BACK control; the previously active app is resumed by selecting its icon again. `ApplicationLauncherRenderer` owns a fixed visual catalogue that is independent of manager registration, while touch selection is limited to catalogue IDs that are actually registered.
 - `WeatherApp` implements `Application`. Its state machine owns Weather startup/refresh sequencing, `WeatherViewState`, `WeatherAssetCache`, `WeatherInputState` and `WeatherInputController`. The firmware's `Esp32WeatherApp` adapter derives from that host-testable base and owns the Arduino-backed `WeatherDataService`; it exposes current/forecast models through app accessors. The sketch no longer declares the service, model references, field aliases or transient touch-state globals. Detailed Weather hit-testing, drag/gesture policy and interaction state are app-owned; physical display drawing and animation remain composition-root adapters.
+
+## Settings application — merged PR #88
+
+**Merge:** [PR #88 — Add Settings application and persistent device preferences](https://github.com/mdrmx/esp32-gadget/pull/88), merged into `main` on 2026-12-22 at `7aadf56cdef1a75907309ad70d50e2c10a18e14c`.
+
+The Settings MVP adds three pages under the existing application lifecycle:
+
+- **Display:** manual/automatic brightness, manual brightness level, automatic minimum/maximum and inactivity blackout timeout, using the existing display-power and adaptive-brightness policies.
+- **Text:** persisted Small, Standard and Large global typography. Standard preserves the original 5×7 bitmap font; Small and Large use derived 4×6 and 6×8 bitmap variants. The typography preference applies at boot and at runtime across shared and direct application renderers.
+- **Network:** opens the existing platform Wi-Fi settings modal directly from the Network tab and restores Settings when the modal closes. It does not add a second network manager or credential store.
+
+Device-wide preferences use the versioned, bounded, CRC32-checked NVS record in namespace `device_settings`, key `settings`. Invalid/unsupported stored records are not silently overwritten; recovery requires explicit user confirmation. Settings interactions use incremental rendering: page changes repaint below the shared header and ordinary control changes redraw the affected row/body rather than the full screen.
+
+The eight-slot `ApplicationManager` and 4×2 launcher accommodate the four current apps without dynamic allocation. The final strict C++11 host workflow passed in [run #467](https://github.com/mdrmx/esp32-gadget/actions/runs/51191305445), including Settings storage/lifecycle/rendering, incremental redraw, direct Network entry and typography regressions. The user accepted this as the completed MVP. A separate firmware Verify/upload record for the exact merged revision is not included in this guide.
 
 ## Remote preset storage and runtime
 
@@ -63,7 +77,7 @@ PR #66 merged into `main` at `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. It keep
 - At the PR #66 merge baseline, Weather was the only registered app. PR #68 subsequently registered Remote Control under stable ID `remote` and validated the integrated launcher → Remote → Weather flow. Maps subsequently became registered under ID `map` in PR #82; NFC, Plant and Smart Home remain artwork-only placeholders.
 - The final strict C++11 launcher renderer host test passed on the PR #66 branch (`ApplicationLauncherRenderer tests passed.`). PR #68's user-confirmed integrated physical validation verifies that the Remote tile is selectable and launches the second app; a separate visual regression sign-off for the remaining placeholder artwork is not recorded.
 
-This was the presentation/catalogue preparation step. PR #68 subsequently registered Remote Control and PR #82 registered Maps; NFC, Plant and Smart Home remain placeholders. The six-tile catalogue will need a layout revision when the planned Settings tile is added.
+This was the original presentation/catalogue preparation step. PR #68 subsequently registered Remote Control, PR #82 registered Maps and PR #88 added Settings. The current renderer uses an eight-tile 4×2 grid; NFC, Plant and Smart Home remain artwork-only placeholders, with one spare tile position. Only registered applications are selectable.
 
 ## Weather integration
 
@@ -277,7 +291,7 @@ No further Phase 5 implementation or Remote Control ownership-boundary physical 
 - The user confirmed the physical regression passed: cold boot with the launcher left open, cold boot without Wi-Fi followed by online time recovery, repeated launcher/Weather switching, and opening/closing Wi-Fi settings while checking that the clock remains visible and updates.
 - The device has no RTC; after a fresh offline boot it cannot display accurate time until TimeAPI synchronisation succeeds. This is the documented design limitation, not a regression.
 
-The lifecycle manager now supports Weather and Remote as registered applications, with one foreground app active at a time. Weather/Remote lifecycle policies and the persisted Remote preset runtime are implemented; further apps and richer Remote workflows remain future work. Runtime heap/largest-block/PSRAM profiling beyond the successful P1 location-path measurements remains outstanding.
+The lifecycle manager now supports Weather, Remote Control, Maps and Settings as registered applications, with one foreground app active at a time. Weather, Remote, Maps and Settings have distinct application ownership/lifecycle boundaries; the current Settings MVP is merged via PR #88. Further apps remain future work. Runtime heap/largest-block/PSRAM profiling beyond the successful P1 location-path measurements remains outstanding.
 
 
 ## Shared visual treatment (2026-11-27)
