@@ -52,7 +52,7 @@ class SettingsLayout {
     TextChoiceTop = 94,
     TextChoiceHeight = 56,
     NetworkButtonLeft = 16,
-    NetworkButtonTop = 112,
+    NetworkButtonTop = 126,
     NetworkButtonWidth = 288,
     NetworkButtonHeight = 42
   };
