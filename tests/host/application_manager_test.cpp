@@ -78,8 +78,12 @@ class FakeApplication : public Application {
 static bool testRegistrationIsBoundedAndRejectsDuplicateIds() {
   ApplicationManager manager;
   FakeApplication weather("weather");
-  FakeApplication maps("maps");
+  FakeApplication maps("map");
+  FakeApplication remote("remote");
   FakeApplication settings("settings");
+  FakeApplication nfc("nfc");
+  FakeApplication plant("plant");
+  FakeApplication smartHome("smart-home");
   FakeApplication diagnostics("diagnostics");
   FakeApplication duplicateWeather("weather");
   FakeApplication nullId(nullptr);
@@ -90,15 +94,22 @@ static bool testRegistrationIsBoundedAndRejectsDuplicateIds() {
   CHECK(!manager.registerApplication(emptyId));
   CHECK(manager.registerApplication(weather));
   CHECK(manager.registerApplication(maps));
+  CHECK(manager.registerApplication(remote));
   CHECK(manager.registerApplication(settings));
+  CHECK(manager.registerApplication(nfc));
+  CHECK(manager.registerApplication(plant));
+  CHECK(manager.registerApplication(smartHome));
   CHECK(manager.registerApplication(diagnostics));
   CHECK(!manager.registerApplication(duplicateWeather));
   CHECK(!manager.registerApplication(overflow));
   CHECK(manager.registeredCount() == ApplicationManager::MaxApplications);
   CHECK(manager.hasApplication("weather"));
-  CHECK(manager.hasApplication("maps"));
+  CHECK(manager.hasApplication("map"));
+  CHECK(manager.hasApplication("settings"));
   CHECK(manager.applicationAt(0) == &weather);
   CHECK(manager.applicationAt(1) == &maps);
+  CHECK(manager.applicationAt(3) == &settings);
+  CHECK(manager.applicationAt(7) == &diagnostics);
   CHECK(manager.applicationAt(ApplicationManager::MaxApplications) == nullptr);
   CHECK(!manager.hasApplication("missing"));
   CHECK(!manager.hasApplication(nullptr));
