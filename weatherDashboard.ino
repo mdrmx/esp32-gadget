@@ -3234,6 +3234,12 @@ bool applyDeviceSettings(const DeviceSettings& settings) {
     return false;
   }
   if (!displayPowerPolicy.isAwake()) return true;
+  if (!displayManager.backlightPwmAvailable() &&
+      brightnessPercent > 0 && brightnessPercent < 100) {
+    // Retain the user's preference even on boards where only full-on/off
+    // backlight control is available. Do not block the Settings app lifecycle.
+    return true;
+  }
   return displayManager.setBacklightBrightnessPercent(brightnessPercent);
 }
 
