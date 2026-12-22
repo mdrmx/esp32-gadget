@@ -9,6 +9,7 @@
 #include "../services/DeviceSettingsStore.h"
 #include "HeaderRenderer.h"
 #include "TextRenderer.h"
+#include "Typography.h"
 
 // Presentation-only Settings renderer. Full composition is reserved for app
 // entry/resume; ordinary taps repaint only the affected control or page body.
@@ -329,6 +330,7 @@ class SettingsRenderer {
           SettingsLayout::TextChoiceTop + 7, 1, colours_.ink);
       // Keep each preview at its own absolute sample size so changing
       // the active scale does not distort the three choices being compared.
+      target->setFont(nullptr);
       target->setTextSize(static_cast<uint8_t>(index + 1));
       target->setTextColor(colours_.ink);
       int16_t x1 = 0;
@@ -342,6 +344,8 @@ class SettingsRenderer {
           SettingsLayout::TextChoiceTop + 30);
       target->print("Aa");
     }
+    // Restore the selected device typeface after fixed-size comparison samples.
+    Typography::apply(target, 1);
     textRenderer_.drawCenteredText(
         "Applies across Weather, Maps and Remote.", 171, 1, colours_.muted);
     textRenderer_.drawCenteredText(
