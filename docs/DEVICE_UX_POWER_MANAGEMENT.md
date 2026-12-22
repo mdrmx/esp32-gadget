@@ -111,7 +111,7 @@ The photoresistor input and adaptive policy are integrated on the Step 3 feature
 
 ### Validation
 
-The policy and reader have dedicated strict C++11 host tests for mapping, bounds, manual/automatic transitions, filtering, hysteresis, output slew, sample cadence, ADC clamping and `millis()` rollover. The 24 strict C++11 workflow stages passed on code/test head `571669da1db3c915321721365c3fed00aa0ceae3` in [run 51018079344](https://github.com/mdrmx/esp32-gadget/actions/runs/51018079344), including the five-point deadband / 1%-per-150ms slew adjustment. The user has accepted the resulting smoothing behaviour. The new 5% floor and 415 ADC dark endpoint are not yet covered by CI or physical validation; Arduino Verify/upload and darkness/daylight regression remain outstanding.
+The policy and reader have dedicated strict C++11 host tests for mapping, bounds, manual/automatic transitions, filtering, hysteresis, output slew, sample cadence, ADC clamping and `millis()` rollover. All 24 strict C++11 workflow stages passed on the latest dark-floor implementation in [run 51033122276](https://github.com/mdrmx/esp32-gadget/actions/runs/51033122276), including the regression that the default covered-sensor reading (415 ADC) maps to 5%. The user has accepted the smoothing behaviour. Arduino Verify/upload and physical darkness/daylight regression remain outstanding.
 
 Physical acceptance remains: inspect serial readings in darkness, indoor light and daylight; calibrate dark and bright endpoints; confirm stable output without hunting or noticeable stepping; then re-check with the sensor in its intended enclosure position. Also verify Manual/Automatic mode changes and that display blackout/wake still restores the latest adaptive level.
 
