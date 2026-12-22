@@ -27,8 +27,7 @@ class SettingsLayout {
     ResetDefaults,
     TextSmall,
     TextStandard,
-    TextLarge,
-    OpenNetwork
+    TextLarge
   };
 
   enum {
@@ -51,10 +50,6 @@ class SettingsLayout {
     ResetHeight = 20,
     TextChoiceTop = 94,
     TextChoiceHeight = 56,
-    NetworkButtonLeft = 16,
-    NetworkButtonTop = 126,
-    NetworkButtonWidth = 288,
-    NetworkButtonHeight = 42
   };
 
   static bool pageAt(int x, int y, Page& page) {
@@ -128,13 +123,6 @@ class SettingsLayout {
       }
     }
     return Action::None;
-  }
-
-  static Action networkActionAt(int x, int y) {
-    return inside(
-        x, y, NetworkButtonLeft, NetworkButtonTop,
-        NetworkButtonWidth, NetworkButtonHeight)
-        ? Action::OpenNetwork : Action::None;
   }
 
  private:
