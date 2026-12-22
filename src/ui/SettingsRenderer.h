@@ -330,13 +330,20 @@ class SettingsRenderer {
       textRenderer_.drawText(
           label, x + (96 - labelWidth) / 2,
           SettingsLayout::TextChoiceTop + 7, 1, colours_.ink);
-      const uint8_t sampleSize = static_cast<uint8_t>(index + 1);
-      const int sampleWidth =
-          textRenderer_.measureTextWidth("Aa", sampleSize);
-      textRenderer_.drawText(
-          "Aa", x + (96 - sampleWidth) / 2,
-          SettingsLayout::TextChoiceTop + 30,
-          sampleSize, colours_.ink);
+      // Keep each preview at its own absolute sample size so changing
+      // the active scale does not distort the three choices being compared.
+      target->setTextSize(static_cast<uint8_t>(index + 1));
+      target->setTextColor(colours_.ink);
+      int16_t x1 = 0;
+      int16_t y1 = 0;
+      uint16_t sampleWidth = 0;
+      uint16_t sampleHeight = 0;
+      target->getTextBounds(
+          "Aa", 0, 0, &x1, &y1, &sampleWidth, &sampleHeight);
+      target->setCursor(
+          x + (96 - static_cast<int>(sampleWidth)) / 2,
+          SettingsLayout::TextChoiceTop + 30);
+      target->print("Aa");
     }
     textRenderer_.drawCenteredText(
         "Select a scale to apply it across apps.", 171, 1, colours_.muted);
