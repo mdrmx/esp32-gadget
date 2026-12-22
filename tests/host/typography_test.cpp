@@ -28,6 +28,8 @@ int main() {
   CHECK(target->textSize == 2);
   CHECK(textRenderer.measureTextWidth("abc", 2) == 36);
   CHECK(textRenderer.measureTextHeight("abc", 2) == 16);
+  CHECK(textRenderer.drawCenteredWeatherLine(
+      "abc", 160, 20, 2, 0xFFFF) == 18);
   textRenderer.drawText("standard", 0, 0, 1, 0xFFFF);
   CHECK(target->printedSize[target->printCount - 1] == 1);
   CHECK(target->printedFont[target->printCount - 1] == nullptr);
@@ -37,7 +39,7 @@ int main() {
   CHECK(target->textFont != nullptr);
   const GFXfont* smallFont = target->textFont;
   CHECK(smallFont->first == 32);
-  CHECK(smallFont->last == 126);
+  CHECK(smallFont->last == 255);
   CHECK(smallFont->yAdvance == 7);
   CHECK(smallFont->glyph['A' - 32].width == 4);
   CHECK(smallFont->glyph['A' - 32].height == 6);
@@ -48,13 +50,15 @@ int main() {
   CHECK(target->printedFont[target->printCount - 1] == smallFont);
   CHECK(textRenderer.measureTextWidth("abc", 2) == 28);
   CHECK(textRenderer.measureTextHeight("abc", 2) == 12);
+  CHECK(textRenderer.drawCenteredWeatherLine(
+      "abc", 160, 20, 2, 0xFFFF) == 14);
 
   Typography::setScale(Typography::Scale::Large);
   Typography::apply(target, 2);
   CHECK(target->textFont != nullptr);
   const GFXfont* largeFont = target->textFont;
   CHECK(largeFont->first == 32);
-  CHECK(largeFont->last == 126);
+  CHECK(largeFont->last == 255);
   CHECK(largeFont->yAdvance == 9);
   CHECK(largeFont->glyph['A' - 32].width == 6);
   CHECK(largeFont->glyph['A' - 32].height == 8);
