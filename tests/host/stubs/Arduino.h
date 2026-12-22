@@ -170,8 +170,41 @@ inline uint16_t& hostAnalogReadValue() {
   return value;
 }
 
+inline uint16_t (&hostAnalogReadSequence())[64] {
+  static uint16_t values[64] = {};
+  return values;
+}
+
+inline unsigned int& hostAnalogReadSequenceLength() {
+  static unsigned int length = 0;
+  return length;
+}
+
+inline unsigned int& hostAnalogReadSequenceIndex() {
+  static unsigned int index = 0;
+  return index;
+}
+
+inline uint32_t& hostDelayMicrosecondsTotal() {
+  static uint32_t total = 0;
+  return total;
+}
+
 inline void hostSetAnalogReadValue(uint16_t value) {
   hostAnalogReadValue() = value;
+  hostAnalogReadSequenceLength() = 0;
+  hostAnalogReadSequenceIndex() = 0;
+}
+
+inline void hostSetAnalogReadSequence(
+    const uint16_t* values,
+    unsigned int count) {
+  if (count > 64U) count = 64U;
+  for (unsigned int i = 0; i < count; ++i) {
+    hostAnalogReadSequence()[i] = values[i];
+  }
+  hostAnalogReadSequenceLength() = count;
+  hostAnalogReadSequenceIndex() = 0;
 }
 
 inline void pinMode(int, int) {}
@@ -180,7 +213,14 @@ inline void analogReadResolution(uint8_t) {}
 inline void analogSetPinAttenuation(uint8_t, int) {}
 inline uint16_t analogRead(uint8_t) {
   ++hostAnalogReadCalls();
+  if (hostAnalogReadSequenceIndex() < hostAnalogReadSequenceLength()) {
+    return hostAnalogReadSequence()[
+        hostAnalogReadSequenceIndex()++];
+  }
   return hostAnalogReadValue();
+}
+inline void delayMicroseconds(uint32_t microseconds) {
+  hostDelayMicrosecondsTotal() += microseconds;
 }
 
 // Arduino-ESP32 3.x LEDC surface used by DisplayManager. Host tests supply
