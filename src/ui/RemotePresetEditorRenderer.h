@@ -165,7 +165,7 @@ class RemotePresetEditorRenderer {
     if (target == nullptr || value == nullptr) {
       return;
     }
-    target->setTextSize(Typography::resolveSize(size));
+    Typography::apply(target, size);
     target->setTextColor(colour);
     target->setCursor(x, y);
     target->print(value);
@@ -180,7 +180,7 @@ class RemotePresetEditorRenderer {
     if (target == nullptr || value == nullptr) {
       return;
     }
-    target->setTextSize(Typography::resolveSize(size));
+    Typography::apply(target, size);
     target->setTextColor(colour);
     int16_t x1 = 0;
     int16_t y1 = 0;
