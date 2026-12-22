@@ -10,7 +10,7 @@ class BatteryVoltageReader {
 
   BatteryVoltageReader()
       : started_(false), hasSample_(false), sampling_(false),
-        lastSampleMs_(0), nextBurstSampleUs_(0),
+        lastSampleMs_(0), lastBurstSampleUs_(0),
         burstSampleTotalMilliVolts_(0), burstSampleCount_(0),
         lastAdcMilliVolts_(0) {}
 
@@ -24,7 +24,7 @@ class BatteryVoltageReader {
     hasSample_ = false;
     sampling_ = false;
     lastSampleMs_ = 0;
-    nextBurstSampleUs_ = 0;
+    lastBurstSampleUs_ = 0;
     burstSampleTotalMilliVolts_ = 0;
     burstSampleCount_ = 0;
     lastAdcMilliVolts_ = 0;
@@ -42,17 +42,19 @@ class BatteryVoltageReader {
       sampling_ = true;
       burstSampleTotalMilliVolts_ = 0;
       burstSampleCount_ = 0;
-      nextBurstSampleUs_ = nowUs;
     }
+    // Unsigned elapsed-time arithmetic is rollover-safe and has no signed
+    // half-range failure when the sampling loop resumes after a long pause.
     if (burstSampleCount_ != 0U &&
-        static_cast<int32_t>(nowUs - nextBurstSampleUs_) < 0) {
+        static_cast<uint32_t>(nowUs - lastBurstSampleUs_) <
+            BurstSampleSpacingUs) {
       return false;
     }
     uint32_t sample = analogReadMilliVolts(SensorPin);
     if (sample > 3000U) sample = 3000U;
     burstSampleTotalMilliVolts_ += sample;
     ++burstSampleCount_;
-    nextBurstSampleUs_ = nowUs + BurstSampleSpacingUs;
+    lastBurstSampleUs_ = nowUs;
     if (burstSampleCount_ < BurstSampleCount) return false;
 
     lastAdcMilliVolts_ = static_cast<uint16_t>(
@@ -77,7 +79,7 @@ class BatteryVoltageReader {
   bool hasSample_;
   bool sampling_;
   uint32_t lastSampleMs_;
-  uint32_t nextBurstSampleUs_;
+  uint32_t lastBurstSampleUs_;
   uint32_t burstSampleTotalMilliVolts_;
   uint8_t burstSampleCount_;
   uint16_t lastAdcMilliVolts_;

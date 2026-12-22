@@ -60,6 +60,19 @@ int main() {
     CHECK(result == (index == BatteryVoltageReader::BurstSampleCount - 1U));
   }
   CHECK(adcMilliVolts == 1300U);
+
+  // A pause longer than the signed 32-bit micros half-range must not leave
+  // an in-progress burst permanently waiting.
+  BatteryVoltageReader delayedReader;
+  CHECK(delayedReader.begin());
+  hostSetAnalogReadMilliVoltsValue(1250);
+  const uint32_t beforePauseUs = 1000000UL;
+  CHECK(!delayedReader.readIfDue(10, beforePauseUs, adcMilliVolts));
+  const uint32_t afterPauseUs =
+      beforePauseUs + 0x80000000UL + 2000UL;
+  CHECK(!delayedReader.readIfDue(2200000UL, afterPauseUs, adcMilliVolts));
+  CHECK(delayedReader.burstSamplesCollected() == 2U);
+
   printf("BatteryVoltageReader tests passed.\n");
   return EXIT_SUCCESS;
 }
