@@ -18,6 +18,7 @@
 #include "src/input/InteractionArbiter.h"
 #include "src/ui/ScrollController.h"
 #include "src/ui/TextRenderer.h"
+#include "src/ui/Typography.h"
 #include "src/ui/ForecastModeSelectorRenderer.h"
 #include "src/ui/HeaderRenderer.h"
 #include "src/ui/ApplicationLauncherRenderer.h"
@@ -2229,6 +2230,23 @@ void drawSettingsScreen(
       networkStatus, adaptiveBrightnessPolicy.brightnessPercent());
 }
 
+void updateSettingsScreen(
+    SettingsLayout::Page page,
+    const DeviceSettings& settings,
+    DeviceSettingsStore<PreferencesDeviceSettingsStorage>::Status status,
+    const char* message,
+    bool resetConfirmation,
+    SettingsLayout::Action action,
+    bool pageChanged) {
+  const String networkStatus = connectivityManager.isConnected()
+      ? String("Connected to Wi-Fi")
+      : String("Not connected");
+  settingsRenderer.drawUpdate(
+      page, settings, static_cast<uint8_t>(status), message,
+      resetConfirmation, action, pageChanged, networkStatus,
+      adaptiveBrightnessPolicy.brightnessPercent());
+}
+
 void drawApplicationLauncherScreen();
 
 void restoreActiveApplicationScreenAfterWiFiSettings() {
@@ -3208,6 +3226,8 @@ void applyDisplayBacklight() {
 // path are detected from their existing owners; Settings does not initialise
 // hardware or keep a duplicate runtime state.
 bool applyDeviceSettings(const DeviceSettings& settings) {
+  Typography::setScale(
+      static_cast<Typography::Scale>(settings.textScale));
   if (!adaptiveBrightnessPolicy.setManualBrightnessPercent(
           settings.manualBrightnessPercent) ||
       !adaptiveBrightnessPolicy.setAutomaticLimits(
@@ -4704,6 +4724,7 @@ void setup() {
 
   SettingsApp<PreferencesDeviceSettingsStorage>::Hooks settingsHooks;
   settingsHooks.draw = drawSettingsScreen;
+  settingsHooks.drawUpdate = updateSettingsScreen;
   settingsHooks.apply = applyDeviceSettings;
   settingsHooks.openNetworkSettings = openSettingsNetworkSettings;
   if (!settingsApp.configure(settingsHooks)) {
@@ -4767,6 +4788,8 @@ bool locationWorkerReady = false;
   const DeviceSettingsStore<PreferencesDeviceSettingsStorage>::Status
       settingsLoadStatus = deviceSettingsStore.begin();
   const DeviceSettings& startupSettings = deviceSettingsStore.settings();
+  Typography::setScale(
+      static_cast<Typography::Scale>(startupSettings.textScale));
   if (settingsLoadStatus == DeviceSettingsStore<
           PreferencesDeviceSettingsStorage>::Status::CorruptData ||
       settingsLoadStatus == DeviceSettingsStore<
