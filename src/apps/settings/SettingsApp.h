@@ -25,9 +25,18 @@ class SettingsApp : public Application {
         bool resetConfirmation);
     bool (*apply)(const Settings& settings);
     bool (*openNetworkSettings)();
+    void (*drawUpdate)(
+        SettingsLayout::Page page,
+        const Settings& settings,
+        StoreStatus storageStatus,
+        const char* message,
+        bool resetConfirmation,
+        SettingsLayout::Action action,
+        bool pageChanged);
 
     Hooks()
-        : draw(nullptr), apply(nullptr), openNetworkSettings(nullptr) {}
+        : draw(nullptr), apply(nullptr), openNetworkSettings(nullptr),
+          drawUpdate(nullptr) {}
   };
 
   explicit SettingsApp(Store& store)
@@ -48,7 +57,7 @@ class SettingsApp : public Application {
 
   bool configure(const Hooks& hooks) {
     if (active_ || hooks.draw == nullptr || hooks.apply == nullptr ||
-        hooks.openNetworkSettings == nullptr) {
+        hooks.openNetworkSettings == nullptr || hooks.drawUpdate == nullptr) {
       return false;
     }
     hooks_ = hooks;
@@ -121,10 +130,24 @@ class SettingsApp : public Application {
 
     SettingsLayout::Page selectedPage = page_;
     if (SettingsLayout::pageAt(x, y, selectedPage)) {
+      const bool pageChanged = selectedPage != page_;
       page_ = selectedPage;
       resetConfirmation_ = false;
       message_[0] = '\0';
-      draw();
+
+      // Network is a direct entry point to the existing platform Wi-Fi modal.
+      // Re-tapping its tab while already on the return page opens it again.
+      if (page_ == SettingsLayout::Page::Network) {
+        if (!hooks_.openNetworkSettings()) {
+          setMessage("Wi-Fi settings unavailable");
+          drawUpdate(SettingsLayout::Action::None, pageChanged);
+        }
+        return true;
+      }
+
+      if (pageChanged) {
+        drawUpdate(SettingsLayout::Action::None, true);
+      }
       return true;
     }
 
@@ -137,7 +160,7 @@ class SettingsApp : public Application {
         action = SettingsLayout::textActionAt(x, y);
         break;
       case SettingsLayout::Page::Network:
-        action = SettingsLayout::networkActionAt(x, y);
+        action = SettingsLayout::Action::None;
         break;
     }
 
@@ -197,6 +220,21 @@ class SettingsApp : public Application {
     }
   }
 
+  // Touch actions use a targeted renderer update. The full draw hook is
+  // reserved for first entry, resume, and restoration after an external modal.
+  void drawUpdate(
+      SettingsLayout::Action action,
+      bool pageChanged = false) {
+    if (!active_) return;
+    if (hooks_.drawUpdate != nullptr) {
+      hooks_.drawUpdate(
+          page_, store_.settings(), store_.status(), message_,
+          resetConfirmation_, action, pageChanged);
+    } else {
+      draw();
+    }
+  }
+
   void setMessage(const char* message) {
     if (message == nullptr) message = "";
     size_t length = 0;
@@ -212,14 +250,14 @@ class SettingsApp : public Application {
       if (!resetConfirmation_) {
         resetConfirmation_ = true;
         setMessage("Tap again to confirm");
-        draw();
+        drawUpdate(action);
         return;
       }
       const StoreStatus status = store_.resetToDefaults();
       resetConfirmation_ = false;
       if (status != StoreStatus::Success) {
         setMessage("Could not restore defaults");
-        draw();
+        drawUpdate(action);
         return;
       }
       if (!hooks_.apply(store_.settings())) {
@@ -227,18 +265,11 @@ class SettingsApp : public Application {
       } else {
         setMessage("Defaults restored");
       }
-      draw();
+      drawUpdate(action);
       return;
     }
 
     resetConfirmation_ = false;
-    if (action == SettingsLayout::Action::OpenNetwork) {
-      if (!hooks_.openNetworkSettings()) {
-        setMessage("Wi-Fi settings unavailable");
-        draw();
-      }
-      return;
-    }
 
     Settings candidate = store_.settings();
     const StoreStatus storageStatus = store_.status();
@@ -246,7 +277,7 @@ class SettingsApp : public Application {
       setMessage(storageStatus == StoreStatus::UnsupportedVersion
           ? "Stored settings need migration"
           : "Restore defaults to unlock edits");
-      draw();
+      drawUpdate(action);
       return;
     }
 
@@ -312,16 +343,16 @@ class SettingsApp : public Application {
         return;
     }
 
-    commit(candidate);
+    commit(candidate, action);
   }
 
-  void commit(const Settings& candidate) {
+  void commit(const Settings& candidate, SettingsLayout::Action action) {
     const Settings previous = store_.settings();
     const StoreStatus status = store_.save(candidate);
     if (status != StoreStatus::Success) {
       setMessage(status == StoreStatus::StorageError
           ? "Could not save settings" : "Invalid setting");
-      draw();
+      drawUpdate(action);
       return;
     }
 
@@ -332,14 +363,14 @@ class SettingsApp : public Application {
         hooks_.apply(previous);
       }
       setMessage("Could not apply settings");
-      draw();
+      drawUpdate(action);
       return;
     }
 
     setMessage(page_ == SettingsLayout::Page::Text
-        ? "Saved; global typography is the next stage"
+        ? "Text size applied across apps"
         : "Saved");
-    draw();
+    drawUpdate(action);
   }
 
   static uint8_t decrement(uint8_t value, uint8_t step) {
