@@ -29,12 +29,14 @@ CXX="${CXX:-g++}"
 
 "$CXX" -std=c++11 -Wall -Wextra -Werror -pedantic -DNDEBUG \
   -I"$ROOT_DIR" -I"$ROOT_DIR/tests/host/stubs" \
+  "$ROOT_DIR/src/ui/Typography.cpp" \
   "$ROOT_DIR/tests/host/settings_renderer_test.cpp" \
   -o "$BUILD_DIR/settings_renderer_test"
 "$BUILD_DIR/settings_renderer_test"
 
 "$CXX" -std=c++11 -Wall -Wextra -Werror -pedantic -DNDEBUG \
   -I"$ROOT_DIR" -I"$ROOT_DIR/tests/host/stubs" \
+  "$ROOT_DIR/src/ui/Typography.cpp" \
   "$ROOT_DIR/tests/host/typography_test.cpp" \
   -o "$BUILD_DIR/typography_test"
 "$BUILD_DIR/typography_test"
