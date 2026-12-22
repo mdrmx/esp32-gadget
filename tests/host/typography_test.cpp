@@ -23,27 +23,48 @@ int main() {
   CHECK(target != nullptr);
 
   Typography::setScale(Typography::Scale::Standard);
-  CHECK(Typography::resolveSize(1) == 1);
-  CHECK(Typography::resolveSize(2) == 2);
+  Typography::apply(target, 2);
+  CHECK(target->textFont == nullptr);
+  CHECK(target->textSize == 2);
+  CHECK(textRenderer.measureTextWidth("abc", 2) == 36);
+  CHECK(textRenderer.measureTextHeight("abc", 2) == 16);
   textRenderer.drawText("standard", 0, 0, 1, 0xFFFF);
   CHECK(target->printedSize[target->printCount - 1] == 1);
+  CHECK(target->printedFont[target->printCount - 1] == nullptr);
 
   Typography::setScale(Typography::Scale::Small);
-  CHECK(Typography::resolveSize(1) == 1);
-  CHECK(Typography::resolveSize(2) == 1);
-  CHECK(Typography::resolveSize(3) == 2);
+  Typography::apply(target, 2);
+  CHECK(target->textFont != nullptr);
+  const GFXfont* smallFont = target->textFont;
+  CHECK(smallFont->first == 32);
+  CHECK(smallFont->last == 126);
+  CHECK(smallFont->yAdvance == 7);
+  CHECK(smallFont->glyph['A' - 32].width == 4);
+  CHECK(smallFont->glyph['A' - 32].height == 6);
+  CHECK(smallFont->glyph['A' - 32].xAdvance == 5);
+  CHECK(Typography::lineHeight(2) == 14);
   textRenderer.drawText("small body", 0, 10, 2, 0xFFFF);
-  CHECK(target->printedSize[target->printCount - 1] == 1);
-  CHECK(textRenderer.measureTextWidth("abc", 2) == 18);
-  CHECK(textRenderer.measureTextHeight("abc", 2) == 8);
+  CHECK(target->printedSize[target->printCount - 1] == 2);
+  CHECK(target->printedFont[target->printCount - 1] == smallFont);
+  CHECK(textRenderer.measureTextWidth("abc", 2) == 28);
+  CHECK(textRenderer.measureTextHeight("abc", 2) == 12);
 
   Typography::setScale(Typography::Scale::Large);
-  CHECK(Typography::resolveSize(1) == 2);
-  CHECK(Typography::resolveSize(2) == 3);
+  Typography::apply(target, 2);
+  CHECK(target->textFont != nullptr);
+  const GFXfont* largeFont = target->textFont;
+  CHECK(largeFont->first == 32);
+  CHECK(largeFont->last == 126);
+  CHECK(largeFont->yAdvance == 10);
+  CHECK(largeFont->glyph['A' - 32].width == 6);
+  CHECK(largeFont->glyph['A' - 32].height == 9);
+  CHECK(largeFont->glyph['A' - 32].xAdvance == 7);
+  CHECK(Typography::lineHeight(2) == 20);
   textRenderer.drawText("large body", 0, 20, 1, 0xFFFF);
-  CHECK(target->printedSize[target->printCount - 1] == 2);
-  CHECK(textRenderer.measureTextWidth("abc", 2) == 54);
-  CHECK(textRenderer.measureTextHeight("abc", 1) == 16);
+  CHECK(target->printedSize[target->printCount - 1] == 1);
+  CHECK(target->printedFont[target->printCount - 1] == largeFont);
+  CHECK(textRenderer.measureTextWidth("abc", 2) == 40);
+  CHECK(textRenderer.measureTextHeight("abc", 2) == 18);
 
   // Weather metric cards use direct Arduino_GFX calls rather than TextRenderer.
   const WeatherMetricCardRenderer::Colours metricColours = {
@@ -53,8 +74,10 @@ int main() {
   const int metricStart = target->printCount;
   metricRenderer.draw(
       target, "HUMIDITY", "65%", 0, 0, 160, 0, 100);
-  CHECK(target->printedSize[metricStart] == 2);
-  CHECK(target->printedSize[metricStart + 1] == 3);
+  CHECK(target->printedSize[metricStart] == 1);
+  CHECK(target->printedFont[metricStart] == largeFont);
+  CHECK(target->printedSize[metricStart + 1] == 2);
+  CHECK(target->printedFont[metricStart + 1] == largeFont);
 
   // Forecast cards and Remote buttons also use direct drawing operations.
   const ForecastListItemRenderer::Colours forecastColours = {
@@ -69,8 +92,10 @@ int main() {
   item.rainProbability = 0.2f;
   const int forecastStart = target->printCount;
   forecastRenderer.draw(target, item, 40);
-  CHECK(target->printedSize[forecastStart] == 2);
-  CHECK(target->printedSize[forecastStart + 1] == 3);
+  CHECK(target->printedSize[forecastStart] == 1);
+  CHECK(target->printedFont[forecastStart] == largeFont);
+  CHECK(target->printedSize[forecastStart + 1] == 2);
+  CHECK(target->printedFont[forecastStart + 1] == largeFont);
 
   const RemoteControlRenderer::Colours remoteColours = {
     0x0000, 0xFFFF, 0xFFFF, 0x07E0
@@ -79,10 +104,13 @@ int main() {
   const int remoteStart = target->printCount;
   remoteRenderer.draw(0, false);
   CHECK(target->printCount > remoteStart);
-  CHECK(target->printedSize[remoteStart] == 2);
+  CHECK(target->printedSize[remoteStart] == 1);
+  CHECK(target->printedFont[remoteStart] == largeFont);
 
   Typography::setScale(Typography::Scale::Standard);
+  Typography::apply(target, 1);
   CHECK(Typography::scale() == Typography::Scale::Standard);
+  CHECK(target->textFont == nullptr);
   puts("Typography tests passed.");
   return EXIT_SUCCESS;
 }
