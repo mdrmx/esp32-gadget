@@ -121,7 +121,7 @@ Physical acceptance remains: inspect serial readings in darkness, indoor light a
 
 Button interaction no longer calls the full-screen Settings draw. `SettingsApp` routes tap updates through an incremental renderer hook: tab changes repaint the body below the shared header, while Display controls repaint only their affected row (and reset/recovery repaints only the Display body). Full-screen composition remains for app entry/resume and restoring Settings after the Wi-Fi modal closes. The Network page is now a simple status/return view, not an intermediate page with an extra Open Wi-Fi button.
 
-The live global typography preference is also implemented in this PR. `Typography` maps existing base font sizes for Small/Standard/Large; Standard preserves current sizes, Small reduces roles that are above the minimum GFX size, and Large increases them by one step up to size 4. The setting is applied from stored preferences at boot and immediately when changed. `TextRenderer` and direct Weather metric/forecast, graph, Remote command and preset-editor rendering paths use the same scale. The Text page keeps its three sample previews at fixed comparison sizes. The strict C++11 workflow passed all steps in [run #449](https://github.com/mdrmx/esp32-gadget/actions/runs/51185988374), including targeted redraw, direct Network entry and typography regression coverage. Arduino Verify/upload and physical screen/interaction validation remain outstanding.
+Global typography is implemented in this PR. Standard retains Arduino_GFX's original 5x7 bitmap typeface; Small and Large use derived 4x6 and 6x9 glyph variants respectively. Each renderer keeps its existing base magnification, so the preference changes glyph proportions gently instead of jumping between integer text sizes. Shared `TextRenderer` and direct Weather metric/forecast, graph, Remote command and preset-editor paths apply the same font for both drawing and measurement. The Text page keeps its three sample previews at fixed comparison sizes. The strict C++11 workflow passed all steps in [run #449](https://github.com/mdrmx/esp32-gadget/actions/runs/51185988374), including targeted redraw, direct Network entry and typography regression coverage. Arduino Verify/upload and physical screen/interaction validation remain outstanding.
 
 ### Application and launcher
 
@@ -165,7 +165,7 @@ Persist only device-wide settings here: display policy, brightness bounds, inact
 
 ## 6. Shared typography
 
-**Implemented in PR #88 (under review):** a shared `Typography` configuration provides Small, Standard and Large scales and maps the existing renderer sizes consistently. Standard preserves the previous baseline; Small reduces base roles above the minimum built-in GFX size; Large increases base sizes by one step, capped at 4. The setting is loaded from persisted preferences at boot and applied immediately when changed.
+**Implemented in PR #88 (under review):** a shared `Typography` configuration provides Small, Standard and Large typefaces. Standard retains the original 5x7 bitmap font; Small and Large use 4x6 and 6x9 variants derived from that typeface. Renderers preserve their base magnification and use the active font for both rendering and text measurement. The setting is loaded from persisted preferences at boot and applied immediately when changed.
 
 Do not simply multiply every `setTextSize()` call by a global factor. Several renderers have hand-positioned text, fixed row/card dimensions, text clipping and touch geometry. The work must:
 
@@ -216,7 +216,7 @@ Do not report hours/minutes remaining from voltage alone. A defensible time-to-e
 | 1 | Display power controller | Manual PWM brightness, 60-second default inactivity blackout, tap-to-wake and wake-touch consumption — merged in PR #86 | 22 strict C++11 suites passed; Arduino-ESP32 3.3.12 upload/hash verification passed; user-confirmed physical regression passed |
 | 2 | Ambient brightness | Photoresistor ADC reader, calibration, filtering, hysteresis and auto/manual policy — active on `device-ux/02-photoresistor-adaptive-brightness`; automatic range 5–95% | Strict C++11 policy/reader tests; user-confirmed wiring and dark/indoor/torch response; reflash and validate revised smoothing, then check daylight response |
 | 3 | Settings foundation and app | Implemented on PR #88: eight-slot launcher, NVS settings record, incremental tap redraw and direct Network-tab Wi-Fi entry | Host workflow #449 passed; Arduino Verify/upload and physical launcher/settings/modal regression pending |
-| 4 | Shared typography | Implemented on PR #88: shared Small/Standard/Large scale applied to common and direct app renderers | Host workflow #449 passed; physical visual/wrapping regression at every scale pending |
+| 4 | Shared typography | PR #88 now uses Standard 5x7, Small 4x6 and Large 6x9 bitmap variants without changing renderer magnification | New host regressions pending; physical visual/wrapping check remains required |
 | 5 | Battery monitor/header | Onboard battery ADC integration, charge status if validated, percentage/icon | Meter comparison, load tests, charging tests and header regression |
 
 Keep each slice reviewable and independently testable. Use strict C++11 host tests for platform-neutral policy/storage/rendering components, then Arduino Verify/upload and physical-device acceptance.
