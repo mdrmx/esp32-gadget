@@ -144,6 +144,19 @@ public:
     lastFillCircleColour = colour;
   }
 
+  void drawCircle(
+    int16_t x,
+    int16_t y,
+    int16_t radius,
+    uint16_t colour
+  ) {
+    ++drawCircleCount;
+    lastDrawCircleX = x;
+    lastDrawCircleY = y;
+    lastDrawCircleRadius = radius;
+    lastDrawCircleColour = colour;
+  }
+
   void drawFastVLine(int16_t, int16_t, int16_t, uint16_t) {
     ++drawFastVLineCount;
   }
@@ -239,6 +252,11 @@ public:
   int lastFillCircleY = 0;
   int lastFillCircleRadius = 0;
   uint16_t lastFillCircleColour = 0;
+  int drawCircleCount = 0;
+  int lastDrawCircleX = 0;
+  int lastDrawCircleY = 0;
+  int lastDrawCircleRadius = 0;
+  uint16_t lastDrawCircleColour = 0;
   int drawFastVLineCount = 0;
   int drawLineCount = 0;
 
