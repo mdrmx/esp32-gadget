@@ -51,7 +51,7 @@ public:
     target->drawRoundRect(
       4, y, cardWidth, CARD_HEIGHT, 4, colours_.outline);
 
-    target->setTextSize(Typography::resolveSize(1));
+    Typography::apply(target, 1);
     target->setTextColor(colours_.text);
     target->setCursor(10, y + 18);
     target->print(item.time);
@@ -60,14 +60,14 @@ public:
 
     const String temperatureText =
       String((int)std::round(item.temperature)) + "C";
-    target->setTextSize(Typography::resolveSize(2));
+    Typography::apply(target, 2);
     target->setTextColor(colours_.temperature);
     target->setCursor(72, y + 14);
     target->print(temperatureText);
 
     const String feelsText =
       "FL " + String((int)std::round(item.feelsLike)) + "C";
-    target->setTextSize(Typography::resolveSize(1));
+    Typography::apply(target, 1);
     target->setTextColor(colours_.muted);
     target->setCursor(145, y + 18);
     target->print(feelsText);
@@ -154,7 +154,7 @@ public:
 
     const int fieldY = cardTop + 18;
     if (fieldY >= 0 && fieldY + 8 <= viewportHeight) {
-      target->setTextSize(Typography::resolveSize(1));
+      Typography::apply(target, 1);
       target->setTextColor(colours_.text);
       target->setCursor(10, fieldY);
       target->print(item.time);
@@ -183,7 +183,7 @@ public:
 
       const String temperatureText =
         String((int)std::round(item.temperature)) + "C";
-      target->setTextSize(Typography::resolveSize(2));
+      Typography::apply(target, 2);
       target->setTextColor(colours_.temperature);
       target->setCursor(72, cardTop + 14);
       target->print(temperatureText);
