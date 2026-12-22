@@ -115,7 +115,6 @@ static void lifecycleRetainsSelectedPageAndRestoresPersistedSettings() {
   CHECK(app.resume());
   CHECK(app.page() == SettingsLayout::Page::Text);
   CHECK(drawnSettings.textScale == DeviceSettings::TextScale::Small);
-  CHECK(app.applyCalls() == 0 || true);
 }
 
 static void displayControlsPersistAndMaintainValidRanges() {
