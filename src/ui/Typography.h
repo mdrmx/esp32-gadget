@@ -1,9 +1,11 @@
 #pragma once
 
 #include <stdint.h>
+#include <Arduino_GFX_Library.h>
 
-// Device-wide text scale shared by all presentation renderers. Sizes refer to
-// the existing Arduino_GFX base sizes used by each layout.
+// Shared device-wide text preference. Standard keeps Arduino_GFX's original
+// fixed 5x7 font. Small and Large use carefully resized variants of that same
+// bitmap typeface instead of jumping between integer magnification steps.
 class Typography {
  public:
   enum class Scale : uint8_t {
@@ -23,19 +25,13 @@ class Typography {
     return activeScale();
   }
 
-  static uint8_t resolveSize(uint8_t baseSize) {
-    if (baseSize == 0) return 1;
+  // Apply the selected typeface while preserving each renderer's existing
+  // semantic/base magnification. This must be used before both drawing and
+  // getTextBounds() so positioning is based on the font actually displayed.
+  static void apply(Arduino_GFX* target, uint8_t baseSize);
 
-    switch (activeScale()) {
-      case Scale::Small:
-        return baseSize > 1 ? static_cast<uint8_t>(baseSize - 1U) : 1U;
-      case Scale::Large:
-        return baseSize < 4 ? static_cast<uint8_t>(baseSize + 1U) : 4U;
-      case Scale::Standard:
-      default:
-        return baseSize;
-    }
-  }
+  // Baseline-to-baseline spacing for wrapped text in the active typeface.
+  static int lineHeight(uint8_t baseSize);
 
  private:
   static Scale& activeScale() {
