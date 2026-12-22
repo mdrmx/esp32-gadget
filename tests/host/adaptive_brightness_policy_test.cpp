@@ -77,7 +77,7 @@ void testManualModeAndAutomaticModeTransitions() {
   CHECK(policy.brightnessPercent() == 55);
   CHECK(policy.setMode(AdaptiveBrightnessPolicy::Mode::Automatic));
   CHECK(policy.update(100, true, 3500));
-  CHECK(policy.targetBrightnessPercent() == 100);
+  CHECK(policy.targetBrightnessPercent() == 95);
   CHECK(policy.brightnessPercent() == 57);
 
   CHECK(policy.setManualBrightnessPercent(42));
@@ -126,6 +126,34 @@ void testHysteresisAndGradualOutput() {
   CHECK(policy.update(550, false, 0));
 }
 
+
+void testSensorNoiseDoesNotChaseBrightness() {
+  AdaptiveBrightnessPolicy policy;
+  CHECK(policy.begin(0, 80, AdaptiveBrightnessPolicy::Mode::Automatic));
+  CHECK(policy.setAutomaticLimits(20, 95));
+  CHECK(policy.setCalibration(400, 3500));
+  CHECK(policy.update(100, true, 2960));
+
+  const uint8_t stableTarget = policy.targetBrightnessPercent();
+  uint32_t now = 100;
+  // Model mains-powered room-light flicker / ADC noise around a steady level.
+  // The filtered target and backlight should not follow these sample swings.
+  for (uint8_t i = 0; i < 40; ++i) {
+    now += 250U;
+    const uint16_t noisySample = (i % 2U == 0U) ? 2760U : 3160U;
+    policy.update(now, true, noisySample);
+    CHECK(policy.targetBrightnessPercent() == stableTarget);
+    CHECK(policy.brightnessPercent() == stableTarget);
+  }
+
+  // A sustained change in illumination must still move the target.
+  for (uint8_t i = 0; i < 80; ++i) {
+    now += 250U;
+    policy.update(now, true, 1000U);
+  }
+  CHECK(policy.targetBrightnessPercent() < stableTarget);
+}
+
 void testAutomaticOutputRollover() {
   AdaptiveBrightnessPolicy policy;
   const uint32_t start = UINT32_MAX - 50U;
@@ -143,6 +171,7 @@ int main() {
   testManualModeAndAutomaticModeTransitions();
   testLimitsAndCalibrationRecomputeTarget();
   testHysteresisAndGradualOutput();
+  testSensorNoiseDoesNotChaseBrightness();
   testAutomaticOutputRollover();
 
   if (failures != 0) {
