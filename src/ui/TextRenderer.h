@@ -13,6 +13,21 @@ public:
     : displayManager_(displayManager) {}
 
   void drawText(
+    const char* text,
+    int x,
+    int y,
+    uint8_t size,
+    uint16_t colour
+  ) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr || text == nullptr) return;
+    target->setTextSize(size);
+    target->setTextColor(colour);
+    target->setCursor(x, y);
+    target->print(text);
+  }
+
+  void drawText(
     const String& text,
     int x,
     int y,
@@ -55,6 +70,18 @@ public:
     target->print(text);
   }
 
+  int measureTextWidth(const char* text, uint8_t size) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr || text == nullptr) return 0;
+    target->setTextSize(size);
+
+    int16_t x1, y1;
+    uint16_t width, height;
+    target->getTextBounds(
+      text, 0, 0, &x1, &y1, &width, &height);
+    return static_cast<int>(width);
+  }
+
   int measureTextWidth(const String& text, uint8_t size) const {
     Arduino_GFX* target = displayManager_.target();
     if (target == nullptr) return 0;
@@ -65,6 +92,18 @@ public:
     target->getTextBounds(
       text.c_str(), 0, 0, &x1, &y1, &width, &height);
     return (int)width;
+  }
+
+  int measureTextHeight(const char* text, uint8_t size) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr || text == nullptr) return 0;
+    target->setTextSize(size);
+
+    int16_t x1, y1;
+    uint16_t width, height;
+    target->getTextBounds(
+      text, 0, 0, &x1, &y1, &width, &height);
+    return static_cast<int>(height);
   }
 
   int measureTextHeight(const String& text, uint8_t size) const {
