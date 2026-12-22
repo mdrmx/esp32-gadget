@@ -211,7 +211,7 @@ public:
     target->getTextBounds(
       text.c_str(), 0, 0, &x1, &y1, &width, &height);
     drawText(text, centreX - (int)width / 2, y, size, colour);
-    return height > 0 ? (int)height : Typography::lineHeight(size);
+    return Typography::lineHeight(size);
   }
 
 private:
