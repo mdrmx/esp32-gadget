@@ -29,7 +29,7 @@ int main() {
   CHECK(textRenderer.measureTextWidth("abc", 2) == 36);
   CHECK(textRenderer.measureTextHeight("abc", 2) == 16);
   CHECK(textRenderer.drawCenteredWeatherLine(
-      "abc", 160, 20, 2, 0xFFFF) == 18);
+      "abc", 160, 20, 2, 0xFFFF) == 16);
   textRenderer.drawText("standard", 0, 0, 1, 0xFFFF);
   CHECK(target->printedSize[target->printCount - 1] == 1);
   CHECK(target->printedFont[target->printCount - 1] == nullptr);
@@ -69,6 +69,8 @@ int main() {
   CHECK(target->printedFont[target->printCount - 1] == largeFont);
   CHECK(textRenderer.measureTextWidth("abc", 2) == 40);
   CHECK(textRenderer.measureTextHeight("abc", 2) == 16);
+  CHECK(textRenderer.drawCenteredWeatherLine(
+      "abc", 160, 20, 2, 0xFFFF) == 18);
 
   // Weather metric cards use direct Arduino_GFX calls rather than TextRenderer.
   const WeatherMetricCardRenderer::Colours metricColours = {
