@@ -96,28 +96,25 @@ class SettingsRenderer {
       return;
     }
 
-    drawMessage(message, storageStatus);
-
     switch (page) {
       case SettingsLayout::Page::Display:
+        drawMessage(message, storageStatus);
         drawDisplayUpdate(
             settings, storageStatus, resetConfirmation, action,
             currentBrightnessPercent);
         break;
       case SettingsLayout::Page::Text:
         target->fillRect(
-            8, SettingsLayout::DisplayRowTop - 8,
-            displayManager_.width() - 16,
-            displayManager_.height() - SettingsLayout::DisplayRowTop + 8,
-            colours_.background);
+            8, 69, displayManager_.width() - 16,
+            displayManager_.height() - 69, colours_.background);
+        drawMessage(message, storageStatus);
         drawTextPage(settings);
         break;
       case SettingsLayout::Page::Network:
         target->fillRect(
-            8, SettingsLayout::DisplayRowTop - 8,
-            displayManager_.width() - 16,
-            displayManager_.height() - SettingsLayout::DisplayRowTop + 8,
-            colours_.background);
+            8, 69, displayManager_.width() - 16,
+            displayManager_.height() - 69, colours_.background);
+        drawMessage(message, storageStatus);
         drawNetworkPage(networkStatus);
         break;
     }
@@ -310,7 +307,7 @@ class SettingsRenderer {
   }
 
   void drawTextPage(const DeviceSettings& settings) const {
-    textRenderer_.drawCenteredText("GLOBAL TEXT SCALE", 75, 1, colours_.ink);
+    textRenderer_.drawCenteredText("GLOBAL TEXT SCALE", 80, 1, colours_.ink);
     const char* labels[3] = {"SMALL", "STANDARD", "LARGE"};
     for (uint8_t index = 0; index < 3; ++index) {
       const int x = SettingsLayout::TabLeft +
@@ -346,9 +343,9 @@ class SettingsRenderer {
       target->print("Aa");
     }
     textRenderer_.drawCenteredText(
-        "Select a scale to apply it across apps.", 171, 1, colours_.muted);
+        "Applies across Weather, Maps and Remote.", 171, 1, colours_.muted);
     textRenderer_.drawCenteredText(
-        "Text layout adapts to the selected scale.", 185, 1,
+        "Layout adapts to the selected scale.", 185, 1,
         colours_.muted);
   }
 
