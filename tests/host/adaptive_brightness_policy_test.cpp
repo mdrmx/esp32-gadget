@@ -117,21 +117,33 @@ void testHysteresisAndGradualOutput() {
   CHECK(!policy.update(200, true, 1480));
   CHECK(policy.targetBrightnessPercent() == initialTarget);
 
-  // A sustained brighter condition moves the filtered target, while the
-  // output remains rate-limited independently of the sensor sample cadence.
+  // A sustained brighter condition eventually moves the filtered target.
   uint32_t now = 200;
   for (uint8_t i = 0; i < 40; ++i) {
     now += 250U;
     policy.update(now, true, 4000);
   }
   CHECK(policy.targetBrightnessPercent() > initialTarget);
-  const uint8_t before = policy.brightnessPercent();
-  CHECK(policy.update(now + 100U, false, 0));
-  CHECK(policy.brightnessPercent() == before + 2);
-  CHECK(!policy.update(now + 199U, false, 0));
-  CHECK(policy.update(now + 200U, false, 0));
 }
 
+
+void testOutputSlewRate() {
+  AdaptiveBrightnessPolicy policy;
+  CHECK(policy.begin(0, 50, AdaptiveBrightnessPolicy::Mode::Automatic));
+  CHECK(policy.setAutomaticLimits(20, 100));
+  CHECK(policy.setCalibration(0, 4000));
+
+  // The first sample seeds the target immediately, but the output still
+  // moves in bounded two-point steps at 100ms intervals.
+  CHECK(policy.update(100, true, 4000));
+  CHECK(policy.targetBrightnessPercent() == 100);
+  CHECK(policy.brightnessPercent() == 52);
+  CHECK(policy.update(200, false, 0));
+  CHECK(policy.brightnessPercent() == 54);
+  CHECK(!policy.update(249, false, 0));
+  CHECK(policy.update(300, false, 0));
+  CHECK(policy.brightnessPercent() == 56);
+}
 
 void testSensorNoiseDoesNotChaseBrightness() {
   AdaptiveBrightnessPolicy policy;
@@ -177,6 +189,7 @@ int main() {
   testManualModeAndAutomaticModeTransitions();
   testLimitsAndCalibrationRecomputeTarget();
   testHysteresisAndGradualOutput();
+  testOutputSlewRate();
   testSensorNoiseDoesNotChaseBrightness();
   testAutomaticOutputRollover();
 
