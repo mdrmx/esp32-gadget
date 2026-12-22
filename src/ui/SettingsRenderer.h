@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "../apps/settings/SettingsLayout.h"
 #include "../hardware/DisplayManager.h"
@@ -38,9 +39,12 @@ class SettingsRenderer {
     target->fillRect(118, SettingsLayout::DisplayRowTop + 2,
                      66, SettingsLayout::DisplayRowHeight - 4,
                      colours_.background);
+    char statusText[12] = {};
+    snprintf(statusText, sizeof(statusText), "OUT %u%%",
+             static_cast<unsigned>(currentBrightnessPercent));
     textRenderer_.drawText(
-        String("OUT ") + percentage(currentBrightnessPercent),
-        122, SettingsLayout::DisplayRowTop + 7, 1, colours_.ink);
+        statusText, 122, SettingsLayout::DisplayRowTop + 7,
+        1, colours_.ink);
   }
 
   void draw(
@@ -171,7 +175,7 @@ class SettingsRenderer {
       target->drawRoundRect(
           x, SettingsLayout::TextChoiceTop, 96,
           SettingsLayout::TextChoiceHeight, 4, colours_.ink);
-      const String label(labels[index]);
+      const char* label = labels[index];
       const int labelWidth = textRenderer_.measureTextWidth(label, 1);
       textRenderer_.drawText(
           label, x + (96 - labelWidth) / 2,
@@ -249,7 +253,7 @@ class SettingsRenderer {
     target->fillRoundRect(x, y, width, height, 4, fill);
     target->drawRoundRect(x, y, width, height, 4, ink);
 
-    String text = label != nullptr ? label : "";
+    const char* text = label != nullptr ? label : "";
     const int measuredWidth = textRenderer_.measureTextWidth(text, 1);
     const int measuredHeight = textRenderer_.measureTextHeight(text, 1);
     textRenderer_.drawText(
