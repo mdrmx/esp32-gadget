@@ -2227,7 +2227,7 @@ void drawSettingsScreen(
   settingsRenderer.draw(
       page, timeService.headerClockText(), settings,
       static_cast<uint8_t>(status), message, resetConfirmation,
-      networkStatus);
+      networkStatus, adaptiveBrightnessPolicy.brightnessPercent());
 }
 
 void drawApplicationLauncherScreen();
