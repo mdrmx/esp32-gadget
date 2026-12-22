@@ -38,11 +38,13 @@ void testDarkAndBrightCalibrationEndpoints() {
   CHECK(policy.setAutomaticLimits(20, 90));
   CHECK(policy.setCalibration(400, 3400));
 
-  CHECK(policy.update(100, true, 400));
+  CHECK(!policy.update(100, true, 400));
   CHECK(policy.hasReading());
   CHECK(policy.filteredAdc() == 400);
   CHECK(policy.targetBrightnessPercent() == 20);
-  CHECK(policy.brightnessPercent() == 98);
+  CHECK(policy.brightnessPercent() == 100);
+  CHECK(policy.update(150, false, 0));
+  CHECK(policy.brightnessPercent() == 99);
 
   // Repeated full-scale samples move the filtered input to the bright clamp.
   for (uint32_t now = 200; now <= 6200; now += 100) {
@@ -57,15 +59,15 @@ void testMidpointMappingAndSmoothing() {
   CHECK(policy.setAutomaticLimits(20, 100));
   CHECK(policy.setCalibration(500, 3500));
 
-  CHECK(policy.update(100, true, 2000));
+  CHECK(!policy.update(100, true, 2000));
   CHECK(policy.targetBrightnessPercent() == 60);
-  CHECK(policy.brightnessPercent() == 98);
+  CHECK(policy.brightnessPercent() == 100);
   CHECK(policy.update(200, false, 0));
-  CHECK(policy.brightnessPercent() == 96);
+  CHECK(policy.brightnessPercent() == 99);
 
   // A sudden dark sample is filtered rather than causing an immediate jump.
   CHECK(policy.update(350, true, 500));
-  CHECK(policy.brightnessPercent() == 94);
+  CHECK(policy.brightnessPercent() == 98);
   CHECK(policy.filteredAdc() > 500);
   CHECK(policy.targetBrightnessPercent() > 20);
 }
@@ -76,9 +78,9 @@ void testManualModeAndAutomaticModeTransitions() {
   CHECK(policy.setManualBrightnessPercent(55));
   CHECK(policy.brightnessPercent() == 55);
   CHECK(policy.setMode(AdaptiveBrightnessPolicy::Mode::Automatic));
-  CHECK(policy.update(100, true, 3500));
+  CHECK(!policy.update(100, true, 3500));
   CHECK(policy.targetBrightnessPercent() == 95);
-  CHECK(policy.brightnessPercent() == 57);
+  CHECK(policy.brightnessPercent() == 55);
 
   CHECK(policy.setManualBrightnessPercent(42));
   CHECK(policy.setMode(AdaptiveBrightnessPolicy::Mode::Manual));
@@ -133,29 +135,29 @@ void testOutputSlewRate() {
   CHECK(policy.setAutomaticLimits(20, 100));
   CHECK(policy.setCalibration(0, 4000));
 
-  // The first sample seeds the target immediately, but the output still
-  // moves in bounded two-point steps at 100ms intervals.
-  CHECK(policy.update(100, true, 4000));
+  // The first sample seeds the target immediately, while output advances
+  // by one point no more often than every 150ms.
+  CHECK(!policy.update(100, true, 4000));
   CHECK(policy.targetBrightnessPercent() == 100);
-  CHECK(policy.brightnessPercent() == 52);
-  CHECK(policy.update(200, false, 0));
-  CHECK(policy.brightnessPercent() == 54);
-  CHECK(!policy.update(249, false, 0));
+  CHECK(policy.brightnessPercent() == 50);
+  CHECK(policy.update(150, false, 0));
+  CHECK(policy.brightnessPercent() == 51);
+  CHECK(!policy.update(299, false, 0));
   CHECK(policy.update(300, false, 0));
-  CHECK(policy.brightnessPercent() == 56);
+  CHECK(policy.brightnessPercent() == 52);
 }
 
 void testSensorNoiseDoesNotChaseBrightness() {
   AdaptiveBrightnessPolicy policy;
-  CHECK(policy.begin(0, 80, AdaptiveBrightnessPolicy::Mode::Automatic));
+  CHECK(policy.begin(0, 82, AdaptiveBrightnessPolicy::Mode::Automatic));
   CHECK(policy.setAutomaticLimits(20, 95));
   CHECK(policy.setCalibration(400, 3500));
   CHECK(policy.update(100, true, 2960));
 
   const uint8_t stableTarget = policy.targetBrightnessPercent();
   uint32_t now = 100;
-  // Model mains-powered room-light flicker / ADC noise around a steady level.
-  // The filtered target and backlight should not follow these sample swings.
+  // Model sensor noise around a steady daylight level. The filtered target
+  // and backlight should not follow these sample swings.
   for (uint8_t i = 0; i < 40; ++i) {
     now += 250U;
     const uint16_t noisySample = (i % 2U == 0U) ? 2760U : 3160U;
@@ -176,8 +178,9 @@ void testAutomaticOutputRollover() {
   AdaptiveBrightnessPolicy policy;
   const uint32_t start = UINT32_MAX - 50U;
   CHECK(policy.begin(start, 100, AdaptiveBrightnessPolicy::Mode::Automatic));
-  CHECK(policy.update(start + 100U, true, 0));
-  CHECK(policy.brightnessPercent() == 98);
+  CHECK(!policy.update(start + 100U, true, 0));
+  CHECK(policy.update(start + 150U, false, 0));
+  CHECK(policy.brightnessPercent() == 99);
 }
 
 }  // namespace
