@@ -180,7 +180,7 @@ class RemoteControlRenderer {
       return;
     }
 
-    target->setTextSize(Typography::resolveSize(1));
+    Typography::apply(target, 1);
     target->setTextColor(colour);
     int16_t x1 = 0;
     int16_t y1 = 0;
