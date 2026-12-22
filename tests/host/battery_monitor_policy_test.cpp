@@ -50,8 +50,8 @@ int main() {
   const uint32_t nearWrap = 0xFFFFFF00UL;
   CHECK(rollover.update(nearWrap, true, 1300));
   CHECK(rollover.isValid());
-  CHECK(!rollover.update(nearWrap + 5000UL, false, 0));
-  CHECK(rollover.update(nearWrap + 10000UL, false, 0));
+  CHECK(!rollover.update(static_cast<uint32_t>(nearWrap + 5000U), false, 0));
+  CHECK(rollover.update(static_cast<uint32_t>(nearWrap + 10000U), false, 0));
   CHECK(!rollover.isValid());
 
   BatteryMonitorPolicy invalid;
