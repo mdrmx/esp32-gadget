@@ -21,7 +21,14 @@ class PhotoresistorReader {
   };
 
   PhotoresistorReader()
-      : started_(false), hasSample_(false), lastSampleMs_(0), lastRawAdc_(0) {}
+      : started_(false),
+        hasSample_(false),
+        sampling_(false),
+        lastSampleMs_(0),
+        nextBurstSampleUs_(0),
+        burstSampleTotal_(0),
+        burstSampleCount_(0),
+        lastRawAdc_(0) {}
 
   bool begin() {
     pinMode(SensorPin, INPUT);
@@ -31,47 +38,72 @@ class PhotoresistorReader {
     analogRead(SensorPin);
     started_ = true;
     hasSample_ = false;
+    sampling_ = false;
     lastSampleMs_ = 0;
+    nextBurstSampleUs_ = 0;
+    burstSampleTotal_ = 0;
+    burstSampleCount_ = 0;
     lastRawAdc_ = 0;
     return true;
   }
 
-  // Reads at most four times per second. Unsigned elapsed-time arithmetic is
-  // safe across millis() rollover.
-  bool readIfDue(uint32_t nowMs, uint16_t& rawAdc) {
-    if (!started_ || (hasSample_ &&
-        static_cast<uint32_t>(nowMs - lastSampleMs_) < SampleIntervalMs)) {
+  // Collect one conversion per call, spaced by at least 1ms. The 21-sample
+  // burst spans about 20ms without blocking the UI/touch loop. The rounded
+  // mean suppresses mains-light flicker before policy-level EMA filtering.
+  // The caller supplies millis() and micros() snapshots for deterministic tests.
+  bool readIfDue(
+      uint32_t nowMs,
+      uint32_t nowUs,
+      uint16_t& rawAdc) {
+    if (!started_) return false;
+
+    if (!sampling_) {
+      if (hasSample_ && static_cast<uint32_t>(nowMs - lastSampleMs_) <
+          SampleIntervalMs) {
+        return false;
+      }
+      sampling_ = true;
+      burstSampleTotal_ = 0;
+      burstSampleCount_ = 0;
+      nextBurstSampleUs_ = nowUs;
+    }
+
+    if (burstSampleCount_ != 0U &&
+        static_cast<int32_t>(nowUs - nextBurstSampleUs_) < 0) {
       return false;
     }
 
-    // Average a 20ms burst rather than trusting one instantaneous ADC read.
-    // This spans one 50Hz mains-light cycle (two 100Hz full-wave cycles) and
-    // reduces aliasing from flickering indoor lamps before policy filtering.
-    uint32_t sampleTotal = 0;
-    for (uint8_t i = 0; i < BurstSampleCount; ++i) {
-      uint16_t sample = analogRead(SensorPin);
-      if (sample > 4095U) sample = 4095U;
-      sampleTotal += sample;
-      if (i + 1U < BurstSampleCount) {
-        delayMicroseconds(BurstSampleSpacingUs);
-      }
-    }
+    uint16_t sample = analogRead(SensorPin);
+    if (sample > 4095U) sample = 4095U;
+    burstSampleTotal_ += sample;
+    ++burstSampleCount_;
+    nextBurstSampleUs_ = nowUs + BurstSampleSpacingUs;
+
+    if (burstSampleCount_ < BurstSampleCount) return false;
+
     lastRawAdc_ = static_cast<uint16_t>(
-        (sampleTotal + BurstSampleCount / 2U) / BurstSampleCount);
+        (burstSampleTotal_ + BurstSampleCount / 2U) / BurstSampleCount);
     lastSampleMs_ = nowMs;
     hasSample_ = true;
+    sampling_ = false;
     rawAdc = lastRawAdc_;
     return true;
   }
 
   bool isStarted() const { return started_; }
   bool hasSample() const { return hasSample_; }
+  bool isSampling() const { return sampling_; }
+  uint8_t burstSamplesCollected() const { return burstSampleCount_; }
   uint16_t lastRawAdc() const { return lastRawAdc_; }
   uint32_t lastSampleMs() const { return lastSampleMs_; }
 
  private:
   bool started_;
   bool hasSample_;
+  bool sampling_;
   uint32_t lastSampleMs_;
+  uint32_t nextBurstSampleUs_;
+  uint32_t burstSampleTotal_;
+  uint8_t burstSampleCount_;
   uint16_t lastRawAdc_;
 };
