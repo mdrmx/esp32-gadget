@@ -60,26 +60,34 @@
 #include "src/services/IRNecCaptureService.h"
 #include "src/hardware/IRHardwareConfig.h"
 #include "src/services/PreferencesRemotePresetStorage.h"
+#include "src/services/DeviceSettingsStore.h"
+#include "src/services/PreferencesDeviceSettingsStorage.h"
 #include "src/apps/ApplicationManager.h"
 #include "src/apps/ApplicationLauncherController.h"
 #include "src/apps/weather/Esp32WeatherApp.h"
 #include "src/apps/weather/WeatherMetricCatalog.h"
 #include "src/apps/remote/RemoteControlApp.h"
 #include "src/apps/maps/MapsApp.h"
+#include "src/apps/settings/SettingsApp.h"
+#include "src/apps/settings/SettingsLayout.h"
 #include "src/apps/maps/MapTileCoordinates.h"
 #include "src/apps/maps/MapRasterTileCache.h"
 #include "src/services/Esp32MapTileWorker.h"
 #include "src/ui/RemoteControlRenderer.h"
 #include "src/ui/MapsRenderer.h"
 #include "src/ui/RemotePresetEditorRenderer.h"
+#include "src/ui/SettingsRenderer.h"
 
 // Owns registered application lifecycles; the sketch remains the composition root.
 ApplicationManager applicationManager;
 ApplicationLauncherController applicationLauncherController(applicationManager);
 
-// Weather is the first registered application. Its shared services and
-// renderers remain owned by the platform composition root below.
+// Application objects borrow platform-owned services and renderers.
 Esp32WeatherApp weatherApp;
+PreferencesDeviceSettingsStorage deviceSettingsStorage;
+DeviceSettingsStore<PreferencesDeviceSettingsStorage> deviceSettingsStore(
+    deviceSettingsStorage);
+SettingsApp<PreferencesDeviceSettingsStorage> settingsApp(deviceSettingsStore);
 
 // =====================================================
 // CONFIGURATION
@@ -184,13 +192,8 @@ DisplayPowerPolicy displayPowerPolicy;
 PhotoresistorReader photoresistorReader;
 AdaptiveBrightnessPolicy adaptiveBrightnessPolicy;
 static const uint32_t DISPLAY_INACTIVITY_TIMEOUT_MS = 60000UL;
-static const uint8_t DISPLAY_DEFAULT_BRIGHTNESS_PERCENT = 100;
-static const uint8_t DISPLAY_ADAPTIVE_MINIMUM_BRIGHTNESS_PERCENT = 5;
-static const uint8_t DISPLAY_ADAPTIVE_MAXIMUM_BRIGHTNESS_PERCENT = 95;
 static const uint16_t PHOTORESISTOR_DARK_ADC = 415;
 static const uint16_t PHOTORESISTOR_BRIGHT_ADC = 3500;
-static const AdaptiveBrightnessPolicy::Mode DISPLAY_DEFAULT_BRIGHTNESS_MODE =
-    AdaptiveBrightnessPolicy::Mode::Automatic;
 uint32_t lastPhotoresistorDiagnosticMs = 0;
 TextRenderer textRenderer(displayManager);
 WeatherConditionsRenderer weatherConditionsRenderer(textRenderer);
@@ -263,6 +266,12 @@ RemotePresetEditorRenderer remotePresetEditorRenderer(
 const WiFiSettingsRenderer::Colours WIFI_SETTINGS_COLOURS = {
   BG, BG, UI_INK, UI_INK, ACCENT, BURNT_ORANGE_LIGHT, ACCENT
 };
+
+const SettingsRenderer::Colours SETTINGS_RENDERER_COLOURS = {
+  BG, BG, UI_INK, UI_INK, ACCENT, BURNT_ORANGE_LIGHT
+};
+SettingsRenderer settingsRenderer(
+    displayManager, headerRenderer, textRenderer, SETTINGS_RENDERER_COLOURS);
 
 const ForecastModeSelectorRenderer::Colours FORECAST_MODE_SELECTOR_COLOURS = {
   BG, BURNT_ORANGE_LIGHT, UI_INK, UI_INK
@@ -492,6 +501,9 @@ String getHeaderTitleText() {
   }
   if (activeId != nullptr && strcmp(activeId, "map") == 0) {
     return "Maps";
+  }
+  if (activeId != nullptr && strcmp(activeId, "settings") == 0) {
+    return "Settings";
   }
   return "Weather";
 }
@@ -2197,6 +2209,27 @@ void openWiFiSettings() {
   drawWiFiSettingsScreen();
 }
 
+bool openSettingsNetworkSettings() {
+  if (wifiSettingsScreen != WiFiSettingsScreen::Closed) return false;
+  openWiFiSettings();
+  return wifiSettingsScreen != WiFiSettingsScreen::Closed;
+}
+
+void drawSettingsScreen(
+    SettingsLayout::Page page,
+    const DeviceSettings& settings,
+    DeviceSettingsStore<PreferencesDeviceSettingsStorage>::Status status,
+    const char* message,
+    bool resetConfirmation) {
+  const String networkStatus = connectivityManager.isConnected()
+      ? String("Connected to Wi-Fi")
+      : String("Not connected");
+  settingsRenderer.draw(
+      page, timeService.headerClockText(), settings,
+      static_cast<uint8_t>(status), message, resetConfirmation,
+      networkStatus);
+}
+
 void drawApplicationLauncherScreen();
 
 void restoreActiveApplicationScreenAfterWiFiSettings() {
@@ -2208,6 +2241,11 @@ void restoreActiveApplicationScreenAfterWiFiSettings() {
   }
 
   const char* activeId = applicationManager.activeId();
+  if (activeId != nullptr && strcmp(activeId, "settings") == 0) {
+    // Wi-Fi is a platform modal; Settings remains active underneath it.
+    settingsApp.refreshDisplay();
+    return;
+  }
   if (activeId != nullptr && strcmp(activeId, "remote") == 0) {
     // Wi-Fi settings are a platform overlay. Restore the active Remote view,
     // including its last-command feedback, rather than drawing Weather.
@@ -3165,6 +3203,39 @@ void applyDisplayBacklight() {
   if (!displayManager.setBacklightBrightnessPercent(brightnessPercent)) {
     Serial.println("[DISPLAY] Could not apply requested backlight level.");
   }
+}
+
+// Apply one complete device-wide settings snapshot. The photoresistor and PWM
+// path are detected from their existing owners; Settings does not initialise
+// hardware or keep a duplicate runtime state.
+bool applyDeviceSettings(const DeviceSettings& settings) {
+  if (!adaptiveBrightnessPolicy.setManualBrightnessPercent(
+          settings.manualBrightnessPercent) ||
+      !adaptiveBrightnessPolicy.setAutomaticLimits(
+          settings.minimumAutomaticBrightnessPercent,
+          settings.maximumAutomaticBrightnessPercent) ||
+      !displayPowerPolicy.setInactivityTimeoutMs(
+          settings.displayInactivityTimeoutMs)) {
+    return false;
+  }
+
+  const bool automaticAvailable =
+      photoresistorReader.isStarted() &&
+      displayManager.backlightPwmAvailable();
+  const AdaptiveBrightnessPolicy::Mode runtimeMode =
+      settings.brightnessMode == DeviceSettings::BrightnessMode::Automatic &&
+      automaticAvailable
+          ? AdaptiveBrightnessPolicy::Mode::Automatic
+          : AdaptiveBrightnessPolicy::Mode::Manual;
+  if (!adaptiveBrightnessPolicy.setMode(runtimeMode)) return false;
+
+  const uint8_t brightnessPercent =
+      adaptiveBrightnessPolicy.brightnessPercent();
+  if (!displayPowerPolicy.setBrightnessPercent(brightnessPercent)) {
+    return false;
+  }
+  if (!displayPowerPolicy.isAwake()) return true;
+  return displayManager.setBacklightBrightnessPercent(brightnessPercent);
 }
 
 // A manual brightness change selects Manual mode and retains that value for
@@ -4622,7 +4693,20 @@ void setup() {
     while (true) delay(1000);
   }
 
-  Serial.println("[APP] Registered Weather, Remote Control and Maps.");
+  SettingsApp<PreferencesDeviceSettingsStorage>::Hooks settingsHooks;
+  settingsHooks.draw = drawSettingsScreen;
+  settingsHooks.apply = applyDeviceSettings;
+  settingsHooks.openNetworkSettings = openSettingsNetworkSettings;
+  if (!settingsApp.configure(settingsHooks)) {
+    Serial.println("Settings application failed to configure.");
+    while (true) delay(1000);
+  }
+  if (!applicationManager.registerApplication(settingsApp)) {
+    Serial.println("Settings application registration failed.");
+    while (true) delay(1000);
+  }
+
+  Serial.println("[APP] Registered Weather, Remote Control, Maps and Settings.");
 
   // Boot into the platform launcher with no application active. Draw the
   // launcher first, then start the preferred Wi-Fi association asynchronously
@@ -4671,18 +4755,36 @@ bool locationWorkerReady = false;
 
   startWiFiConnection(millis());
 
+  const DeviceSettingsStore<PreferencesDeviceSettingsStorage>::Status
+      settingsLoadStatus = deviceSettingsStore.begin();
+  const DeviceSettings& startupSettings = deviceSettingsStore.settings();
+  if (settingsLoadStatus == DeviceSettingsStore<
+          PreferencesDeviceSettingsStorage>::Status::CorruptData ||
+      settingsLoadStatus == DeviceSettingsStore<
+          PreferencesDeviceSettingsStorage>::Status::UnsupportedVersion ||
+      settingsLoadStatus == DeviceSettingsStore<
+          PreferencesDeviceSettingsStorage>::Status::StorageError) {
+    Serial.printf(
+      "[SETTINGS] Stored record unavailable (status=%u); using safe defaults.\\n",
+      static_cast<unsigned>(settingsLoadStatus));
+  } else {
+    Serial.printf("[SETTINGS] Device preferences loaded (status=%u).\\n",
+        static_cast<unsigned>(settingsLoadStatus));
+  }
+
   const bool photoresistorReady = photoresistorReader.begin();
   const AdaptiveBrightnessPolicy::Mode initialBrightnessMode =
-      photoresistorReady && displayManager.backlightPwmAvailable()
-          ? DISPLAY_DEFAULT_BRIGHTNESS_MODE
+      photoresistorReady && displayManager.backlightPwmAvailable() &&
+      startupSettings.brightnessMode == DeviceSettings::BrightnessMode::Automatic
+          ? AdaptiveBrightnessPolicy::Mode::Automatic
           : AdaptiveBrightnessPolicy::Mode::Manual;
   if (!adaptiveBrightnessPolicy.begin(
         millis(),
-        DISPLAY_DEFAULT_BRIGHTNESS_PERCENT,
+        startupSettings.manualBrightnessPercent,
         initialBrightnessMode) ||
       !adaptiveBrightnessPolicy.setAutomaticLimits(
-        DISPLAY_ADAPTIVE_MINIMUM_BRIGHTNESS_PERCENT,
-        DISPLAY_ADAPTIVE_MAXIMUM_BRIGHTNESS_PERCENT) ||
+        startupSettings.minimumAutomaticBrightnessPercent,
+        startupSettings.maximumAutomaticBrightnessPercent) ||
       !adaptiveBrightnessPolicy.setCalibration(
         PHOTORESISTOR_DARK_ADC,
         PHOTORESISTOR_BRIGHT_ADC)) {
@@ -4692,7 +4794,7 @@ bool locationWorkerReady = false;
 
   if (!displayPowerPolicy.begin(
         millis(),
-        DISPLAY_INACTIVITY_TIMEOUT_MS,
+        startupSettings.displayInactivityTimeoutMs,
         adaptiveBrightnessPolicy.brightnessPercent())) {
     Serial.println("[DISPLAY] Power policy initialisation failed.");
     while (true) delay(1000);
