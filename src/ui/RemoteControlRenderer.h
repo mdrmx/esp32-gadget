@@ -7,6 +7,7 @@
 #include "../apps/remote/RemoteControlLayout.h"
 #include "../services/RemoteCommandCatalog.h"
 #include "../hardware/DisplayManager.h"
+#include "Typography.h"
 
 // Draws the 15 captured remote buttons below the platform-owned shared header.
 // The renderer owns no command data, touch state or IR hardware.
@@ -179,7 +180,7 @@ class RemoteControlRenderer {
       return;
     }
 
-    target->setTextSize(1);
+    target->setTextSize(Typography::resolveSize(1));
     target->setTextColor(colour);
     int16_t x1 = 0;
     int16_t y1 = 0;
