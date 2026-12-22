@@ -87,7 +87,12 @@ void updateSettings(
   ++updateCalls;
   lastUpdatedAction = action;
   lastUpdateWasPageChange = pageChanged;
-  drawSettings(page, settings, status, message, confirmation);
+  drawnPage = page;
+  drawnSettings = settings;
+  drawnStatus = status;
+  drawnConfirmation = confirmation;
+  snprintf(drawnMessage, sizeof(drawnMessage), "%s",
+           message != nullptr ? message : "");
 }
 
 App::Hooks hooks() {
