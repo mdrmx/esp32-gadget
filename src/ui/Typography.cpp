@@ -47,10 +47,12 @@ namespace {
 
       for (uint8_t y = 0; y < GlyphHeight; ++y) {
         const uint8_t sourceY = static_cast<uint8_t>(
-            (static_cast<unsigned int>(y) * 8U) / GlyphHeight);
+            ((2U * static_cast<unsigned int>(y) + 1U) * 8U) /
+            (2U * GlyphHeight));
         for (uint8_t x = 0; x < GlyphWidth; ++x) {
           const uint8_t sourceX = static_cast<uint8_t>(
-              (static_cast<unsigned int>(x) * 5U) / GlyphWidth);
+              ((2U * static_cast<unsigned int>(x) + 1U) * 5U) /
+              (2U * GlyphWidth));
           const uint8_t sourceColumn = font[code * 5U + sourceX];
           if ((sourceColumn >> sourceY) & 0x01U) {
             const unsigned int pixel = y * GlyphWidth + x;
