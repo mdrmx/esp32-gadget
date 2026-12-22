@@ -3,6 +3,7 @@
 #include <Arduino.h>
 #include <Arduino_GFX_Library.h>
 #include <algorithm>
+#include "Typography.h"
 
 // Draws one Weather metric card and clips its contents to the supplied panel
 // viewport. Labels use size 1 and every metric value uses the same size-2 type.
@@ -63,12 +64,12 @@ public:
         6,
         colours_.outline);
 
-      target->setTextSize(1);
+      target->setTextSize(Typography::resolveSize(1));
       target->setTextColor(colours_.label);
       target->setCursor(x + 9, viewportTop + localY + 7);
       target->print(label);
 
-      target->setTextSize(VALUE_TEXT_SIZE);
+      target->setTextSize(Typography::resolveSize(VALUE_TEXT_SIZE));
       target->setTextColor(colours_.value);
       target->getTextBounds(
         value.c_str(), 0, 0, &x1, &y1, &width, &height);
@@ -109,13 +110,13 @@ public:
 
     const int labelLocalY = localY + 7;
     if (labelLocalY >= 0 && labelLocalY + 8 <= viewportHeight) {
-      target->setTextSize(1);
+      target->setTextSize(Typography::resolveSize(1));
       target->setTextColor(colours_.label);
       target->setCursor(x + 9, viewportTop + labelLocalY);
       target->print(label);
     }
 
-    target->setTextSize(VALUE_TEXT_SIZE);
+    target->setTextSize(Typography::resolveSize(VALUE_TEXT_SIZE));
     target->getTextBounds(
       value.c_str(), 0, 0, &x1, &y1, &width, &height);
     const int valueLocalY = localY + VALUE_TEXT_TOP;
