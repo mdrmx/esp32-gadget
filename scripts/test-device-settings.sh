@@ -26,3 +26,9 @@ CXX="${CXX:-g++}"
   "$ROOT_DIR/tests/host/settings_app_test.cpp" \
   -o "$BUILD_DIR/settings_app_test"
 "$BUILD_DIR/settings_app_test"
+
+"$CXX" -std=c++11 -Wall -Wextra -Werror -pedantic -DNDEBUG \
+  -I"$ROOT_DIR" -I"$ROOT_DIR/tests/host/stubs" \
+  "$ROOT_DIR/tests/host/settings_renderer_test.cpp" \
+  -o "$BUILD_DIR/settings_renderer_test"
+"$BUILD_DIR/settings_renderer_test"
