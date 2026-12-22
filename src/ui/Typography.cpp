@@ -81,8 +81,8 @@ namespace {
   }
 
   const GFXfont* largeFont() {
-    static FontStorage<6, 9> storage = {};
-    buildFont(storage, 7, 10);
+    static FontStorage<6, 8> storage = {};
+    buildFont(storage, 7, 9);
     return &storage.font;
   }
 }
@@ -114,7 +114,7 @@ int Typography::lineHeight(uint8_t baseSize) {
     case Scale::Small:
       return 7 * size;
     case Scale::Large:
-      return 10 * size;
+      return 9 * size;
     case Scale::Standard:
     default:
       return 8 * size;
