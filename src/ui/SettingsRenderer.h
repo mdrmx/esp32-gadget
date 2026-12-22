@@ -10,8 +10,8 @@
 #include "HeaderRenderer.h"
 #include "TextRenderer.h"
 
-// Presentation-only Settings renderer. SettingsApp owns the page, controls and
-// persistence; the platform owns the display, header, Wi-Fi modal and services.
+// Presentation-only Settings renderer. Full composition is reserved for app
+// entry/resume; ordinary taps repaint only the affected control or page body.
 class SettingsRenderer {
  public:
   struct Colours {
@@ -56,25 +56,88 @@ class SettingsRenderer {
       bool resetConfirmation,
       const String& networkStatus,
       uint8_t currentBrightnessPercent) const {
-    if (displayManager_.target() == nullptr) return;
-
     Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr) return;
+
     target->fillScreen(colours_.background);
     headerRenderer_.draw(
         "Settings", clock, colours_.background, colours_.ink, colours_.ink);
     drawTabs(page);
+    drawPageContent(page, settings, storageStatus, message,
+                    resetConfirmation, networkStatus,
+                    currentBrightnessPercent);
+  }
 
-    if (message != nullptr && message[0] != '\0') {
-      textRenderer_.drawText(message, 10, 69, 1, colours_.accent);
-    } else if (storageStatus == 5 || storageStatus == 6 ||
-               storageStatus == 4) {
-      const char* warning = storageStatus == 6
-          ? "Stored settings need migration"
-          : (storageStatus == 5 ? "Stored settings are invalid"
-                                : "Settings storage unavailable");
-      textRenderer_.drawText(warning, 10, 69, 1, colours_.accent);
+  // Incremental path for SettingsApp interactions. A page change preserves
+  // the shared header and redraws only the area below it. A control change
+  // updates only the selected row/card plus the compact feedback line.
+  void drawUpdate(
+      SettingsLayout::Page page,
+      const DeviceSettings& settings,
+      uint8_t storageStatus,
+      const char* message,
+      bool resetConfirmation,
+      SettingsLayout::Action action,
+      bool pageChanged,
+      const String& networkStatus,
+      uint8_t currentBrightnessPercent) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr) return;
+
+    if (pageChanged) {
+      target->fillRect(
+          0, SettingsLayout::HeaderHeight, displayManager_.width(),
+          displayManager_.height() - SettingsLayout::HeaderHeight,
+          colours_.background);
+      drawTabs(page);
+      drawPageContent(page, settings, storageStatus, message,
+                      resetConfirmation, networkStatus,
+                      currentBrightnessPercent);
+      return;
     }
 
+    drawMessage(message, storageStatus);
+
+    switch (page) {
+      case SettingsLayout::Page::Display:
+        drawDisplayUpdate(
+            settings, storageStatus, resetConfirmation, action,
+            currentBrightnessPercent);
+        break;
+      case SettingsLayout::Page::Text:
+        target->fillRect(
+            8, SettingsLayout::DisplayRowTop - 8,
+            displayManager_.width() - 16,
+            displayManager_.height() - SettingsLayout::DisplayRowTop + 8,
+            colours_.background);
+        drawTextPage(settings);
+        break;
+      case SettingsLayout::Page::Network:
+        target->fillRect(
+            8, SettingsLayout::DisplayRowTop - 8,
+            displayManager_.width() - 16,
+            displayManager_.height() - SettingsLayout::DisplayRowTop + 8,
+            colours_.background);
+        drawNetworkPage(networkStatus);
+        break;
+    }
+  }
+
+ private:
+  DisplayManager& displayManager_;
+  HeaderRenderer& headerRenderer_;
+  TextRenderer& textRenderer_;
+  Colours colours_;
+
+  void drawPageContent(
+      SettingsLayout::Page page,
+      const DeviceSettings& settings,
+      uint8_t storageStatus,
+      const char* message,
+      bool resetConfirmation,
+      const String& networkStatus,
+      uint8_t currentBrightnessPercent) const {
+    drawMessage(message, storageStatus);
     switch (page) {
       case SettingsLayout::Page::Display:
         drawDisplayPage(
@@ -90,11 +153,22 @@ class SettingsRenderer {
     }
   }
 
- private:
-  DisplayManager& displayManager_;
-  HeaderRenderer& headerRenderer_;
-  TextRenderer& textRenderer_;
-  Colours colours_;
+  void drawMessage(const char* message, uint8_t storageStatus) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr) return;
+    target->fillRect(
+        8, 69, displayManager_.width() - 16, 9, colours_.background);
+    if (message != nullptr && message[0] != '\0') {
+      textRenderer_.drawText(message, 10, 69, 1, colours_.accent);
+    } else if (storageStatus == 5 || storageStatus == 6 ||
+               storageStatus == 4) {
+      const char* warning = storageStatus == 6
+          ? "Stored settings need migration"
+          : (storageStatus == 5 ? "Stored settings are invalid"
+                                : "Settings storage unavailable");
+      textRenderer_.drawText(warning, 10, 69, 1, colours_.accent);
+    }
+  }
 
   void drawTabs(SettingsLayout::Page selected) const {
     for (uint8_t index = 0; index < 3; ++index) {
@@ -106,7 +180,7 @@ class SettingsRenderer {
           x, SettingsLayout::TabTop,
           SettingsLayout::TabWidth, SettingsLayout::TabHeight,
           active ? colours_.selected : colours_.background,
-          active ? colours_.ink : colours_.ink);
+          colours_.ink);
     }
   }
 
@@ -115,37 +189,113 @@ class SettingsRenderer {
       uint8_t storageStatus,
       bool resetConfirmation,
       uint8_t currentBrightnessPercent) const {
-    const int rowTop = SettingsLayout::DisplayRowTop;
-    drawRow(rowTop, "Brightness mode");
-    drawBrightnessStatus(currentBrightnessPercent);
-    drawButton(
-        "AUTO", 186, rowTop + 1, 58, 21,
-        settings.brightnessMode == DeviceSettings::BrightnessMode::Automatic
-            ? colours_.selected : colours_.background,
-        colours_.ink);
-    drawButton(
-        "MANUAL", 250, rowTop + 1, 62, 21,
-        settings.brightnessMode == DeviceSettings::BrightnessMode::Manual
-            ? colours_.selected : colours_.background,
-        colours_.ink);
+    for (uint8_t row = 0; row < 5; ++row) {
+      drawDisplayRow(row, settings, currentBrightnessPercent);
+    }
+    drawResetButton(storageStatus, resetConfirmation);
+  }
 
-    drawStepperRow(
-        rowTop + SettingsLayout::DisplayRowStep,
-        "Manual brightness",
-        percentage(settings.manualBrightnessPercent));
-    drawStepperRow(
-        rowTop + 2 * SettingsLayout::DisplayRowStep,
-        "Automatic minimum",
-        percentage(settings.minimumAutomaticBrightnessPercent));
-    drawStepperRow(
-        rowTop + 3 * SettingsLayout::DisplayRowStep,
-        "Automatic maximum",
-        percentage(settings.maximumAutomaticBrightnessPercent));
-    drawStepperRow(
-        rowTop + 4 * SettingsLayout::DisplayRowStep,
-        "Idle blackout",
-        timeoutLabel(settings.displayInactivityTimeoutMs));
+  void drawDisplayUpdate(
+      const DeviceSettings& settings,
+      uint8_t storageStatus,
+      bool resetConfirmation,
+      SettingsLayout::Action action,
+      uint8_t currentBrightnessPercent) const {
+    if (action == SettingsLayout::Action::None ||
+        action == SettingsLayout::Action::ResetDefaults) {
+      // Recovery and reset feedback can change both the settings and the
+      // availability label, so repaint the Display body without touching the
+      // header, tabs, or the other screen regions.
+      Arduino_GFX* target = displayManager_.target();
+      if (target == nullptr) return;
+      target->fillRect(
+          8, SettingsLayout::DisplayRowTop,
+          displayManager_.width() - 16,
+          SettingsLayout::ResetTop - SettingsLayout::DisplayRowTop +
+              SettingsLayout::ResetHeight,
+          colours_.background);
+      drawDisplayPage(
+          settings, storageStatus, resetConfirmation,
+          currentBrightnessPercent);
+      return;
+    }
 
+    const int row = displayRowForAction(action);
+    if (row >= 0) {
+      drawDisplayRow(
+          static_cast<uint8_t>(row), settings, currentBrightnessPercent);
+    }
+  }
+
+  static int displayRowForAction(SettingsLayout::Action action) {
+    switch (action) {
+      case SettingsLayout::Action::ModeManual:
+      case SettingsLayout::Action::ModeAutomatic:
+        return 0;
+      case SettingsLayout::Action::ManualDown:
+      case SettingsLayout::Action::ManualUp:
+        return 1;
+      case SettingsLayout::Action::MinimumDown:
+      case SettingsLayout::Action::MinimumUp:
+        return 2;
+      case SettingsLayout::Action::MaximumDown:
+      case SettingsLayout::Action::MaximumUp:
+        return 3;
+      case SettingsLayout::Action::TimeoutPrevious:
+      case SettingsLayout::Action::TimeoutNext:
+        return 4;
+      default:
+        return -1;
+    }
+  }
+
+  void drawDisplayRow(
+      uint8_t row,
+      const DeviceSettings& settings,
+      uint8_t currentBrightnessPercent) const {
+    if (row > 4) return;
+    const int top = SettingsLayout::DisplayRowTop +
+        row * SettingsLayout::DisplayRowStep;
+
+    if (row == 0) {
+      drawRow(top, "Brightness mode");
+      drawBrightnessStatus(currentBrightnessPercent);
+      drawButton(
+          "AUTO", 186, top + 1, 58, 21,
+          settings.brightnessMode == DeviceSettings::BrightnessMode::Automatic
+              ? colours_.selected : colours_.background,
+          colours_.ink);
+      drawButton(
+          "MANUAL", 250, top + 1, 62, 21,
+          settings.brightnessMode == DeviceSettings::BrightnessMode::Manual
+              ? colours_.selected : colours_.background,
+          colours_.ink);
+      return;
+    }
+
+    switch (row) {
+      case 1:
+        drawStepperRow(top, "Manual brightness",
+                       percentage(settings.manualBrightnessPercent));
+        break;
+      case 2:
+        drawStepperRow(top, "Automatic minimum",
+                       percentage(settings.minimumAutomaticBrightnessPercent));
+        break;
+      case 3:
+        drawStepperRow(top, "Automatic maximum",
+                       percentage(settings.maximumAutomaticBrightnessPercent));
+        break;
+      case 4:
+        drawStepperRow(top, "Idle blackout",
+                       timeoutLabel(settings.displayInactivityTimeoutMs));
+        break;
+    }
+  }
+
+  void drawResetButton(
+      uint8_t storageStatus,
+      bool resetConfirmation) const {
     const bool needsRecovery = storageStatus == 4 ||
         storageStatus == 5 || storageStatus == 6;
     drawButton(
@@ -189,28 +339,21 @@ class SettingsRenderer {
           sampleSize, colours_.ink);
     }
     textRenderer_.drawCenteredText(
-        "Preference is saved now.", 171, 1, colours_.muted);
+        "Select a scale to apply it across apps.", 171, 1, colours_.muted);
     textRenderer_.drawCenteredText(
-        "Global renderer support is the next stage.", 185, 1,
+        "Text layout adapts to the selected scale.", 185, 1,
         colours_.muted);
   }
 
   void drawNetworkPage(const String& networkStatus) const {
-    textRenderer_.drawText("WI-FI", 12, 84, 2, colours_.ink);
+    textRenderer_.drawText("WI-FI SETTINGS", 12, 84, 2, colours_.ink);
     textRenderer_.drawWrappedCenteredText(
-        networkStatus.length() > 0 ? networkStatus : "Use saved profiles and scan nearby networks",
+        networkStatus.length() > 0 ? networkStatus : "Wi-Fi settings closed",
         displayManager_.width() / 2,
         displayManager_.width() - 32,
-        106, 1, colours_.muted);
-    drawButton(
-        "OPEN WI-FI SETTINGS",
-        SettingsLayout::NetworkButtonLeft,
-        SettingsLayout::NetworkButtonTop,
-        SettingsLayout::NetworkButtonWidth,
-        SettingsLayout::NetworkButtonHeight,
-        colours_.selected, colours_.ink);
+        111, 1, colours_.muted);
     textRenderer_.drawCenteredText(
-        "Uses the existing network manager", 178, 1, colours_.muted);
+        "Tap NETWORK to reopen Wi-Fi settings.", 178, 1, colours_.muted);
     textRenderer_.drawCenteredText(
         "Saved profiles and credentials stay separate.", 193, 1,
         colours_.muted);
