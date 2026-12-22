@@ -1,7 +1,7 @@
 # ESP32 Gadget — Platform Refactor Roadmap & Handover
 
 **Document status:** Working roadmap — agreed  
-**Version:** 5.94
+**Version:** 5.95
 **Last reviewed:** 2026-12-22
 **Repository:** mdrmx/esp32-gadget  
 **Default branch:** main  
@@ -1621,3 +1621,6 @@ This closes hardware bring-up, not software integration. The platform-neutral NM
 
 
 - **2026-12-22 — Version 5.94:** Recorded successful revised adaptive-brightness CI run #414 (`50932994035`): all 24 strict C++11 host-test stages pass, including noise rejection, sustained-light response and output-slew regressions. Physical divider wiring and initial dark/indoor/torch response are user-confirmed; revised firmware upload and on-device flicker assessment remain outstanding. PR #87 remains open for user review; `main` is unchanged.
+
+
+- **2026-12-22 — Version 5.95:** Recorded the second flicker-mitigation revision on PR #87. `PhotoresistorReader` now collects 21 ADC samples at least 1ms apart across approximately 20ms and returns their rounded average, while scheduling one conversion per platform-loop call to avoid a blocking delay. The existing 250ms sample interval and 1/16 policy EMA remain. Added deterministic coverage for an alternating high/low light waveform, burst completion/cadence, and `millis()` rollover. All 24 strict C++11 host-test stages passed in [workflow run 51012668929](https://github.com/mdrmx/esp32-gadget/actions/runs/51012668929). The user has reported visible flicker with the earlier filter-only firmware; revised firmware upload and hardware assessment remain outstanding. Changes remain on the PR branch; `main` is unchanged.
