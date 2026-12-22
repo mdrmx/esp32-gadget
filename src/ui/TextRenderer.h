@@ -183,10 +183,7 @@ public:
     if (target == nullptr) return 0;
     Typography::apply(target, size);
     target->setTextColor(colour);
-    int lineHeight = measureTextHeight(lines[0], size);
-    if (lineHeight <= 0) {
-      lineHeight = Typography::lineHeight(size);
-    }
+    const int lineHeight = Typography::lineHeight(size);
 
     for (int i = 0; i < lineCount; i++) {
       int width = measureTextWidth(lines[i], size);
@@ -214,7 +211,7 @@ public:
     target->getTextBounds(
       text.c_str(), 0, 0, &x1, &y1, &width, &height);
     drawText(text, centreX - (int)width / 2, y, size, colour);
-    return height > 0 ? (int)height : 8 * size;
+    return height > 0 ? (int)height : Typography::lineHeight(size);
   }
 
 private:
