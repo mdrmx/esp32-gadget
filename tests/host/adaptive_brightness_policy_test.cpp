@@ -45,7 +45,7 @@ void testDarkAndBrightCalibrationEndpoints() {
   CHECK(policy.brightnessPercent() == 98);
 
   // Repeated full-scale samples move the filtered input to the bright clamp.
-  for (uint32_t now = 200; now <= 2200; now += 100) {
+  for (uint32_t now = 200; now <= 6200; now += 100) {
     policy.update(now, true, 4095);
   }
   CHECK(policy.targetBrightnessPercent() == 90);
@@ -91,6 +91,7 @@ void testManualModeAndAutomaticModeTransitions() {
 void testLimitsAndCalibrationRecomputeTarget() {
   AdaptiveBrightnessPolicy policy;
   CHECK(policy.begin(0, 100, AdaptiveBrightnessPolicy::Mode::Automatic));
+  CHECK(policy.setAutomaticLimits(20, 100));
   CHECK(policy.setCalibration(500, 3500));
   CHECK(policy.update(100, true, 2000));
   CHECK(policy.targetBrightnessPercent() == 60);
@@ -116,14 +117,19 @@ void testHysteresisAndGradualOutput() {
   CHECK(!policy.update(200, true, 1480));
   CHECK(policy.targetBrightnessPercent() == initialTarget);
 
-  // Large movement changes the target, but output moves no faster than 2%/100ms.
-  CHECK(policy.update(350, true, 4000));
+  // A sustained brighter condition moves the filtered target, while the
+  // output remains rate-limited independently of the sensor sample cadence.
+  uint32_t now = 200;
+  for (uint8_t i = 0; i < 40; ++i) {
+    now += 250U;
+    policy.update(now, true, 4000);
+  }
   CHECK(policy.targetBrightnessPercent() > initialTarget);
   const uint8_t before = policy.brightnessPercent();
-  CHECK(policy.update(450, false, 0));
+  CHECK(policy.update(now + 100U, false, 0));
   CHECK(policy.brightnessPercent() == before + 2);
-  CHECK(!policy.update(549, false, 0));
-  CHECK(policy.update(550, false, 0));
+  CHECK(!policy.update(now + 199U, false, 0));
+  CHECK(policy.update(now + 200U, false, 0));
 }
 
 
