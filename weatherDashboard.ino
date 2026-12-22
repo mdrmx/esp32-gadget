@@ -4463,7 +4463,7 @@ void setup() {
     while (true) delay(1000);
   }
   Serial.printf(
-    "[DISPLAY] Backlight PWM %s.\\n",
+    "[DISPLAY] Backlight PWM %s.\n",
     displayManager.backlightPwmAvailable() ? "available" : "unavailable; on/off fallback only");
 
   // Buffer only the scrolling forecast viewport, not the entire 320x240 UI.
@@ -4774,10 +4774,10 @@ bool locationWorkerReady = false;
       settingsLoadStatus == DeviceSettingsStore<
           PreferencesDeviceSettingsStorage>::Status::StorageError) {
     Serial.printf(
-      "[SETTINGS] Stored record unavailable (status=%u); using safe defaults.\\n",
+      "[SETTINGS] Stored record unavailable (status=%u); using safe defaults.\n",
       static_cast<unsigned>(settingsLoadStatus));
   } else {
-    Serial.printf("[SETTINGS] Device preferences loaded (status=%u).\\n",
+    Serial.printf("[SETTINGS] Device preferences loaded (status=%u).\n",
         static_cast<unsigned>(settingsLoadStatus));
   }
 
@@ -4810,13 +4810,13 @@ bool locationWorkerReady = false;
   }
 
   Serial.printf(
-    "[LIGHT] Photoresistor GPIO%d, 12-bit ADC1, sample interval %lu ms; mode %s.\\n",
+    "[LIGHT] Photoresistor GPIO%d, 12-bit ADC1, sample interval %lu ms; mode %s.\n",
     PhotoresistorReader::SensorPin,
     static_cast<unsigned long>(PhotoresistorReader::SampleIntervalMs),
     adaptiveBrightnessPolicy.mode() == AdaptiveBrightnessPolicy::Mode::Automatic
         ? "automatic" : "manual");
   Serial.printf(
-    "[LIGHT] Calibration dark=%u bright=%u; brightness limits %u-%u%%.\\n",
+    "[LIGHT] Calibration dark=%u bright=%u; brightness limits %u-%u%%.\n",
     static_cast<unsigned>(adaptiveBrightnessPolicy.darkAdc()),
     static_cast<unsigned>(adaptiveBrightnessPolicy.brightAdc()),
     static_cast<unsigned>(adaptiveBrightnessPolicy.minimumAutomaticBrightnessPercent()),
@@ -4824,7 +4824,7 @@ bool locationWorkerReady = false;
 
   applyDisplayBacklight();
   Serial.printf(
-    "[DISPLAY] Idle blackout enabled after %lu ms; brightness %u%%.\\n",
+    "[DISPLAY] Idle blackout enabled after %lu ms; brightness %u%%.\n",
     static_cast<unsigned long>(startupSettings.displayInactivityTimeoutMs),
     static_cast<unsigned>(adaptiveBrightnessPolicy.brightnessPercent()));
 }
