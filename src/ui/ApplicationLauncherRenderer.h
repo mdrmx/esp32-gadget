@@ -31,7 +31,9 @@ class ApplicationLauncherRenderer {
     IconPlant = 3,
     IconRemote = 4,
     IconSmartHome = 5,
-    IconCount = 6
+    IconSettings = 6,
+    IconReserved = 7,
+    IconCount = 8
   };
 
   typedef void (*IconDrawCallback)(
@@ -40,14 +42,14 @@ class ApplicationLauncherRenderer {
   enum {
     HeaderHeight = 36,
     DisplayHeight = 240,
-    IconTileSize = 68,
-    IconTileRadius = 14,
-    IconArtworkSize = 36,
+    IconTileSize = 56,
+    IconTileRadius = 12,
+    IconArtworkSize = 32,
     IconArtworkInset = (IconTileSize - IconArtworkSize) / 2,
-    GridColumnGap = 20,
-    GridRowGap = 20,
-    GridColumns = 3,
-    GridTop = 60,
+    GridColumnGap = 16,
+    GridRowGap = 12,
+    GridColumns = 4,
+    GridTop = 64,
     GridRowStep = IconTileSize + GridRowGap,
     MessageTop = 218
   };
@@ -139,6 +141,7 @@ class ApplicationLauncherRenderer {
       case IconPlant: return "plant";
       case IconRemote: return "remote";
       case IconSmartHome: return "smart-home";
+      case IconSettings: return "settings";
       default: return nullptr;
     }
   }
@@ -197,18 +200,43 @@ class ApplicationLauncherRenderer {
       return;
     }
 
+    const int centreX = tileX + IconTileSize / 2;
+    const int centreY = tileY + IconTileSize / 2;
+
+    if (icon == IconSettings) {
+      // A compact, allocation-free gear glyph for Settings.
+      target->drawCircle(centreX, centreY, 11, colours_.text);
+      target->drawCircle(centreX, centreY, 4, colours_.text);
+      target->drawFastHLine(centreX - 16, centreY, 5, colours_.text);
+      target->drawFastHLine(centreX + 11, centreY, 5, colours_.text);
+      target->drawFastVLine(centreX, centreY - 16, 5, colours_.text);
+      target->drawFastVLine(centreX, centreY + 11, 5, colours_.text);
+      target->drawLine(centreX - 12, centreY - 12,
+                       centreX - 8, centreY - 8, colours_.text);
+      target->drawLine(centreX + 8, centreY + 8,
+                       centreX + 12, centreY + 12, colours_.text);
+      target->drawLine(centreX + 8, centreY - 8,
+                       centreX + 12, centreY - 12, colours_.text);
+      target->drawLine(centreX - 12, centreY + 12,
+                       centreX - 8, centreY + 8, colours_.text);
+      return;
+    }
+
+    if (icon == IconReserved) {
+      target->drawFastHLine(centreX - 9, centreY, 18, colours_.text);
+      target->drawFastVLine(centreX, centreY - 9, 18, colours_.text);
+      return;
+    }
+
     if (drawIcon != nullptr) {
-      // PNG artwork uses the shared 36x36 launcher footprint.
+      // Existing PNG artwork uses the shared 32x32 launcher footprint.
       drawIcon(iconContext, icon,
                tileX + IconArtworkInset, tileY + IconArtworkInset);
       return;
     }
 
-    // Host-only/failure fallback if no PNG drawer is supplied.
-    const int centreX = tileX + IconTileSize / 2;
-    const int centreY = tileY + IconTileSize / 2;
-    target->drawFastHLine(centreX - 10, centreY, 20, colours_.text);
-    target->drawFastVLine(centreX, centreY - 10, 20, colours_.text);
+    target->drawFastHLine(centreX - 9, centreY, 18, colours_.text);
+    target->drawFastVLine(centreX, centreY - 9, 18, colours_.text);
   }
 };
 
