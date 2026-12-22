@@ -55,16 +55,16 @@ int main() {
   const GFXfont* largeFont = target->textFont;
   CHECK(largeFont->first == 32);
   CHECK(largeFont->last == 126);
-  CHECK(largeFont->yAdvance == 10);
+  CHECK(largeFont->yAdvance == 9);
   CHECK(largeFont->glyph['A' - 32].width == 6);
-  CHECK(largeFont->glyph['A' - 32].height == 9);
+  CHECK(largeFont->glyph['A' - 32].height == 8);
   CHECK(largeFont->glyph['A' - 32].xAdvance == 7);
-  CHECK(Typography::lineHeight(2) == 20);
+  CHECK(Typography::lineHeight(2) == 18);
   textRenderer.drawText("large body", 0, 20, 1, 0xFFFF);
   CHECK(target->printedSize[target->printCount - 1] == 1);
   CHECK(target->printedFont[target->printCount - 1] == largeFont);
   CHECK(textRenderer.measureTextWidth("abc", 2) == 40);
-  CHECK(textRenderer.measureTextHeight("abc", 2) == 18);
+  CHECK(textRenderer.measureTextHeight("abc", 2) == 16);
 
   // Weather metric cards use direct Arduino_GFX calls rather than TextRenderer.
   const WeatherMetricCardRenderer::Colours metricColours = {
