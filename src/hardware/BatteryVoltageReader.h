@@ -31,7 +31,7 @@ class BatteryVoltageReader {
     return true;
   }
 
-  // One calibrated conversion per call; an 8-sample burst spans ~7ms.
+  // One calibrated conversion is taken per loop pass; the driver never waits.
   bool readIfDue(uint32_t nowMs, uint32_t nowUs, uint16_t& adcMilliVolts) {
     if (!started_) return false;
     if (!sampling_) {

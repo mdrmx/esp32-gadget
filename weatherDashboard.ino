@@ -596,7 +596,7 @@ void updateBatteryMonitor(uint32_t nowMs) {
        static_cast<uint32_t>(nowMs - lastBatteryDiagnosticMs) >= 10000UL)) {
     lastBatteryDiagnosticMs = nowMs;
     Serial.printf(
-      "[BATTERY] adc=%umV cell~=%umV estimate=%u%% (provisional)\\n",
+      "[BATTERY] adc=%umV cell~=%umV estimate=%u%% (provisional)\n",
       static_cast<unsigned>(adcMilliVolts),
       static_cast<unsigned>(batteryMonitorPolicy.cellVoltageMilliVolts()),
       static_cast<unsigned>(batteryMonitorPolicy.stateOfChargePercent()));
@@ -4847,7 +4847,7 @@ bool locationWorkerReady = false;
   batteryMonitoringReady =
       batteryVoltageReader.begin() && batteryMonitorPolicy.begin();
   Serial.printf(
-    "[BATTERY] Voltage monitor %s (GPIO%d, ADC1, nominal x3 divider); charging status disabled pending GPIO18 validation.\\n",
+    "[BATTERY] Voltage monitor %s (GPIO%d, ADC1, nominal x3 divider); charging status disabled pending GPIO18 validation.\n",
     batteryMonitoringReady ? "ready" : "unavailable",
     BatteryVoltageReader::SensorPin);
 
