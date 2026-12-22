@@ -43,6 +43,9 @@ namespace {
 int drawCalls = 0;
 int applyCalls = 0;
 int networkCalls = 0;
+int updateCalls = 0;
+SettingsLayout::Action lastUpdatedAction = SettingsLayout::Action::None;
+bool lastUpdateWasPageChange = false;
 bool failApply = false;
 SettingsLayout::Page drawnPage = SettingsLayout::Page::Display;
 DeviceSettings drawnSettings = {};
@@ -73,17 +76,35 @@ bool openNetworkSettings() {
   return true;
 }
 
+void updateSettings(
+    SettingsLayout::Page page,
+    const DeviceSettings& settings,
+    Store::Status status,
+    const char* message,
+    bool confirmation,
+    SettingsLayout::Action action,
+    bool pageChanged) {
+  ++updateCalls;
+  lastUpdatedAction = action;
+  lastUpdateWasPageChange = pageChanged;
+  drawSettings(page, settings, status, message, confirmation);
+}
+
 App::Hooks hooks() {
   App::Hooks value;
   value.draw = drawSettings;
   value.apply = applySettings;
   value.openNetworkSettings = openNetworkSettings;
+  value.drawUpdate = updateSettings;
   return value;
 }
 void resetObservations() {
   drawCalls = 0;
   applyCalls = 0;
   networkCalls = 0;
+  updateCalls = 0;
+  lastUpdatedAction = SettingsLayout::Action::None;
+  lastUpdateWasPageChange = false;
   failApply = false;
   drawnPage = SettingsLayout::Page::Display;
   drawnSettings = {};
@@ -106,8 +127,15 @@ static void lifecycleRetainsSelectedPageAndRestoresPersistedSettings() {
 
   CHECK(app.handleTap(130, 52)); // Text tab.
   CHECK(app.page() == SettingsLayout::Page::Text);
+  CHECK(updateCalls == 1);
+  CHECK(drawCalls == 1); // Tab change must not invoke a full-screen draw.
+  CHECK(lastUpdateWasPageChange);
   CHECK(app.handleTap(44, 120)); // Small text scale.
   CHECK(store.settings().textScale == DeviceSettings::TextScale::Small);
+  CHECK(updateCalls == 2);
+  CHECK(lastUpdatedAction == SettingsLayout::Action::TextSmall);
+  CHECK(!lastUpdateWasPageChange);
+  CHECK(drawCalls == 1); // Preference tap is an incremental update too.
   CHECK(app.message()[0] != '\0');
 
   app.suspend();
@@ -115,6 +143,7 @@ static void lifecycleRetainsSelectedPageAndRestoresPersistedSettings() {
   CHECK(app.resume());
   CHECK(app.page() == SettingsLayout::Page::Text);
   CHECK(drawnSettings.textScale == DeviceSettings::TextScale::Small);
+  CHECK(drawCalls == 2); // Resume is allowed to compose the full screen.
 }
 
 static void displayControlsPersistAndMaintainValidRanges() {
@@ -156,11 +185,19 @@ static void networkPageInvokesTheExistingPlatformFlow() {
   App app(store);
   CHECK(app.configure(hooks()));
   CHECK(app.begin());
-  CHECK(app.handleTap(230, 52)); // Network tab.
+  const int fullDrawsBeforeNetwork = drawCalls;
+  CHECK(app.handleTap(230, 52)); // Network tab opens Wi-Fi directly.
   CHECK(app.page() == SettingsLayout::Page::Network);
-  CHECK(app.handleTap(160, 130));
   CHECK(networkCalls == 1);
+  CHECK(drawCalls == fullDrawsBeforeNetwork);
   CHECK(app.isActive());
+
+  // Returning to Settings and tapping the selected Network tab reopens Wi-Fi;
+  // there is no intermediate page button.
+  app.refreshDisplay();
+  CHECK(drawCalls == fullDrawsBeforeNetwork + 1);
+  CHECK(app.handleTap(230, 52));
+  CHECK(networkCalls == 2);
 }
 
 static void invalidRecordsRequireExplicitResetAndFailedApplyRollsBack() {
