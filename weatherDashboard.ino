@@ -186,7 +186,7 @@ AdaptiveBrightnessPolicy adaptiveBrightnessPolicy;
 static const uint32_t DISPLAY_INACTIVITY_TIMEOUT_MS = 60000UL;
 static const uint8_t DISPLAY_DEFAULT_BRIGHTNESS_PERCENT = 100;
 static const uint8_t DISPLAY_ADAPTIVE_MINIMUM_BRIGHTNESS_PERCENT = 20;
-static const uint8_t DISPLAY_ADAPTIVE_MAXIMUM_BRIGHTNESS_PERCENT = 100;
+static const uint8_t DISPLAY_ADAPTIVE_MAXIMUM_BRIGHTNESS_PERCENT = 95;
 static const uint16_t PHOTORESISTOR_DARK_ADC = 250;
 static const uint16_t PHOTORESISTOR_BRIGHT_ADC = 3500;
 static const AdaptiveBrightnessPolicy::Mode DISPLAY_DEFAULT_BRIGHTNESS_MODE =
