@@ -3206,7 +3206,7 @@ bool setPhotoresistorCalibration(
 
 void updateAdaptiveBrightness(uint32_t nowMs) {
   uint16_t rawAdc = 0;
-  const bool hasNewSample = photoresistorReader.readIfDue(nowMs, rawAdc);
+  const bool hasNewSample = photoresistorReader.readIfDue(nowMs, micros(), rawAdc);
   const bool brightnessChanged =
       adaptiveBrightnessPolicy.update(nowMs, hasNewSample, rawAdc);
 
