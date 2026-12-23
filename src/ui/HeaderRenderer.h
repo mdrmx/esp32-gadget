@@ -9,6 +9,14 @@
 // class owns text fitting, indicator presentation and the Wi-Fi hit area.
 class HeaderRenderer {
 public:
+  // Battery status occupies a non-interactive band before the Wi-Fi hitbox.
+  enum {
+    BatteryIndicatorLeft = 136,
+    BatteryIndicatorTop = 4,
+    BatteryIndicatorRight = 184,
+    BatteryIndicatorBottom = 32
+  };
+
   // Visible Wi-Fi glyph bounds. Keep these tight so redrawing the icon
   // does not overwrite the adjacent clock or app-title text.
   enum {
@@ -34,7 +42,9 @@ public:
     : displayManager_(displayManager),
       textRenderer_(textRenderer),
       wifiConnected_(false),
-      wifiStrengthLevel_(0) {}
+      wifiStrengthLevel_(0),
+      batteryAvailable_(false),
+      batteryPercent_(0) {}
 
   // Returns true only when the visible indicator state changes.
   bool setWiFiStatus(bool connected, uint8_t strengthLevel) {
@@ -46,6 +56,16 @@ public:
       wifiStrengthLevel_ != strengthLevel;
     wifiConnected_ = connected;
     wifiStrengthLevel_ = strengthLevel;
+    return changed;
+  }
+
+  bool setBatteryStatus(bool available, uint8_t percent) {
+    if (percent > 100U) percent = 100U;
+    if (!available) percent = 0;
+    const bool changed =
+        batteryAvailable_ != available || batteryPercent_ != percent;
+    batteryAvailable_ = available;
+    batteryPercent_ = percent;
     return changed;
   }
 
@@ -64,18 +84,19 @@ public:
     textRenderer_.drawText(
       fitTitleText(titleText), TITLE_X, TEXT_Y,
       TEXT_SIZE, titleColour);
-    // Use the supplied ink/divider colour for the clock, Wi-Fi state and
-    // the slightly heavier two-pixel header rule.
+    // Use the supplied ink/divider colour for clock and status content,
+    // with the slightly heavier two-pixel header rule.
     drawClockText(clockText, accentColour);
 
     target->drawFastHLine(
       0, HEADER_HEIGHT, displayManager_.width(), accentColour);
     target->drawFastHLine(
       0, HEADER_HEIGHT + 1, displayManager_.width(), accentColour);
+    drawBatteryIndicator(panelColour, titleColour, accentColour);
     drawWiFiIndicator(panelColour, titleColour, accentColour);
   }
 
-  // Redraw only the clock's reserved region and the Wi-Fi indicator.
+  // Redraw only the clock, battery and Wi-Fi status regions.
   void drawClockOnly(
     const String& clockText,
     uint16_t panelColour,
@@ -92,7 +113,41 @@ public:
       HEADER_HEIGHT,
       panelColour);
     drawClockText(clockText, accentColour);
+    drawBatteryIndicator(panelColour, iconColour, accentColour);
     drawWiFiIndicator(panelColour, iconColour, accentColour);
+  }
+
+  // This redraw is confined to the battery band and cannot cover Wi-Fi touch.
+  void drawBatteryIndicator(
+    uint16_t panelColour,
+    uint16_t iconColour,
+    uint16_t accentColour
+  ) const {
+    Arduino_GFX* target = displayManager_.target();
+    if (target == nullptr) return;
+    target->fillRect(
+      BatteryIndicatorLeft, BatteryIndicatorTop,
+      BatteryIndicatorRight - BatteryIndicatorLeft,
+      BatteryIndicatorBottom - BatteryIndicatorTop, panelColour);
+
+    const int bodyLeft = BatteryIndicatorLeft + 2;
+    const int bodyTop = BatteryIndicatorTop + 8;
+    target->drawRoundRect(bodyLeft, bodyTop, 14, 10, 2, iconColour);
+    target->drawRoundRect(bodyLeft + 14, bodyTop + 3, 2, 4, 1, iconColour);
+
+    if (batteryAvailable_) {
+      const uint8_t fillWidth = static_cast<uint8_t>(
+          (static_cast<uint16_t>(batteryPercent_) * 10U + 50U) / 100U);
+      if (fillWidth > 0U) {
+        target->fillRect(bodyLeft + 2, bodyTop + 2, fillWidth, 6, accentColour);
+      }
+      textRenderer_.drawText(
+          String(static_cast<int>(batteryPercent_)) + "%",
+          bodyLeft + 20, BatteryIndicatorTop + 9, 1, accentColour);
+    } else {
+      textRenderer_.drawText(
+          "--", bodyLeft + 20, BatteryIndicatorTop + 9, 1, iconColour);
+    }
   }
 
   // Redraw when the averaged RSSI crosses a level boundary or the connection
@@ -147,7 +202,7 @@ private:
     TITLE_X = 8,
     TEXT_Y = 10,
     TEXT_SIZE = 2,
-    TITLE_MAX_WIDTH = WiFiIndicatorLeft - TITLE_X - 8,
+    TITLE_MAX_WIDTH = BatteryIndicatorLeft - TITLE_X - 8,
     CLOCK_REGION_WIDTH = 78,
     CLOCK_RIGHT_MARGIN = 10,
     CLOCK_MINIMUM_X_MARGIN = 70
@@ -219,4 +274,6 @@ private:
   TextRenderer& textRenderer_;
   bool wifiConnected_;
   uint8_t wifiStrengthLevel_;
+  bool batteryAvailable_;
+  uint8_t batteryPercent_;
 };

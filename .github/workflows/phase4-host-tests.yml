@@ -52,6 +52,9 @@ jobs:
       - name: Photoresistor reader
         run: sh scripts/test-photoresistor-reader.sh
 
+      - name: Battery monitor and calibrated ADC reader
+        run: sh scripts/test-battery-monitor.sh
+
       - name: Device settings and Settings application
         run: sh scripts/test-device-settings.sh
 

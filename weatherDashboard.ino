@@ -34,8 +34,10 @@
 #include "src/hardware/DisplayManager.h"
 #include "src/hardware/Cst816Reader.h"
 #include "src/hardware/PhotoresistorReader.h"
+#include "src/hardware/BatteryVoltageReader.h"
 #include "src/services/DisplayPowerPolicy.h"
 #include "src/services/AdaptiveBrightnessPolicy.h"
+#include "src/services/BatteryMonitorPolicy.h"
 #include "src/services/TimeService.h"
 #include "src/services/ConnectivityBackend.h"
 #include "src/services/ConnectivityManager.h"
@@ -192,6 +194,10 @@ DisplayManager displayManager;
 DisplayPowerPolicy displayPowerPolicy;
 PhotoresistorReader photoresistorReader;
 AdaptiveBrightnessPolicy adaptiveBrightnessPolicy;
+BatteryVoltageReader batteryVoltageReader;
+BatteryMonitorPolicy batteryMonitorPolicy;
+bool batteryMonitoringReady = false;
+uint32_t lastBatteryDiagnosticMs = 0;
 static const uint16_t PHOTORESISTOR_DARK_ADC = 415;
 static const uint16_t PHOTORESISTOR_BRIGHT_ADC = 3500;
 uint32_t lastPhotoresistorDiagnosticMs = 0;
@@ -534,7 +540,8 @@ void drawHeaderClockOnly(const String& clockText) {
 
 // Declared here because the platform header refresh callbacks precede the
 // Maps-specific staged-render implementation below.
-bool drawMapsHeaderRegion(bool clockChanged, bool wifiChanged);
+bool drawMapsHeaderRegion(
+    bool clockChanged, bool wifiChanged, bool batteryChanged = false);
 
 void updateWiFiSignalIndicator() {
   const uint32_t nowMs = millis();
@@ -564,6 +571,38 @@ void refreshHeaderClock() {
     if (!drawMapsHeaderRegion(true, false)) {
       drawHeaderClockOnly(clockText);
     }
+  }
+}
+
+void updateBatteryMonitor(uint32_t nowMs) {
+  if (!batteryMonitoringReady) return;
+  uint16_t adcMilliVolts = 0;
+  const bool hasNewSample = batteryVoltageReader.readIfDue(
+      nowMs, micros(), adcMilliVolts);
+  const bool changed = batteryMonitorPolicy.update(
+      nowMs, hasNewSample, adcMilliVolts);
+
+  if (changed) {
+    const bool valid = batteryMonitorPolicy.isValid();
+    headerRenderer.setBatteryStatus(
+        valid, batteryMonitorPolicy.stateOfChargePercent());
+    if (!drawMapsHeaderRegion(false, false, true) &&
+        wifiSettingsScreen == WiFiSettingsScreen::Closed) {
+      // Cache the new state during the Wi-Fi modal; its restore path redraws
+      // the foreground header after the modal has released the display.
+      headerRenderer.drawBatteryIndicator(BG, UI_INK, ACCENT);
+    }
+  }
+
+  if (hasNewSample &&
+      (lastBatteryDiagnosticMs == 0 ||
+       static_cast<uint32_t>(nowMs - lastBatteryDiagnosticMs) >= 10000UL)) {
+    lastBatteryDiagnosticMs = nowMs;
+    Serial.printf(
+      "[BATTERY] adc=%umV cell~=%umV estimate=%u%% (provisional)\n",
+      static_cast<unsigned>(adcMilliVolts),
+      static_cast<unsigned>(batteryMonitorPolicy.cellVoltageMilliVolts()),
+      static_cast<unsigned>(batteryMonitorPolicy.stateOfChargePercent()));
   }
 }
 
@@ -4228,7 +4267,8 @@ void drawMapsScreenContents(const MapsApp::ViewState& view) {
 
 // Keep platform-owned clock and Wi-Fi header changes buffered while Maps is
 // foregrounded. This avoids individual SPI operations over the static screen.
-bool drawMapsHeaderRegion(bool clockChanged, bool wifiChanged) {
+bool drawMapsHeaderRegion(
+    bool clockChanged, bool wifiChanged, bool batteryChanged) {
   const char* activeId = applicationManager.activeId();
   if (activeId == nullptr || strcmp(activeId, "map") != 0 ||
       wifiSettingsScreen != WiFiSettingsScreen::Closed) {
@@ -4247,6 +4287,9 @@ bool drawMapsHeaderRegion(bool clockChanged, bool wifiChanged) {
     const String clockText = timeService.headerClockText();
     headerRenderer.drawClockOnly(clockText, BG, UI_INK, UI_INK);
     lastHeaderClock = clockText;
+  }
+  if (batteryChanged && !clockChanged) {
+    headerRenderer.drawBatteryIndicator(BG, UI_INK, ACCENT);
   }
   if (wifiChanged) {
     headerRenderer.drawWiFiIndicator(BG, UI_INK, UI_INK);
@@ -4804,6 +4847,13 @@ bool locationWorkerReady = false;
         static_cast<unsigned>(settingsLoadStatus));
   }
 
+  batteryMonitoringReady =
+      batteryVoltageReader.begin() && batteryMonitorPolicy.begin();
+  Serial.printf(
+    "[BATTERY] Voltage monitor %s (GPIO%d, ADC1, nominal x3 divider); charging status disabled pending GPIO18 validation.\n",
+    batteryMonitoringReady ? "ready" : "unavailable",
+    BatteryVoltageReader::SensorPin);
+
   const bool photoresistorReady = photoresistorReader.begin();
   const AdaptiveBrightnessPolicy::Mode initialBrightnessMode =
       photoresistorReady && displayManager.backlightPwmAvailable() &&
@@ -4876,6 +4926,7 @@ void loop() {
     applyDisplayBacklight();
   }
   updateAdaptiveBrightness(nowMs);
+  updateBatteryMonitor(nowMs);
   pollTouch();
   updatePlatformGnss(nowMs);
   updatePlatformLocation(nowMs);

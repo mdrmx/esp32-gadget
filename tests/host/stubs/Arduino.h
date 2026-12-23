@@ -156,6 +156,10 @@ private:
 #define INPUT 0
 #endif
 
+#ifndef ADC_6db
+#define ADC_6db 2
+#endif
+
 #ifndef ADC_11db
 #define ADC_11db 3
 #endif
@@ -168,6 +172,41 @@ inline unsigned int& hostAnalogReadCalls() {
 inline uint16_t& hostAnalogReadValue() {
   static uint16_t value = 0;
   return value;
+}
+
+inline unsigned int& hostAnalogReadMilliVoltsCalls() {
+  static unsigned int calls = 0;
+  return calls;
+}
+inline int32_t& hostAnalogReadMilliVoltsValue() {
+  static int32_t value = 0;
+  return value;
+}
+inline int32_t (&hostAnalogReadMilliVoltsSequence())[64] {
+  static int32_t values[64] = {};
+  return values;
+}
+inline unsigned int& hostAnalogReadMilliVoltsSequenceLength() {
+  static unsigned int length = 0;
+  return length;
+}
+inline unsigned int& hostAnalogReadMilliVoltsSequenceIndex() {
+  static unsigned int index = 0;
+  return index;
+}
+inline void hostSetAnalogReadMilliVoltsValue(int32_t value) {
+  hostAnalogReadMilliVoltsValue() = value;
+  hostAnalogReadMilliVoltsSequenceLength() = 0;
+  hostAnalogReadMilliVoltsSequenceIndex() = 0;
+}
+inline void hostSetAnalogReadMilliVoltsSequence(
+    const int32_t* values, unsigned int count) {
+  if (count > 64U) count = 64U;
+  for (unsigned int i = 0; i < count; ++i) {
+    hostAnalogReadMilliVoltsSequence()[i] = values[i];
+  }
+  hostAnalogReadMilliVoltsSequenceLength() = count;
+  hostAnalogReadMilliVoltsSequenceIndex() = 0;
 }
 
 inline uint16_t (&hostAnalogReadSequence())[64] {
@@ -218,6 +257,18 @@ inline uint16_t analogRead(uint8_t) {
         hostAnalogReadSequenceIndex()++];
   }
   return hostAnalogReadValue();
+}
+
+inline uint32_t analogReadMilliVolts(uint8_t) {
+  ++hostAnalogReadMilliVoltsCalls();
+  if (hostAnalogReadMilliVoltsSequenceIndex() <
+      hostAnalogReadMilliVoltsSequenceLength()) {
+    const int32_t value = hostAnalogReadMilliVoltsSequence()[
+        hostAnalogReadMilliVoltsSequenceIndex()++];
+    return value < 0 ? 0U : static_cast<uint32_t>(value);
+  }
+  const int32_t value = hostAnalogReadMilliVoltsValue();
+  return value < 0 ? 0U : static_cast<uint32_t>(value);
 }
 inline void delayMicroseconds(uint32_t microseconds) {
   hostDelayMicrosecondsTotal() += microseconds;
