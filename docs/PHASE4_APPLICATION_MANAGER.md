@@ -71,7 +71,7 @@ The default `resume()` delegates to `begin()`, and default `suspend()` delegates
 
 PR #66 merged into `main` at `069adcbf32fae9141d92bcf32b686a5c8ad0257e`. It keeps the launcher artwork separate from application lifecycle registration:
 
-- The fixed six-tile, three-column/two-row catalogue shows Weather plus Map, NFC, Plant, Remote and Smart Home.
+- The original six-tile, three-column/two-row catalogue showed Weather plus Map, NFC, Plant, Remote and Smart Home. PR #88 subsequently expanded the current catalogue to eight tiles in a 4×2 grid, adding Settings and one spare placeholder position.
 - The five supplied 64×64 PNGs remain in `src/ui/icons/` and are also embedded as flash-resident byte arrays in `LauncherPngAssets.h` for firmware use. The Smart Home source is `smart-home.png` (replacing the earlier `smart-home-icon.png`), and the superseded source file has been removed from this branch. At draw time each RGBA source is reduced to a centred 36×36 footprint with bilinear interpolation in RGB565 channel space after alpha blending against the paper background. This avoids depending on a filesystem or SD card.
 - Launcher PNGs are decoded with the existing `weatherPngDecoder` instance via `openFLASH()`; no second PNG decoder workspace or application registration is added.
 - At the PR #66 merge baseline, Weather was the only registered app. PR #68 subsequently registered Remote Control under stable ID `remote` and validated the integrated launcher → Remote → Weather flow. Maps subsequently became registered under ID `map` in PR #82; NFC, Plant and Smart Home remain artwork-only placeholders.
