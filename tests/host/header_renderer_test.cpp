@@ -88,6 +88,7 @@ int main() {
 
   // Preserve the existing minimum x position when the clock text is wide.
   renderer.drawClockOnly("123456789012", PAPER, INK, INK);
+  CHECK(physicalTarget->printedText[6] == String("123456789012"));
   CHECK(physicalTarget->printedX[6] == 250);
   CHECK(physicalTarget->printedText[7] == String("75%"));
 
@@ -119,7 +120,7 @@ int main() {
   CHECK(transitionTarget->printedText[1] == String("15:01"));
   CHECK(transitionTarget->printedText[2] == String("75%"));
   CHECK(transitionTarget->horizontalLineCount == 2);
-  CHECK(physicalTarget->lastPrinted == String("123456789012"));
+  CHECK(physicalTarget->lastPrinted == String("75%"));
 
   displayManager.endTabTransitionRender();
   CHECK(displayManager.target() == physicalTarget);
